@@ -32,7 +32,7 @@
   },
   "dependencies": {
     "@signet/spec": "workspace:*",
-    "@stellar/stellar-sdk": "^16.1.0"
+    "@stellar/stellar-sdk": "^16.4.1"
   },
   "devDependencies": {
     "buffer": "6.0.3",
