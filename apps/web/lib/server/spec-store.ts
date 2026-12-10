@@ -47,7 +47,7 @@ export const SPEC_SCHEMA_VERSION = 1;
  * installed package and fails if it disagrees with this constant, so drift
  * breaks CI instead of silently serving stale rows.
  */
-export const RUNNING_SDK_VERSION = '16.1.0';
+export const RUNNING_SDK_VERSION = '16.4.1';
 
 /**
  * Compare two dotted SDK versions numerically, semver-style.

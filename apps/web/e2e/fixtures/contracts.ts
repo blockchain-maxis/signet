@@ -250,7 +250,7 @@ export async function seedContractFixture(): Promise<void> {
     const specJson = {
       schemaVersion: 1,
       wasmHash: WASM_HASH_2,
-      sdkVersion: '16.1.0',
+      sdkVersion: '16.4.1',
       entriesXdr: [],
       functions: [
         {
@@ -271,8 +271,8 @@ export async function seedContractFixture(): Promise<void> {
     };
     await prisma.contractSpec.upsert({
       where: { wasmHash: WASM_HASH_2 },
-      update: { schemaVersion: 1, sdkVersion: '16.1.0', specJson },
-      create: { wasmHash: WASM_HASH_2, schemaVersion: 1, sdkVersion: '16.1.0', specJson },
+      update: { schemaVersion: 1, sdkVersion: '16.4.1', specJson },
+      create: { wasmHash: WASM_HASH_2, schemaVersion: 1, sdkVersion: '16.4.1', specJson },
     });
 
     // Fixture-only invocations (composite id `${txHash}:${contractId}`, as the capture worker writes).

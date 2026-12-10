@@ -77,7 +77,7 @@ test('buildStubReadme prepends contract address, network, WASM hash, date, versi
     contractAddress: TEST_ADDRESS,
     network: TEST_NETWORK,
     wasmHash: TEST_WASM_HASH,
-    generatorVersion: '16.1.0',
+    generatorVersion: '16.4.1',
     generatedAt: '2026-10-16T12:00:00.000Z',
     baseReadme: '# Original Readme',
   });
@@ -87,7 +87,7 @@ test('buildStubReadme prepends contract address, network, WASM hash, date, versi
   assert.ok(readme.includes(`- **Network:** \`${TEST_NETWORK}\``));
   assert.ok(readme.includes(`- **WASM Hash:** \`${TEST_WASM_HASH}\``));
   assert.ok(readme.includes('- **Generated At:** `2026-10-16T12:00:00.000Z`'));
-  assert.ok(readme.includes('- **Generator Version:** `@stellar/stellar-sdk@16.1.0`'));
+  assert.ok(readme.includes('- **Generator Version:** `@stellar/stellar-sdk@16.4.1`'));
   assert.ok(readme.includes('This client stub is generated from and tied to WASM hash'));
   assert.ok(readme.includes('must be regenerated to reflect any interface changes'));
   assert.ok(readme.includes('# Original Readme'));
@@ -137,7 +137,7 @@ test('handleContractStubTs: 200 application/zip with registry fixture and client
 
 test('handleContractStubTs: caches by WASM hash ETag and returns 304 on If-None-Match', async () => {
   const deps = mockDeps();
-  const etag = `"${TEST_WASM_HASH}-16.1.0"`;
+  const etag = `"${TEST_WASM_HASH}-16.4.1"`;
 
   const req = new Request(
     `https://signet.local/p/${TEST_HANDLE}/contract/${TEST_ADDRESS}/stub/ts`,
@@ -187,7 +187,7 @@ test('handleContractStubTs: returns 404 with JSON reason when spec entries are e
   const emptySpec: SpecJson = {
     schemaVersion: 1,
     wasmHash: TEST_WASM_HASH,
-    sdkVersion: '16.1.0',
+    sdkVersion: '16.4.1',
     entriesXdr: [],
     functions: [],
     types: [],

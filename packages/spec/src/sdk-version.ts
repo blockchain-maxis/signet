@@ -10,4 +10,4 @@
  * map does not allow. `parse.test.ts` fails when this drifts from the SDK
  * that is actually installed, so bumping the dependency means bumping this.
  */
-export const STELLAR_SDK_VERSION = '16.1.0';
+export const STELLAR_SDK_VERSION = '16.4.1';
