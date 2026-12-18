@@ -129,6 +129,10 @@ What the dry run cannot show: it never creates a GitHub Release or publishes to 
 
 Publishing is unchanged: only `release-cli.yml`, on a tag, and only when `vars.CLI_RELEASE_ENABLED == 'true'`.
 
+### After a release
+
+`.github/workflows/cli-install-smoke.yml` checks what was actually published, which the dry run cannot: it waits up to 10 minutes for npm to serve the version, then runs `npx @signet/cli@<version>` (`--version` and `sandbox doctor --json`) and a global install on each platform, and verifies the GitHub Release archives against `checksums.txt`. It starts when the **Release CLI** run finishes, and weekly against `latest`; to test one version by hand, run it from the Actions tab (`workflow_dispatch`) with the version. Check that run before announcing a release. While `CLI_RELEASE_ENABLED` is off nothing is on npm, and the run ends green with a notice. In the `node:*-bookworm-slim` and `node:22-alpine` containers the simulator is not required: the Linux simulator needs glibc 2.39 (see above), so what `sandbox doctor` says there is shown as a warning.
+
 ---
 
 ## 4. Roles & Responsibilities

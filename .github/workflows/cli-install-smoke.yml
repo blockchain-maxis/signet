@@ -1,0 +1,227 @@
+name: CLI install smoke
+
+# After a release the docs tell people to run `npx @signet/cli`. The dry run
+# (release-cli-dry-run.yml) installs from tarballs with --offline, so this is the
+# one check of what the public registry and the GitHub Release actually serve:
+# the platform packages, the shim's optionalDependencies, and the archives
+# against checksums.txt. See "After a release" in docs/RELEASING.md.
+#
+# It publishes nothing and is deliberately NOT on pull_request.
+
+on:
+  # A Release published by a person, or with a token other than GITHUB_TOKEN.
+  release:
+    types: [published]
+  # release-cli.yml creates its Release with GITHUB_TOKEN, and events made with
+  # that token start no workflow, so `release` above never fires for it. This
+  # does.
+  workflow_run:
+    workflows: ['Release CLI']
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Published version to test (e.g. 0.2.0)'
+        required: true
+  # The registry can change without a release here (an unpublish, a tag moved).
+  schedule:
+    - cron: '17 5 * * 3'
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: find the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    if: >-
+      (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'cli-v')) &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    outputs:
+      run: ${{ steps.npm.outputs.run }}
+      version: ${{ steps.npm.outputs.version }}
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Wait for npm to serve the version
+        id: npm
+        env:
+          EVENT: ${{ github.event_name }}
+          DISPATCH_VERSION: ${{ inputs.version }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          # For a tag push this is the tag; for a manual release run, a branch.
+          RUN_REF: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          set -euo pipefail
+          case "$EVENT" in
+            workflow_dispatch) version="${DISPATCH_VERSION#cli-v}" ;;
+            release) version="${RELEASE_TAG#cli-v}" ;;
+            workflow_run)
+              version=latest
+              if [[ "$RUN_REF" == cli-v* ]]; then version="${RUN_REF#cli-v}"; fi
+              ;;
+            *) version=latest ;;
+          esac
+          if [[ "$version" != latest && ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$version' is not a version"
+            exit 1
+          fi
+
+          # A scheduled run has nothing to wait for: `latest` is there or it is not.
+          wait_seconds="${WAIT_SECONDS:-600}"
+          if [[ "$EVENT" == schedule ]]; then wait_seconds=0; fi
+          errors="$(mktemp)"
+          deadline=$((SECONDS + wait_seconds))
+          while true; do
+            if found="$(npm view "@signet/cli@$version" version 2>"$errors")" && [[ -n "$found" ]]; then
+              echo "npm serves @signet/cli@$found"
+              { echo "run=true"; echo "version=$found"; } >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            (( SECONDS < deadline )) || break
+            sleep "${POLL_SECONDS:-20}"
+          done
+
+          # Publishing is opt-in (CLI_RELEASE_ENABLED), so "no package at all" is
+          # expected until it is switched on. A missing version of a package that
+          # exists is a failed publish.
+          if npm view @signet/cli name >/dev/null 2>"$errors"; then
+            published=yes
+          elif grep -q E404 "$errors"; then
+            published=no
+          else
+            echo "::error::could not ask npm about @signet/cli: $(head -n 3 "$errors" | tr '\n' ' ')"
+            exit 1
+          fi
+          if [[ "$published" == no && "$EVENT" != workflow_dispatch ]]; then
+            echo "::notice::@signet/cli is not on npm: publishing is off, so there is nothing to smoke-test."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::error::@signet/cli@$version is not on npm"
+          exit 1
+
+  containers:
+    name: npx in ${{ matrix.image }}
+    needs: resolve
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    continue-on-error: ${{ matrix.experimental }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # node:18 is the shim's `engines` floor.
+          - image: node:18-bookworm-slim
+            experimental: false
+          - image: node:22-bookworm-slim
+            experimental: false
+          # musl: allowed to fail, and reported.
+          - image: node:22-alpine
+            experimental: true
+    steps:
+      - name: Install and run from the registry
+        shell: sh
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -eu
+          cd "$(mktemp -d)"
+
+          npx -y "@signet/cli@$VERSION" --version | tee version.txt
+          grep -qF "$VERSION" version.txt
+
+          # The Linux simulator is built on Ubuntu 24.04 and needs glibc 2.39
+          # (docs/RELEASING.md). These images are older, so what the doctor says
+          # here is reported and does not fail the job; the runners below
+          # require it.
+          code=0
+          npx -y "@signet/cli@$VERSION" sandbox doctor --json > doctor.json || code=$?
+          cat doctor.json
+          if [ "$code" != 0 ] && [ "$code" != 11 ]; then
+            echo "::warning::sandbox doctor exited $code in this image"
+          fi
+          node -e '
+            const report = JSON.parse(require("fs").readFileSync("doctor.json", "utf8"));
+            if (!report.simulator?.version) {
+              console.log("::warning::no simulator in this image: " + (report.simulatorError ?? "no reason given"));
+            }
+          ' || echo "::warning::sandbox doctor printed no JSON report"
+
+          npm i -g "@signet/cli@$VERSION"
+          signet --version | grep -F "$VERSION"
+
+  runners:
+    name: npx on ${{ matrix.os }}
+    needs: resolve
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-latest, windows-latest]
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install and run from the registry
+        shell: bash
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+
+          npx -y "@signet/cli@$VERSION" --version | tee version.txt
+          grep -qF "$VERSION" version.txt
+
+          # 11 is "host unsupported": the simulator runs, but not this network's protocol.
+          code=0
+          npx -y "@signet/cli@$VERSION" sandbox doctor --json > doctor.json || code=$?
+          cat doctor.json
+          if [[ "$code" != 0 && "$code" != 11 ]]; then
+            echo "::error::sandbox doctor exited $code"
+            exit 1
+          fi
+          node -e '
+            const report = JSON.parse(require("fs").readFileSync("doctor.json", "utf8"));
+            if (!report.simulator?.version) {
+              console.error("::error::no simulator: " + (report.simulatorError ?? "no reason given"));
+              process.exit(1);
+            }
+            console.log("simulator " + report.simulator.version);
+          '
+
+          npm i -g "@signet/cli@$VERSION"
+          signet --version | grep -F "$VERSION"
+
+  archives:
+    name: release archives match checksums.txt
+    needs: resolve
+    if: needs.resolve.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the archives and verify them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$(mktemp -d)"
+          gh release download "cli-v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --pattern 'signet-*' --pattern checksums.txt
+          # One archive per platform; a release with fewer is incomplete.
+          count="$(wc -l < checksums.txt)"
+          if (( count < 5 )); then
+            echo "::error::checksums.txt names $count archives, expected one for each of 5 platforms"
+            exit 1
+          fi
+          sha256sum --check --strict checksums.txt
