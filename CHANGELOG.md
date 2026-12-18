@@ -20,6 +20,10 @@ For release instructions and versioning procedures, see [`docs/RELEASING.md`](do
 
 ## [Unreleased]
 
+### Fixed
+
+- Handle discovery on `/handles` and the indexer's event workers failed on protocol 30 networks, because `@stellar/stellar-sdk` 16.1.0 cannot decode a protocol 30 ledger header (`getLatestLedger`). Requires 16.4.1 or later.
+
 ### Added
 
 - Area-based code review assignments via `.github/CODEOWNERS` ([#231](https://github.com/blockchain-maxis/signet/issues/231)).

@@ -18,7 +18,7 @@ export const GROUPED = StrKey.encodeContract(Buffer.alloc(32, 0xaa));
 
 const WALLET_5 = StrKey.encodeEd25519PublicKey(Buffer.alloc(32, 0xe5));
 const GROUPED_WASM = '55'.repeat(32);
-const SDK_VERSION = '16.1.0';
+const SDK_VERSION = '16.4.1';
 
 type Named = { type: 'named'; name: string };
 const pool: Named = { type: 'named', name: 'Pool' };

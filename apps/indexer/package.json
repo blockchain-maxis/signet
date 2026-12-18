@@ -19,7 +19,7 @@
     "@signet/db": "workspace:*",
     "@signet/types": "workspace:*",
     "@signet/visualiser": "workspace:*",
-    "@stellar/stellar-sdk": "^16.1.0"
+    "@stellar/stellar-sdk": "^16.4.1"
   },
   "devDependencies": {
     "@signet/fixtures": "workspace:*",
