@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { DiffView, type DiffCycle } from './DiffView.tsx';
+import { DiffView, headline, type DiffCycle, type DiffOutcome } from './DiffView.tsx';
 // Real reload cycles over the #529 fixture contracts, recorded by
 // cli/internal/dev's TestRecordUICycleFixtures.
 import returnChange from '../fixtures/cycles/counter_v2_return.json';
@@ -126,3 +126,155 @@ test('CycleTable: real-tx row shows badge, ledger and link; low-fidelity row is 
   expect(within(lowRow).getByText('ledger 123450')).toBeInTheDocument();
   expect(within(lowRow).getByText(/low-fidelity \(state changed since ledger 123450\)/)).toBeInTheDocument();
 });
+
+// ── Summary sentence, filter and folding (#1212) ──────────────────────────────
+
+type Kind = 'breaking' | 'behavioural' | 'cost' | 'unchanged' | 'low' | 'uncompared';
+
+/** A call of the given kind, with just what the list and the sentence read. */
+function call(name: string, kind: Kind): DiffOutcome {
+  const summary = { breaking: 0, behavioural: 0, cost: 0, ignored: 0 };
+  if (kind === 'breaking' || kind === 'low') summary.breaking = 1;
+  else if (kind === 'behavioural') summary.behavioural = 1;
+  else if (kind === 'cost') summary.cost = 1;
+  else if (kind === 'unchanged') summary.ignored = 1;
+  return {
+    name,
+    diff: kind === 'uncompared' ? null : { summary },
+    ...(kind === 'low' && {
+      real: { hash: name, ledger: 1, function: 'f', fidelity: { high: false, reason: 'state moved' } },
+    }),
+  };
+}
+
+const cycleOf = (outcomes: DiffOutcome[], id = 1): DiffCycle => ({ id, deployed: 'a', local: 'b', outcomes });
+const many = (kind: Kind, n: number) => Array.from({ length: n }, (_, i) => call(`${kind}_${i}`, kind));
+const names = () => screen.queryAllByRole('option').map((o) => o.querySelector('.font-mono')!.textContent);
+const radio = (name: string) => within(screen.getByRole('radiogroup', { name: 'Show calls' })).getByRole('radio', { name });
+
+const MIXED = [
+  call('b1', 'breaking'),
+  call('u1', 'unchanged'),
+  call('h1', 'behavioural'),
+  call('b2', 'breaking'),
+  call('c1', 'cost'),
+  call('b3', 'breaking'),
+  call('l1', 'low'),
+];
+
+test('the sentence for the real_tx_fidelity fixture', () => {
+  view(realTxCycle);
+  expect(
+    screen.getByText('1 of 2 replayed calls would get a different result; 1 emits different events; 1 low-fidelity, not counted.'),
+  ).toBeInTheDocument();
+});
+
+test('the sentence counts each counted call once, by its worst class', () => {
+  const both: DiffOutcome = { name: 'both', diff: { summary: { breaking: 2, behavioural: 3, cost: 1, ignored: 0 } } };
+  expect(headline([...many('breaking', 6), both, ...many('behavioural', 2), ...many('unchanged', 41), ...many('low', 3)])).toBe(
+    '7 of 50 replayed calls would get a different result; 2 emit different events; 41 unchanged; 3 low-fidelity, not counted.',
+  );
+  expect(headline([call('c', 'cost'), call('x', 'uncompared')])).toBe(
+    '0 of 2 replayed calls would get a different result; 1 differs only in cost; 1 not compared.',
+  );
+  expect(headline([call('b', 'breaking')])).toBe('1 of 1 replayed call would get a different result.');
+  expect(headline(many('low', 2))).toBe('No replayed call is counted; 2 low-fidelity, not counted.');
+});
+
+test('each filter shows only its own calls', async () => {
+  view(cycleOf(MIXED));
+  expect(radio('All')).toBeChecked();
+  expect(names()).toEqual(['b1', 'u1', 'h1', 'b2', 'c1', 'b3', 'l1']);
+  for (const [label, expected] of [
+    ['Breaking', ['b1', 'b2', 'b3']],
+    ['Behavioural', ['h1']],
+    ['Cost', ['c1']],
+    ['Unchanged', ['u1']],
+    ['Low-fidelity', ['l1']],
+    ['All', ['b1', 'u1', 'h1', 'b2', 'c1', 'b3', 'l1']],
+  ] as const) {
+    await userEvent.click(radio(label));
+    expect(names(), label).toEqual(expected);
+  }
+});
+
+test('the arrow keys, Home and End move only through the calls shown', async () => {
+  view(cycleOf(MIXED));
+  await userEvent.click(radio('Breaking'));
+  const options = screen.getAllByRole('option');
+  options[0]!.focus();
+  for (const [key, name] of [
+    ['{ArrowDown}', 'b2'],
+    ['{ArrowDown}', 'b3'],
+    ['{ArrowDown}', 'b3'],
+    ['{Home}', 'b1'],
+    ['{End}', 'b3'],
+    ['{ArrowUp}', 'b2'],
+  ] as const) {
+    await userEvent.keyboard(key);
+    expect(document.activeElement, key).toHaveTextContent(name);
+    expect(screen.getByRole('region', { name: `Differences in ${name}` })).toBeInTheDocument();
+  }
+});
+
+test('the filter and the selection survive a new cycle', async () => {
+  const { rerender } = view(cycleOf(MIXED));
+  await userEvent.click(radio('Breaking'));
+  await userEvent.click(screen.getByRole('option', { name: /b2/ }));
+
+  rerender(<DiffView cycle={cycleOf([call('new', 'breaking'), ...MIXED], 2)} />);
+
+  expect(radio('Breaking')).toBeChecked();
+  expect(names()).toEqual(['new', 'b1', 'b2', 'b3']);
+  expect(screen.getByRole('option', { name: /b2/ })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('a filter that hides the open call shows another and gives it back afterwards', async () => {
+  view(cycleOf(MIXED));
+  await userEvent.click(screen.getByRole('option', { name: /c1/ }));
+  await userEvent.click(radio('Breaking'));
+  expect(screen.getByRole('region', { name: 'Differences in b1' })).toBeInTheDocument();
+  await userEvent.click(radio('All'));
+  expect(screen.getByRole('region', { name: 'Differences in c1' })).toBeInTheDocument();
+});
+
+test('a filter with nothing to show says so, with no empty list', async () => {
+  view(cycleOf([call('b1', 'breaking')]));
+  await userEvent.click(radio('Cost'));
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(screen.getByText('No cost calls in this cycle.')).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Differences' })).toHaveTextContent('No call to show.');
+});
+
+test('more than ten unchanged calls are folded away until asked for', async () => {
+  view(cycleOf([call('u_first', 'unchanged'), call('b1', 'breaking'), ...many('unchanged', 10), call('l1', 'low')]));
+  expect(names()).toEqual(['b1', 'l1']);
+  const fold = screen.getByRole('button', { name: 'Show 11 unchanged' });
+  expect(fold).toHaveAttribute('aria-expanded', 'false');
+
+  // The keys skip the folded calls.
+  screen.getAllByRole('option')[0]!.focus();
+  await userEvent.keyboard('{ArrowDown}');
+  expect(document.activeElement).toHaveTextContent('l1');
+
+  await userEvent.click(fold);
+  expect(screen.getByRole('button', { name: 'Hide 11 unchanged' })).toHaveAttribute('aria-expanded', 'true');
+  // Unfolded calls come back in their own places.
+  expect(names()!.slice(0, 3)).toEqual(['u_first', 'b1', 'unchanged_0']);
+  expect(names()).toHaveLength(13);
+});
+
+test('ten unchanged calls are not folded, and the Unchanged filter never folds', async () => {
+  const { unmount } = view(cycleOf(many('unchanged', 10)));
+  expect(screen.getAllByRole('option')).toHaveLength(10);
+  expect(screen.queryByRole('button', { name: /unchanged/ })).not.toBeInTheDocument();
+  unmount();
+
+  view(cycleOf(many('unchanged', 11)));
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  expect(screen.getByText('All 11 calls are unchanged.')).toBeInTheDocument();
+  await userEvent.click(radio('Unchanged'));
+  expect(screen.getAllByRole('option')).toHaveLength(11);
+  expect(screen.queryByRole('button', { name: /unchanged/ })).not.toBeInTheDocument();
+});
+

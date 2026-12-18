@@ -36,6 +36,7 @@ For release instructions and versioning procedures, see [`docs/RELEASING.md`](do
 
 ### Changed
 
+- The sandbox UI's A/B diff view says in one sentence what the replayed calls mean, filters them by class (the arrow keys move only through the calls shown, and the filter is kept across reloads) and folds away more than ten unchanged calls (#1212).
 - Public SDK type surface stabilized ahead of `@signet/sdk@0.1.0` release ([#310](https://github.com/blockchain-maxis/signet/pull/310)).
 - Health route `/api/health` now reports nonce and rate-limit store status dynamically ([#309](https://github.com/blockchain-maxis/signet/pull/309)).
 - Connect wallet badge dynamically renders the active configured network from `NEXT_PUBLIC_STELLAR_NETWORK` ([#168](https://github.com/blockchain-maxis/signet/issues/168)).
