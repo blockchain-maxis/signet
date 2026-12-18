@@ -22,6 +22,7 @@ For release instructions and versioning procedures, see [`docs/RELEASING.md`](do
 
 ### Fixed
 
+- The indexer's invocations worker skipped ledgers without a trace when it fell more than `INDEXER_EVENT_WINDOW_LEDGERS` behind; it now records each skipped range in `ContractInvocationGap` and logs `invocations.gap` ([#1234](https://github.com/blockchain-maxis/signet/issues/1234)). Requires the new migration.
 - Handle discovery on `/handles` and the indexer's event workers failed on protocol 30 networks, because `@stellar/stellar-sdk` 16.1.0 cannot decode a protocol 30 ledger header (`getLatestLedger`). Requires 16.4.1 or later.
 
 ### Added

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { logger } from './logger.ts';
+import { captureLogs } from './capture-logs.ts';
 import {
   idleUntilNextTick,
   PENDING_CHECK_INTERVAL_MS,
@@ -10,25 +10,6 @@ import {
   type HeartbeatStore,
   type TickWorkers,
 } from './tick.ts';
-
-type Level = 'debug' | 'info' | 'warn' | 'error';
-type Line = { level: Level; message: string; fields: Record<string, unknown> };
-
-/** Runs `fn` with the logger replaced, and returns what it logged. */
-async function captureLogs<T>(fn: () => Promise<T>): Promise<{ result: T; lines: Line[] }> {
-  const lines: Line[] = [];
-  const original = { ...logger };
-  for (const level of ['debug', 'info', 'warn', 'error'] as const) {
-    logger[level] = (fields, message) => {
-      lines.push({ level, message, fields });
-    };
-  }
-  try {
-    return { result: await fn(), lines };
-  } finally {
-    Object.assign(logger, original);
-  }
-}
 
 /** The name each worker goes by in `failedWorkers`, in the order a tick runs them. */
 const WORKER_KEYS = {
@@ -66,13 +47,14 @@ function fakeWorkers(): { workers: TickWorkers; ran: string[]; cursorSaves: numb
     }),
     activity: ok('activity', { snapshotsWritten: 4 }),
     operations: ok('operations', { opsUpserted: 7 }),
-    invocations: ok('invocations', { invocationsUpserted: 6 }),
+    invocations: ok('invocations', { invocationsUpserted: 6, gapsRecorded: 12 }),
     executableRefresh: ok('executable-refresh', { wasmChanged: 5 }),
     prune: ok('prune', {
       opsPruned: 9,
       snapshotsPruned: 8,
       invocationsPruned: 10,
       pairingsPruned: 11,
+      gapsPruned: 13,
     }),
     saveCursor: async (highestLedger) => {
       ran.push('cursor');
@@ -90,12 +72,14 @@ const CLEAN_TOTALS = {
   walletsStopped: 0,
   opsUpserted: 7,
   invocationsUpserted: 6,
+  gapsRecorded: 12,
   snapshotsWritten: 4,
   wasmChanged: 5,
   opsPruned: 9,
   snapshotsPruned: 8,
   invocationsPruned: 10,
   pairingsPruned: 11,
+  gapsPruned: 13,
 };
 
 /** The totals a worker contributes, which fall back to zero when it fails. */
@@ -104,9 +88,9 @@ const TOTALS_OF: Record<WorkerName, (keyof typeof CLEAN_TOTALS)[]> = {
   deployment: ['walletsScanned', 'contractsFound', 'walletsStopped'],
   activity: ['snapshotsWritten'],
   operations: ['opsUpserted'],
-  invocations: ['invocationsUpserted'],
+  invocations: ['invocationsUpserted', 'gapsRecorded'],
   'executable-refresh': ['wasmChanged'],
-  prune: ['opsPruned', 'snapshotsPruned', 'invocationsPruned', 'pairingsPruned'],
+  prune: ['opsPruned', 'snapshotsPruned', 'invocationsPruned', 'pairingsPruned', 'gapsPruned'],
 };
 
 const throwing = (message: string) => async (): Promise<never> => {
@@ -285,15 +269,17 @@ test('runTick leaves out the invocations and prune workers when they are not pas
   assert.deepEqual(totals(summary), {
     ...CLEAN_TOTALS,
     invocationsUpserted: 0,
+    gapsRecorded: 0,
     opsPruned: 0,
     snapshotsPruned: 0,
     invocationsPruned: 0,
     pairingsPruned: 0,
+    gapsPruned: 0,
   });
   assert.deepEqual(summary.failedWorkers, []);
 });
 
-test('tick.summary is logged once, at info, with failedWorkers in it', async () => {
+test('tick.summary is logged once, at info, with failedWorkers and the gap counts in it', async () => {
   const { workers } = fakeWorkers();
   workers.operations = throwing('horizon is down');
 
@@ -304,6 +290,9 @@ test('tick.summary is logged once, at info, with failedWorkers in it', async () 
   assert.equal(summaries[0]!.level, 'info');
   assert.deepEqual(summaries[0]!.fields, summary);
   assert.deepEqual(summaries[0]!.fields.failedWorkers, ['operations']);
+  // Skipped ledger ranges and pruned gap rows are reported on the same line.
+  assert.equal(summaries[0]!.fields.gapsRecorded, 12);
+  assert.equal(summaries[0]!.fields.gapsPruned, 13);
 });
 
 // ─── idleUntilNextTick ──────────────────────────────────────────────────────

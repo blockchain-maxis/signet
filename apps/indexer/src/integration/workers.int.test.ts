@@ -25,6 +25,7 @@ test('Indexer workers integration with real migrated Postgres', { skip: !shouldR
   async function wipe() {
     await prisma.contractSnapshot.deleteMany();
     await prisma.contractInvocation.deleteMany();
+    await prisma.contractInvocationGap.deleteMany();
     await prisma.contractWasmVersion.deleteMany();
     await prisma.operation.deleteMany();
     await prisma.pairingState.deleteMany();
@@ -241,6 +242,74 @@ test('Indexer workers integration with real migrated Postgres', { skip: !shouldR
       assert.equal(rawRows[0]!.changed, null, 'Postgres column must be SQL NULL');
     },
   );
+
+  await t.test('invocations worker records a gap once and extends it on a repeat', async () => {
+    const profile = await prisma.profile.create({ data: { handle: 'gap-user' } });
+    const wallet = await prisma.wallet.create({
+      data: {
+        pubkey: 'GCWEY5SG6LEGTI6MJ7BTS5FF22DDBZN3E6BS4AFFB44BNOAE4A5V4PWE',
+        profileId: profile.id,
+        source: 'onchain',
+      },
+    });
+    const contract = await prisma.contract.create({
+      data: {
+        address: 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN',
+        walletId: wallet.id,
+        deployerPubkey: wallet.pubkey,
+        deployedAt: new Date(),
+        deployTxHash: 'gap-deploy-tx',
+        network: 'testnet',
+        invocationsReadThrough: 80_000,
+      },
+    });
+    await prisma.contractInvocation.create({
+      data: {
+        id: `gap-seed:${contract.id}`,
+        contractId: contract.id,
+        txHash: 'gap-seed',
+        ledger: 80_000,
+        createdAt: new Date(),
+        sourceAccount: wallet.pubkey,
+        function: 'claim',
+        successful: true,
+        readOnly: [],
+        readWrite: [],
+        eventsContractIds: [],
+      },
+    });
+
+    const tip = { sequence: 100_000 };
+    const rpc = {
+      getLatestLedger: async () => ({ sequence: tip.sequence }) as any,
+      getEvents: async () => ({ latestLedger: tip.sequence, events: [] }),
+      getTransaction: async () => ({ status: 'NOT_FOUND' }) as any,
+    } as unknown as SorobanInvocationsRpc;
+
+    const first = await runInvocationsWorker(rpc, { eventWindowLedgers: 8000 }, prisma);
+    assert.equal(first.gapsRecorded, 1);
+    const [recorded] = await prisma.contractInvocationGap.findMany({
+      where: { contractId: contract.id },
+    });
+    assert.equal(recorded?.fromLedger, 80_001);
+    assert.equal(recorded?.toLedger, 91_999);
+
+    // As if that run had failed before saving its read-through: the next run
+    // finds the same start, which the unique index turns into an extension.
+    await prisma.contract.update({
+      where: { id: contract.id },
+      data: { invocationsReadThrough: 80_000 },
+    });
+    tip.sequence = 100_720;
+    const second = await runInvocationsWorker(rpc, { eventWindowLedgers: 8000 }, prisma);
+    assert.equal(second.gapsRecorded, 0);
+    const gaps = await prisma.contractInvocationGap.findMany({
+      where: { contractId: contract.id },
+    });
+    assert.equal(gaps.length, 1);
+    assert.equal(gaps[0]!.toLedger, 92_719);
+    assert.ok(gaps[0]!.detectedAt > recorded!.detectedAt, 'detectedAt moves with toLedger');
+  });
 
   await t.test('activity worker writes a contract snapshot', async () => {
     const profile = await prisma.profile.create({

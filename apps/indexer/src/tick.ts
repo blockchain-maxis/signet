@@ -20,11 +20,14 @@ export interface TickWorkers {
   activity: () => Promise<{ snapshotsWritten: number }>;
   operations: () => Promise<Pick<OperationsResult, 'opsUpserted'>>;
   /** Left out when invocation capture is switched off. */
-  invocations?: () => Promise<Pick<InvocationsResult, 'invocationsUpserted'>>;
+  invocations?: () => Promise<Pick<InvocationsResult, 'invocationsUpserted' | 'gapsRecorded'>>;
   executableRefresh: () => Promise<Pick<ExecutableRefreshResult, 'wasmChanged'>>;
   /** Left out on a tick where pruning is not due. */
   prune?: () => Promise<
-    Pick<PruningResult, 'opsPruned' | 'snapshotsPruned' | 'invocationsPruned' | 'pairingsPruned'>
+    Pick<
+      PruningResult,
+      'opsPruned' | 'snapshotsPruned' | 'invocationsPruned' | 'pairingsPruned' | 'gapsPruned'
+    >
   >;
   /** Saves the `main` cursor. Called only when the deployment worker saw a ledger. */
   saveCursor: (highestLedger: number) => Promise<void>;
@@ -90,12 +93,15 @@ export interface TickSummary {
   walletsStopped: number;
   opsUpserted: number;
   invocationsUpserted: number;
+  /** Ledger ranges the invocations worker skipped, newly recorded this tick. */
+  gapsRecorded: number;
   snapshotsWritten: number;
   wasmChanged: number;
   opsPruned: number;
   snapshotsPruned: number;
   invocationsPruned: number;
   pairingsPruned: number;
+  gapsPruned: number;
   /**
    * The workers that threw this tick, in the order they ran; empty when none
    * did. `cursor` is the save of the `main` cursor at the end of the tick.
@@ -170,20 +176,26 @@ export async function runTick(workers: TickWorkers): Promise<TickSummary> {
   const { opsUpserted } = await run('operations', workers.operations, { opsUpserted: 0 });
 
   // Invocations: capture per-contract invocations, footprints, and state mutations
-  const { invocationsUpserted } = workers.invocations
-    ? await run('invocations', workers.invocations, { invocationsUpserted: 0 })
-    : { invocationsUpserted: 0 };
+  const invocationsNotRun = { invocationsUpserted: 0, gapsRecorded: 0 };
+  const { invocationsUpserted, gapsRecorded } = workers.invocations
+    ? await run('invocations', workers.invocations, invocationsNotRun)
+    : invocationsNotRun;
 
   // Executable refresh: backfill missing WASM hashes and detect on-chain contract upgrades
   const { wasmChanged } = await run('executable-refresh', workers.executableRefresh, {
     wasmChanged: 0,
   });
 
-  // Pruning: periodically prune historical operations, snapshots, and invocations beyond retention windows
-  const notPruned = { opsPruned: 0, snapshotsPruned: 0, invocationsPruned: 0, pairingsPruned: 0 };
-  const { opsPruned, snapshotsPruned, invocationsPruned, pairingsPruned } = workers.prune
-    ? await run('prune', workers.prune, notPruned)
-    : notPruned;
+  // Pruning: periodically prune historical operations, snapshots, invocations and gaps beyond retention windows
+  const notPruned = {
+    opsPruned: 0,
+    snapshotsPruned: 0,
+    invocationsPruned: 0,
+    pairingsPruned: 0,
+    gapsPruned: 0,
+  };
+  const { opsPruned, snapshotsPruned, invocationsPruned, pairingsPruned, gapsPruned } =
+    workers.prune ? await run('prune', workers.prune, notPruned) : notPruned;
 
   // Persist cursor
   if (highestLedger > 0) {
@@ -199,12 +211,14 @@ export async function runTick(workers: TickWorkers): Promise<TickSummary> {
     walletsStopped,
     opsUpserted,
     invocationsUpserted,
+    gapsRecorded,
     snapshotsWritten,
     wasmChanged,
     opsPruned,
     snapshotsPruned,
     invocationsPruned,
     pairingsPruned,
+    gapsPruned,
     failedWorkers,
     durationMs: Date.now() - start,
   };

@@ -24,6 +24,7 @@ test('exports Contract model with new wasm fields and ContractWasmVersion', () =
     executableType: 'wasm',
     wasmHashCheckedAt: new Date(),
     firstIndexedAt: new Date(),
+    invocationsReadThrough: null,
   };
 
   assert.equal(version.observedLedger, 123456);

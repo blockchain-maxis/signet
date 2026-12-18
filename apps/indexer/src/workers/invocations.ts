@@ -8,12 +8,15 @@ import type { IndexerConfig } from '../config.js';
 
 const RATE_LIMIT_DELAY_MS = 100;
 const RETRY_LABEL = 'invocations.soroban';
+const EVENTS_PAGE_LIMIT = 100;
 
 /** A tracked contract as far as the invocations worker is concerned. */
 export interface InvocationsContract {
   id: string;
   address: string;
   wasmHash: string | null;
+  /** The ledger this contract's events have been read through; null before its first read. */
+  invocationsReadThrough: number | null;
 }
 
 /** Fields written to a `ContractInvocation` row on create. */
@@ -54,8 +57,12 @@ export interface ContractInvocationUpdate {
 export interface InvocationsStore {
   contract: {
     findMany: (args?: {
-      select?: { id: true; address: true; wasmHash: true };
+      select?: { id: true; address: true; wasmHash: true; invocationsReadThrough: true };
     }) => Promise<InvocationsContract[]>;
+    update: (args: {
+      where: { id: string };
+      data: { invocationsReadThrough: number };
+    }) => Promise<unknown>;
   };
   contractInvocation: {
     findFirst: (args: {
@@ -69,11 +76,23 @@ export interface InvocationsStore {
       create: ContractInvocationCreate;
     }) => Promise<unknown>;
   };
+  contractInvocationGap: {
+    createMany: (args: {
+      data: Array<{ contractId: string; fromLedger: number; toLedger: number }>;
+      skipDuplicates: true;
+    }) => Promise<{ count: number }>;
+    updateMany: (args: {
+      where: { contractId: string; fromLedger: number; toLedger: { lt: number } };
+      data: { toLedger: number; detectedAt: Date };
+    }) => Promise<{ count: number }>;
+  };
 }
 
 export interface InvocationsResult {
   invocationsUpserted: number;
   contractsScanned: number;
+  /** New `ContractInvocationGap` rows this run. */
+  gapsRecorded: number;
 }
 
 export type SorobanInvocationsRpc = Pick<rpc.Server, 'getLatestLedger' | 'getEvents' | 'getTransaction'>;
@@ -352,17 +371,18 @@ export async function runInvocationsWorker(
   store: InvocationsStore,
 ): Promise<InvocationsResult> {
   const contracts = await store.contract.findMany({
-    select: { id: true, address: true, wasmHash: true },
+    select: { id: true, address: true, wasmHash: true, invocationsReadThrough: true },
   });
 
   let invocationsUpserted = 0;
+  let gapsRecorded = 0;
   let latestLedger = 0;
   try {
     const latestInfo = await withRetry(() => soroban.getLatestLedger(), { label: RETRY_LABEL });
     latestLedger = latestInfo.sequence;
   } catch (err) {
     logger.error({ error: String(err) }, 'invocations.latestLedgerFailed');
-    return { invocationsUpserted: 0, contractsScanned: 0 };
+    return { invocationsUpserted: 0, contractsScanned: 0, gapsRecorded: 0 };
   }
 
   for (const contract of contracts) {
@@ -388,21 +408,47 @@ export async function runInvocationsWorker(
         continue;
       }
 
+      // Earlier runs read this contract up to its newest stored invocation and
+      // up to its read-through. What lies between there and the start was never
+      // read: a gap (docs/INDEXER.md §1). Without a read-through, on a first
+      // read or for a contract from before the column, none is recorded.
+      const savedReadThrough = contract.invocationsReadThrough;
+      let gap: { fromLedger: number; toLedger: number } | null = null;
+      if (savedReadThrough !== null) {
+        const fromLedger = Math.max(lastInv?.ledger ?? 0, savedReadThrough) + 1;
+        if (fromLedger < startLedger) gap = { fromLedger, toLedger: startLedger - 1 };
+      }
+
       const eventsRes = await withRetry(
         () =>
           soroban.getEvents({
             startLedger,
             filters: [{ type: 'contract', contractIds: [contract.address] }],
-            limit: 100,
+            limit: EVENTS_PAGE_LIMIT,
           }),
         { label: RETRY_LABEL },
       );
       await sleep(RATE_LIMIT_DELAY_MS);
 
+      // Written only once the read past it has worked: when it fails, the
+      // read-through stays behind and the next run records the gap instead.
+      if (gap && (await recordGap(store, contract, gap.fromLedger, gap.toLedger))) {
+        gapsRecorded++;
+      }
+
+      const events = eventsRes.events ?? [];
+      // How far this read got: a full page can end part-way through a ledger,
+      // so only up to the ledger before its last event's; otherwise up to the
+      // tip of the node that answered, which can trail `latestLedger`.
+      const readThroughNow =
+        events.length >= EVENTS_PAGE_LIMIT
+          ? events[events.length - 1]!.ledger - 1
+          : (eventsRes.latestLedger ?? latestLedger);
+
       // Collect unique transaction hashes
       const txHashes: string[] = [];
       const seen = new Set<string>();
-      for (const ev of eventsRes.events ?? []) {
+      for (const ev of events) {
         if (ev.txHash && !seen.has(ev.txHash)) {
           seen.add(ev.txHash);
           txHashes.push(ev.txHash);
@@ -520,11 +566,52 @@ export async function runInvocationsWorker(
         });
         stored++;
       }
+
+      // Saved last, so a run that fails part-way leaves it behind and the
+      // next run takes the stretch in again.
+      await store.contract.update({
+        where: { id: contract.id },
+        data: { invocationsReadThrough: readThroughNow },
+      });
     } catch (err) {
       logger.error({ contract: contract.address, error: String(err) }, 'invocations.contractScanFailed');
     }
     invocationsUpserted += stored;
   }
 
-  return { invocationsUpserted, contractsScanned: contracts.length };
+  return { invocationsUpserted, contractsScanned: contracts.length, gapsRecorded };
+}
+
+/**
+ * Write the ledgers `fromLedger`..`toLedger` (inclusive) as a gap for one
+ * contract, and log it. Returns true when the row is new.
+ *
+ * The same `fromLedger` comes back only when the contract's last run failed
+ * after writing its gap, before saving its read-through. The ledgers that run
+ * fetched were not stored, so the existing row is extended to the new edge, and
+ * `detectedAt` moves with it to keep the `toLedger` to `detectedAt` relation
+ * that docs/INDEXER.md §1 relies on.
+ */
+async function recordGap(
+  store: InvocationsStore,
+  contract: InvocationsContract,
+  fromLedger: number,
+  toLedger: number,
+): Promise<boolean> {
+  const { count } = await store.contractInvocationGap.createMany({
+    data: [{ contractId: contract.id, fromLedger, toLedger }],
+    skipDuplicates: true,
+  });
+  if (count > 0) {
+    logger.warn({ contract: contract.address, fromLedger, toLedger }, 'invocations.gap');
+    return true;
+  }
+  const extended = await store.contractInvocationGap.updateMany({
+    where: { contractId: contract.id, fromLedger, toLedger: { lt: toLedger } },
+    data: { toLedger, detectedAt: new Date() },
+  });
+  if (extended.count > 0) {
+    logger.debug({ contract: contract.address, fromLedger, toLedger }, 'invocations.gapExtended');
+  }
+  return false;
 }
