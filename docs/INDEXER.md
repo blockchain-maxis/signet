@@ -41,9 +41,9 @@ as zero in that tick. The workers after it still run, and `failedWorkers` on the
 | 2   | **deployment**         | Every tick                                                                  | Horizon `/accounts/{pubkey}/operations` for every `Wallet` row — paginated backward from `Wallet.deploymentCursor` (50/page, up to 10 pages/tick) until fully backfilled, then paginated forward from `Wallet.deploymentWatermark` — plus a transaction fetch per contract-creation op, and one Soroban RPC `getLedgerEntries` per newly discovered contract to read its instance executable | `Contract` (incl. `wasmHash`/`executableType`/`wasmHashCheckedAt`), `ContractWasmVersion` (first hash of a WASM contract), `Wallet.deploymentCursor`/`deploymentBackfilledAt`/`deploymentWatermark`, clears `Wallet.indexRequestedAt` |
 | 3   | **activity**           | Every tick                                                                  | Postgres `ContractInvocation` rows (no network call) for every `Contract` whose newest snapshot is older than 5 min; a contract with no captured invocations gets no snapshot                                                                                                                                                                                                              | `ContractSnapshot`                                                                                                                                                                                                                    |
 | 4   | **operations**         | Every tick                                                                  | Horizon `/accounts/{pubkey}/operations` for every `Wallet` — newest-first until an operation that is already stored, plus a backward walk from `Wallet.operationsCursor` (50/page, up to 10 pages/tick) until the retention cutoff or the end of the wallet's history                                                                                                                        | `Operation` (invocations only); `Wallet.operationsCursor` after every page of the walk, and `Wallet.operationsBackfilledAt` when it ends                                                                                              |
-| 5   | **invocations**        | Every tick, skipped when `INDEXER_CAPTURE_INVOCATIONS=false`               | Soroban RPC `getEvents` on discovered contracts, plus `getTransaction` for each invocation transaction hash to parse envelope XDR, function, footprints, modified ledger keys (`changed`), and cross-contract call edges                                                                                                                                                                   | `ContractInvocation` rows keyed by `${txHash}:${opIndex}`                                                                                                                                                                             |
+| 5   | **invocations**        | Every tick, skipped when `INDEXER_CAPTURE_INVOCATIONS=false`               | Soroban RPC `getEvents` on discovered contracts, plus `getTransaction` for each invocation transaction hash to parse envelope XDR, function, footprints, modified ledger keys (`changed`), and cross-contract call edges                                                                                                                                                                   | `ContractInvocation` rows keyed by `${txHash}:${opIndex}`; `ContractInvocationGap` for ledger ranges it skipped (see below); `Contract.invocationsReadThrough`                                                                             |
 | 6   | **executable-refresh** | Periodic (`INDEXER_EXECUTABLE_REFRESH_MS`, default 6h)                      | Soroban RPC `getLedgerEntries` for contracts where `wasmHashCheckedAt` is null or older than the refresh interval (batched, at most 100 keys per call)                                                                                                                                                                                                                                       | `Contract.wasmHash`, `Contract.wasmHashCheckedAt`, `ContractWasmVersion`                                                                                                                                                              |
-| 7   | **prune**              | Periodic (`INDEXER_PRUNE_INTERVAL_MS`, default 1h)                          | `Operation`, `ContractSnapshot`, `ContractInvocation`, `PairingState`                                                                                                                                                                                                                                                                                                                       | Deletes historical `Operation` and `ContractSnapshot` records older than retention windows, prunes `ContractInvocation` rows exceeding `INDEXER_INVOCATIONS_MAX_PER_CONTRACT`, and deletes expired `PairingState` older than 24h    |
+| 7   | **prune**              | Periodic (`INDEXER_PRUNE_INTERVAL_MS`, default 1h)                          | `Operation`, `ContractSnapshot`, `ContractInvocation`, `PairingState`, `ContractInvocationGap`                                                                                                                                                                                                                                                                                              | Deletes historical `Operation` and `ContractSnapshot` records older than retention windows, prunes `ContractInvocation` rows exceeding `INDEXER_INVOCATIONS_MAX_PER_CONTRACT`, deletes expired `PairingState` older than 24h, and deletes `ContractInvocationGap` rows detected before the operations retention cutoff |
 
 Notes that matter in production:
 
@@ -60,6 +60,43 @@ Notes that matter in production:
   contract's rows are at `INDEXER_INVOCATIONS_MAX_PER_CONTRACT`, so the total is a lower
   bound. A contract with no captured rows gets no snapshot: the worker never writes zeros for
   "could not measure". Snapshots with a null `countedSince` predate this and are all zeros.
+- **Ledgers the invocations worker skipped are recorded in `ContractInvocationGap`.** The
+  worker resumes each contract from its newest stored invocation, or reads the whole window
+  when it has none. It never starts before the window's edge, `INDEXER_EVENT_WINDOW_LEDGERS`
+  behind the tip, because the RPC cannot be relied on to serve older ledgers. Earlier runs
+  read the contract up to its `invocationsReadThrough` (§2). Whatever lies before the start
+  but past both that and the newest invocation was never read, and that stretch is written
+  as one row: `fromLedger` to `toLedger`, inclusive, with `detectedAt`. A contract that only
+  goes quiet gets no gap. One appears when the indexer was down or behind for longer than
+  the window. A contract that emits more events per tick than the worker's one page of 100
+  holds falls behind on its own, and once it is out of the window it gets one every tick.
+  The row is written once the read from the edge has worked. Unlike the upserts below, it is an insert that skips a duplicate
+  `(contractId, fromLedger)`. The same start comes back only when that contract's last run
+  failed before saving its read-through, and then the existing row is extended to the new
+  edge, with a new `detectedAt`.
+
+  No invocation inside a gap was captured, so a contract's `txCount24h` and `txCountTotal`
+  are lower bounds for any window that overlaps one of its gaps, even when `totalIsFloor` is
+  false. To tell whether a window is partial, look for a gap of that contract with
+  `detectedAt` after the window's start. A gap is recorded only once it has ended, with
+  `toLedger` about `INDEXER_EVENT_WINDOW_LEDGERS` before the tip at `detectedAt` (about 11
+  hours at the default). So this can flag a gap that ended just before the window, but it
+  does not miss one that overlaps it, whether the window ends now or earlier. #1172's
+  `activity_window_partial` flag can use this rule. A contract's first read, before it has
+  a read-through, is not a gap.
+
+  Gap rows are pruned with operations (`INDEXER_OPERATIONS_RETENTION_DAYS`, see
+  [`RETENTION.md`](RETENTION.md)). At the default of 90 days that outlasts a 30-day window;
+  below 30, gaps that could still mark one partial are pruned. It does not cover the total
+  "since `countedSince`": invocation rows are capped by count, not age, so `countedSince`
+  can be older than the retention, and once a gap inside that span is pruned the total
+  looks complete again.
+
+  Known limits: a contract that already had invocations when this shipped has no
+  `invocationsReadThrough` yet, so its first run only saves it and records no gap. A run
+  that stores some of a contract's invocations and then fails leaves the read-through
+  behind them, so a gap the next run records can take in ledgers that run did read: it
+  overstates what was missed, and never hides any of it.
 - **Everything is idempotent.** All writes are `upsert`s keyed on a natural id
   (`Profile.handle`, `Wallet.pubkey`, `Contract.address`, `Operation.id` = the Horizon
   operation id). Re-running over the same ledger range cannot duplicate rows.
@@ -155,6 +192,18 @@ newest-first check has no watermark of its own, unlike the deployment worker: it
 at the newest stored row or after 10 pages, so a wallet that gains more than 500
 operations between two ticks still loses the ones below that window.
 
+The invocations worker keeps how far it has read each contract on the `Contract` row:
+`invocationsReadThrough`, saved at the end of the contract's run when nothing in it threw.
+It is the tip of the node that answered `getEvents`, or, when the page came back full, one
+below the last event's ledger, since a page can end part-way through a ledger. It is not a
+resume point: the worker resumes from the contract's newest stored invocation, which can
+still pass over the rest of the ledger a full page ended in; that predates gap recording
+and is not recorded as a gap. The read-through is what separates a stretch that was read
+from one that never was, which is a gap (§1). Read means fetched, not captured: a
+transaction the worker skips and logs, such as `invocations.getTransactionFailed`, still
+counts as read. Because the read-through is per contract, a busy or failing contract
+affects only its own gaps. `null` until the contract's first read.
+
 Consequences worth knowing before an incident:
 
 - **The attestation cursor is the only thing that must not be lost.** Delete it and the
@@ -233,7 +282,7 @@ requires a restart.
 | `INDEXER_LOG_LEVEL`            | `info`                                                      | `debug` \| `info` \| `warn` \| `error`.                                                                                                                                                            |
 | `INDEXER_REGISTRY_CONTRACT_ID` | falls back to `NEXT_PUBLIC_IDENTITY_REGISTRY_ID`, then `''` | Identity Registry `C…` id. Empty → attestation worker no-ops.                                                                                                                                      |
 | `INDEXER_EVENT_WINDOW_LEDGERS` | `8000`                                                      | Cold-start lookback, in ledgers. Must be an integer of at least `1`. Larger values silently under-scan against the public RPC (see §Cold start).                                                   |
-| `INDEXER_OPERATIONS_RETENTION_DAYS` | `90`                                                   | Maximum age in days for indexed `Operation` rows. `0` disables pruning and retains indefinitely. Must be an integer of at least `0`.                                                              |
+| `INDEXER_OPERATIONS_RETENTION_DAYS` | `90`                                                   | Maximum age in days for indexed `Operation` rows, and for `ContractInvocationGap` rows by `detectedAt` (§1). `0` disables pruning and retains indefinitely. Must be an integer of at least `0`. |
 | `INDEXER_SNAPSHOTS_RETENTION_DAYS`  | `30`                                                   | Maximum age in days for `ContractSnapshot` rows. `0` disables pruning and retains indefinitely. Must be an integer of at least `0`.                                                                |
 | `INDEXER_CAPTURE_INVOCATIONS`       | `true`                                                 | When `false`, disables the invocations worker and skips `ContractInvocation` indexing.                                                                                                            |
 | `INDEXER_INVOCATIONS_MAX_PER_CONTRACT` | `1000`                                              | Cap on the number of `ContractInvocation` rows kept per contract. Must be an integer of at least `1` (see [#965](https://github.com/blockchain-maxis/signet/issues/965)).                           |
@@ -320,6 +369,7 @@ The heartbeat is one `tick.summary` line per tick:
   "eventsDecoded": 0,
   "contractsFound": 0,
   "opsUpserted": 0,
+  "gapsRecorded": 0,
   "snapshotsWritten": 0,
   "failedWorkers": [],
   "durationMs": 1841
@@ -334,6 +384,12 @@ worker in the list counted as zero on the same line, so a zero beside a non-empt
 `failedWorkers` is a failure and not a quiet tick. The names are `attestation`,
 `deployment`, `activity`, `operations`, `invocations`, `executable-refresh` and `prune`,
 plus `cursor` for the save of the `main` cursor at the end of the tick.
+
+`gapsRecorded` above 0 means the invocations worker fell more than
+`INDEXER_EVENT_WINDOW_LEDGERS` behind for that many contracts and recorded the ledgers it
+could not read in `ContractInvocationGap` (see §1). Usage counts of those contracts are
+lower bounds for any window that overlaps a gap. `gapsPruned` counts the gap rows the prune
+worker deleted.
 
 | Line                                               | Level                         | Means                                                                                                                                                                          | Action                                                                                                                  |
 | -------------------------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
@@ -359,6 +415,8 @@ plus `cursor` for the save of the `main` cursor at the end of the tick.
 | `deployments.undecodedMeta`                        | **warn**                      | Horizon operation had `result_meta_xdr` that could not be decoded to extract contract ID. Carries `wallet`, `count`, `metaVersions`.                                          | Inspect `metaVersions`; may require SDK or parser update for new protocol versions.                                     |
 | `invocations.contractScanFailed`                   | **error**                     | Soroban RPC or database storage failed for one contract during invocation indexing. Other contracts continue.                                                                   | §6 — isolated → ignore. Repeating → investigate RPC connectivity or database health.                                    |
 | `invocations.latestLedgerFailed`                   | **error**                     | Soroban RPC failed `getLatestLedger` during invocation scan. Cursor is not advanced; worker retries next tick.                                                                 | Isolated → ignore. Repeating → Soroban RPC endpoint is down or unreachable.                                             |
+| `invocations.gap`                                  | **warn**                      | A contract's read started at the window's edge, and the stretch before it, past both its newest stored invocation and its `invocationsReadThrough`, was never read. Carries `contract`, `fromLedger`, `toLedger`: that stretch, recorded in `ContractInvocationGap`. Logged once per gap. | The indexer was down or behind for longer than the window. If it repeats every tick for one contract, that contract emits more events per tick than one page of 100 holds. Those invocations are not captured, and the contract's counts over that stretch are lower bounds (§1). |
+| `invocations.gapExtended`                          | debug                         | The contract's last run failed after writing its gap, so the same gap was moved up to the new window edge. Carries `contract`, `fromLedger`, `toLedger`.                     | Look for `invocations.contractScanFailed` on that contract in the run before.                                          |
 | `invocations.getTransactionFailed`                 | **warn**                      | Soroban RPC failed the `getTransaction` call for an event's transaction hash. That transaction is skipped this pass. |
 | `invocations.txExpired`                            | debug                         | Transaction is older than Soroban RPC retention window (RPC returned not-found / expired).                                                                      | Normal for transactions beyond RPC retention.                                                                           |
 | `invocations.missingEnvelopeXdr`                   | **warn**                      | Transaction response from Soroban RPC did not contain an envelope XDR.                                                                                                         | Check Soroban RPC version and response payload format.                                                                   |
@@ -372,11 +430,12 @@ plus `cursor` for the save of the `main` cursor at the end of the tick.
 | `executableRefresh.rpcFailed`                      | **error**                     | Soroban RPC `getLedgerEntries` batch call failed during executable refresh. Remaining batches still run.                                                                       | Isolated → ignore. Repeating → Soroban RPC issue.                                                                       |
 | `executableRefresh.contractFailed`                 | **error**                     | Failed to persist updated WASM hash or bump check timestamp for a contract in the database.                                                                                    | Database connectivity or constraint failure. Contract retried next tick.                                                |
 | `executableRefresh.invalidAddress`                 | **warn**                      | Contract address could not be parsed into a `ContractData` ledger key.                                                                                                          | Check contract address format in database.                                                                              |
-| `prune.summary`                                    | info                          | Retention cleanup completed. Carries `opsPruned`, `snapshotsPruned`, `invocationsPruned`, `pairingsPruned`.                                                                    | Informational. Confirms pruning is maintaining table retention bounds.                                                  |
+| `prune.summary`                                    | info                          | Retention cleanup completed. Carries `opsPruned`, `snapshotsPruned`, `invocationsPruned`, `pairingsPruned`, `gapsPruned`.                                                      | Informational. Confirms pruning is maintaining table retention bounds.                                                  |
 | `prune.operations_failed`                          | **error**                     | Deleting expired `Operation` records past retention cutoff failed.                                                                                                             | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.snapshots_failed`                           | **error**                     | Deleting expired `ContractSnapshot` records past retention cutoff failed.                                                                                                      | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.invocations_failed`                         | **error**                     | Deleting excess `Invocation` records exceeding per-contract cap failed.                                                                                                        | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.pairings_failed`                            | **error**                     | Deleting expired unlinked pairings failed.                                                                                                                                     | Check database connectivity and permissions. Retries next tick.                                                         |
+| `prune.gaps_failed`                                | **error**                     | Deleting `ContractInvocationGap` rows detected before the operations retention cutoff failed.                                                                                  | Check database connectivity and permissions. Retries next tick.                                                         |
 | `liveness.writeFailed`                             | **warn**                      | Writing liveness heartbeat file (`INDEXER_LIVENESS_FILE`) failed. Indexing continues unaffected.                                                                                | Check write permissions and available disk space at the configured path.                                                |
 | `activity.storeFailed` | **warn** | Reading invocations or writing the snapshot failed for one contract; **nothing is written** for it this tick. | Self-heals next tick; persistent means a database problem. |
 | `worker.failed`                                    | **error**                     | A worker threw. Carries `worker` and `error`. It counts as zero this tick and is named in `failedWorkers`; the workers after it still run.                                     | Read `error`. It clears when the cause does; a repeat with no outage behind it is a bug.                                |

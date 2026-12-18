@@ -8,6 +8,7 @@ function createMockPruningStore() {
   const contracts: Array<{ id: string }> = [];
   const invocations: Array<{ id: string; contractId: string; createdAt: Date }> = [];
   const pairings: Array<{ id: string; expiresAt: Date }> = [];
+  const gaps: Array<{ id: string; detectedAt: Date }> = [];
 
   const store: PruningStore = {
     operation: {
@@ -60,9 +61,19 @@ function createMockPruningStore() {
         return { count: deletedCount };
       },
     },
+    contractInvocationGap: {
+      deleteMany: async ({ where }) => {
+        const initialCount = gaps.length;
+        const remaining = gaps.filter((g) => !(g.detectedAt < where.detectedAt.lt));
+        const deletedCount = initialCount - remaining.length;
+        gaps.length = 0;
+        gaps.push(...remaining);
+        return { count: deletedCount };
+      },
+    },
   };
 
-  return { store, operations, snapshots, contracts, invocations, pairings };
+  return { store, operations, snapshots, contracts, invocations, pairings, gaps };
 }
 
 test('pruning worker deletes operations older than retention days', async () => {
@@ -156,8 +167,30 @@ test('pruning worker deletes expired pairings older than 24h', async () => {
   assert.equal(pairings[1]?.id, 'p-pending');
 });
 
+test('pruning worker deletes invocation gaps detected before the operations retention', async () => {
+  const { store, gaps } = createMockPruningStore();
+  const now = new Date('2026-08-31T12:00:00Z');
+
+  // detected 100 days ago (should be pruned under 90-day operations retention)
+  gaps.push({ id: 'g-old', detectedAt: new Date('2026-05-23T12:00:00Z') });
+  // detected 10 days ago (should be retained)
+  gaps.push({ id: 'g-recent', detectedAt: new Date('2026-08-21T12:00:00Z') });
+
+  const result = await runPruningWorker(
+    store,
+    { operationsRetentionDays: 90, snapshotsRetentionDays: 0 },
+    now,
+  );
+
+  assert.equal(result.gapsPruned, 1);
+  assert.deepEqual(
+    gaps.map((g) => g.id),
+    ['g-recent'],
+  );
+});
+
 test('pruning worker skips deletion when retention is 0 (disabled)', async () => {
-  const { store, operations, snapshots, contracts, invocations, pairings } =
+  const { store, operations, snapshots, contracts, invocations, pairings, gaps } =
     createMockPruningStore();
   const now = new Date('2026-08-31T12:00:00Z');
 
@@ -166,6 +199,7 @@ test('pruning worker skips deletion when retention is 0 (disabled)', async () =>
   snapshots.push({ id: 's-old', capturedAt: new Date('2026-01-01T12:00:00Z') });
   invocations.push({ id: 'inv-1', contractId: 'c-1', createdAt: new Date('2026-01-01') });
   pairings.push({ id: 'p-1', expiresAt: new Date('2026-01-01T12:00:00Z') });
+  gaps.push({ id: 'g-1', detectedAt: new Date('2026-01-01T12:00:00Z') });
 
   const result = await runPruningWorker(
     store,
@@ -176,10 +210,13 @@ test('pruning worker skips deletion when retention is 0 (disabled)', async () =>
   assert.equal(result.opsPruned, 0);
   assert.equal(result.snapshotsPruned, 0);
   assert.equal(result.invocationsPruned, 0);
+  // Gaps follow the operations retention, so they are kept with it disabled
+  assert.equal(result.gapsPruned, 0);
   // Pairings are hardcoded to 24h, so they are always pruned
   assert.equal(result.pairingsPruned, 1);
   assert.equal(operations.length, 1);
   assert.equal(snapshots.length, 1);
   assert.equal(invocations.length, 1);
+  assert.equal(gaps.length, 1);
   assert.equal(pairings.length, 0);
 });

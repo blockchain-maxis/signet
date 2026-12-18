@@ -18,7 +18,7 @@ export interface IndexerConfig {
    * error, it just silently returns nothing.
    */
   eventWindowLedgers: number;
-  /** Operations retention in days (default: 90; 0 to retain indefinitely). */
+  /** Operations and invocation gap retention in days (default: 90; 0 to retain indefinitely). */
   operationsRetentionDays: number;
   /** ContractSnapshot retention in days (default: 30; 0 to retain indefinitely). */
   snapshotsRetentionDays: number;

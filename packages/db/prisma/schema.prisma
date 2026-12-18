@@ -119,36 +119,41 @@ model Operation {
 }
 
 model Contract {
-  id                String    @id @default(cuid())
-  address           String    @unique
-  walletId          String
-  deployerPubkey    String
-  deployedAt        DateTime
-  deployTxHash      String
+  id                     String    @id @default(cuid())
+  address                String    @unique
+  walletId               String
+  deployerPubkey         String
+  deployedAt             DateTime
+  deployTxHash           String
   // Allowed values: 'testnet' | 'mainnet' | 'futurenet' | 'local' — see NETWORKS
   // in @signet/types and migration 20260926010000_normalise_contract_network
   // which enforces CHECK (network IN ('testnet','mainnet','futurenet','local')).
   // Every writer (today, apps/indexer/src/workers/deployment.ts) must pass
   // the indexer's configured canonical network.
-  network           String
+  network                String
   /// @deprecated Superseded by executableType.
-  contractType      String?
+  contractType           String?
   /// Lowercase 64-character SHA-256 hex hash of the contract executable WASM.
   /// Joins to `ContractSpec.wasmHash` by plain string equality (both sides are
   /// lowercase hex) — deliberately no FK: a spec row exists independently of
   /// any contract row (see the ContractSpec model), so the relation is a
   /// convention both writers must honour, not a database constraint.
-  wasmHash          String?
+  wasmHash               String?
   /// Executable type: 'wasm' | 'stellar_asset'.
-  executableType    String?
+  executableType         String?
   /// Timestamp when the indexer last checked the on-chain executable WASM hash.
-  wasmHashCheckedAt DateTime?
-  firstIndexedAt    DateTime  @default(now())
+  wasmHashCheckedAt      DateTime?
+  firstIndexedAt         DateTime  @default(now())
+  /// The ledger the invocations worker has read this contract's events through
+  /// (#1234). Ledgers before a later read's start count as a gap only past this
+  /// and past the newest stored invocation. Null until the contract's first read.
+  invocationsReadThrough Int?
 
-  wallet       Wallet                @relation(fields: [walletId], references: [id], onDelete: Cascade)
-  snapshots    ContractSnapshot[]
-  wasmVersions ContractWasmVersion[]
-  invocations  ContractInvocation[]
+  wallet         Wallet                  @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  snapshots      ContractSnapshot[]
+  wasmVersions   ContractWasmVersion[]
+  invocations    ContractInvocation[]
+  invocationGaps ContractInvocationGap[]
 
   @@index([deployerPubkey])
   @@index([deployedAt])
@@ -236,6 +241,27 @@ model ContractInvocation {
   @@index([contractId, createdAt])
   @@index([contractId, function])
   @@index([contractId, sourceAccount])
+}
+
+/// A stretch of ledgers the invocations worker never read for a contract
+/// (#1234): it fell more than `eventWindowLedgers` behind and resumed at the
+/// window's edge. No invocation in `fromLedger`..`toLedger` (inclusive) was
+/// captured. What that means for the counts: docs/INDEXER.md §1.
+model ContractInvocationGap {
+  id         String   @id @default(cuid())
+  contractId String
+  /// First ledger not read: past the newest stored invocation and the
+  /// contract's `invocationsReadThrough`.
+  fromLedger Int
+  /// Last ledger not read: one before the ledger the worker resumed from.
+  toLedger   Int
+  /// When the gap was recorded, or last extended.
+  detectedAt DateTime @default(now())
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, fromLedger])
+  @@index([contractId])
 }
 
 model ContractSnapshot {

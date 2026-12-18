@@ -40,6 +40,13 @@ export interface PruningStore {
       };
     }) => Promise<{ count: number }>;
   };
+  contractInvocationGap?: {
+    deleteMany: (args: {
+      where: {
+        detectedAt: { lt: Date };
+      };
+    }) => Promise<{ count: number }>;
+  };
 }
 
 export interface PruningResult {
@@ -47,6 +54,7 @@ export interface PruningResult {
   snapshotsPruned: number;
   invocationsPruned: number;
   pairingsPruned: number;
+  gapsPruned: number;
 }
 
 /**
@@ -59,6 +67,8 @@ export interface PruningResult {
  *    `snapshotsRetentionDays` (default: 30 days). 0 disables pruning.
  *  - ContractInvocations: keep at most `invocationsMaxPerContract` rows per contract
  *    (default: 1000). 0 disables pruning.
+ *  - ContractInvocationGaps: delete gap rows with `detectedAt` older than
+ *    `operationsRetentionDays`. 0 disables pruning.
  */
 export async function runPruningWorker(
   store: PruningStore,
@@ -71,6 +81,7 @@ export async function runPruningWorker(
   let snapshotsPruned = 0;
   let invocationsPruned = 0;
   let pairingsPruned = 0;
+  let gapsPruned = 0;
 
   const operationsCutoff = retentionCutoff(config.operationsRetentionDays, now);
   if (operationsCutoff) {
@@ -148,9 +159,37 @@ export async function runPruningWorker(
     }
   }
 
-  if (opsPruned > 0 || snapshotsPruned > 0 || invocationsPruned > 0 || pairingsPruned > 0) {
-    logger.info({ opsPruned, snapshotsPruned, invocationsPruned, pairingsPruned }, 'prune.summary');
+  // Gap rows mark the stretches of a contract's invocations that were never
+  // read, so a usage count over a window can say it is partial. They follow
+  // the operations retention: at the default of 90 days that outlasts the
+  // 30-day window a gap can mark, and keeping them longer would only grow the
+  // table. docs/INDEXER.md §1 covers a lower retention and longer totals.
+  if (operationsCutoff && store.contractInvocationGap) {
+    try {
+      const result = await store.contractInvocationGap.deleteMany({
+        where: {
+          detectedAt: { lt: operationsCutoff },
+        },
+      });
+      gapsPruned = result.count;
+      logger.debug({ gapsPruned, cutoff: operationsCutoff.toISOString() }, 'prune.gaps');
+    } catch (err) {
+      logger.error({ error: String(err) }, 'prune.gaps_failed');
+    }
   }
 
-  return { opsPruned, snapshotsPruned, invocationsPruned, pairingsPruned };
+  if (
+    opsPruned > 0 ||
+    snapshotsPruned > 0 ||
+    invocationsPruned > 0 ||
+    pairingsPruned > 0 ||
+    gapsPruned > 0
+  ) {
+    logger.info(
+      { opsPruned, snapshotsPruned, invocationsPruned, pairingsPruned, gapsPruned },
+      'prune.summary',
+    );
+  }
+
+  return { opsPruned, snapshotsPruned, invocationsPruned, pairingsPruned, gapsPruned };
 }
