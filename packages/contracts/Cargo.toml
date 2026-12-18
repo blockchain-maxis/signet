@@ -3,7 +3,7 @@ resolver = "2"
 members = ["identity-registry"]
 
 [workspace.dependencies]
-soroban-sdk = "29"
+soroban-sdk = "30"
 proptest = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
