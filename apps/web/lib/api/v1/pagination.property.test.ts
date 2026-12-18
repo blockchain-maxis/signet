@@ -5,7 +5,11 @@ import { StrKey } from '@stellar/stellar-sdk';
 import type { ProfileContractsDbRow } from '../../profile-contracts.ts';
 import { encodeCursor, parseCursor, V1Error } from './http.ts';
 import { getV1ProfileContracts, type V1ProfileContractsCursor } from './profile-contracts.ts';
-import { getV1ProfileOperations } from './profile-operations.ts';
+import {
+  getV1ProfileOperations,
+  parseOperationsCursor,
+  type V1OperationsCursor,
+} from './profile-operations.ts';
 
 const seed = 975_968;
 const options = { seed, numRuns: 100 };
@@ -40,6 +44,7 @@ async function walk<Cursor>(
   expected: string[],
   read: (cursor: Cursor | null) => Promise<{ ids: string[]; next: string | null }>,
   insert: (id: number, tick: number) => void,
+  decode: (next: string) => Cursor | null = (next) => parseCursor<Cursor>(next),
 ): Promise<void> {
   const { limit, ticks, inserts } = scenario;
   const seen = new Set<string>();
@@ -62,7 +67,7 @@ async function walk<Cursor>(
     }
     assert.ok(!cursors.has(next), 'server returned a repeated cursor');
     cursors.add(next);
-    cursor = parseCursor<Cursor>(next);
+    cursor = decode(next);
     assert.notEqual(cursor, null, 'a continuation cursor must decode to a payload');
     for (let n = inserts[page] ?? 0; n > 0; n--) insert(id++, ++tick);
   }
@@ -128,8 +133,7 @@ function operationRow(i: number, tick: number) {
   };
 }
 
-// Enable this property when #968 replaces the operations offset with a keyset cursor.
-test.skip('operation pagination walks the original rows through timestamp ties and head inserts', async () => {
+test('operation pagination walks the original rows through timestamp ties and head inserts', async () => {
   await fc.assert(
     fc.asyncProperty(scenarios, async (scenario) => {
       const original = scenario.ticks.map((tick, i) => operationRow(i, tick));
@@ -139,31 +143,46 @@ test.skip('operation pagination walks the original rows through timestamp ties a
           (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || Number(b.id) - Number(a.id),
         )
         .map(({ id }) => id);
-      await walk<{ offset: number }>(
+      await walk<V1OperationsCursor>(
         scenario,
         expected,
         async (cursor) => {
-          // Exercise main's offset seam until #968 supplies the keyset seam.
-          // Fulfil the requested offset against the live list on every read.
+          const keyset = cursor?.type === 'keyset' ? cursor : null;
           const { data, meta } = await getV1ProfileOperations(
             'alice',
-            { ...cursor, limit: scenario.limit },
+            { cursor: keyset, limit: scenario.limit },
             {
-              getPagedOperations: async (_handle, offset, limit) => ({
-                data: [...rows]
-                  .sort(
-                    (a, b) =>
-                      b.createdAt.getTime() - a.createdAt.getTime() || (a.id > b.id ? -1 : 1),
-                  )
-                  .slice(offset, offset + limit),
-                total: rows.length,
-              }),
+              // Fake the DB seam in memory, mirroring the SQL keyset in
+              // getPagedOperations: order (createdAt desc, id desc) and keep
+              // rows strictly after the cursor key.
+              getPagedOperations: async (_handle, pagination, limit) => {
+                const after = pagination?.cursor as
+                  | { createdAt: string; id: string }
+                  | undefined;
+                const sorted = [...rows].sort(
+                  (a, b) =>
+                    b.createdAt.getTime() - a.createdAt.getTime() || (a.id > b.id ? -1 : 1),
+                );
+                const matching = after
+                  ? sorted.filter((row) => {
+                      const t = row.createdAt.getTime();
+                      const c = new Date(after.createdAt).getTime();
+                      return t < c || (t === c && row.id < after.id);
+                    })
+                  : sorted;
+                return {
+                  data: matching.slice(0, limit),
+                  total: rows.length,
+                  hasMore: matching.length > limit,
+                };
+              },
             },
           );
           assert.equal(meta.source, 'database');
           return { ids: data.map(({ id }) => id), next: meta.nextCursor };
         },
         (i, tick) => rows.unshift(operationRow(i, tick)),
+        (next) => parseOperationsCursor(next),
       );
     }),
     { ...options, examples: boundaryCases },
