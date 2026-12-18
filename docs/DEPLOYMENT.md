@@ -491,18 +491,6 @@ cannot deploy your way out of a contract bug or a lost admin key.
 
 ---
 
-## 11. Related docs
-
-| Doc | Purpose |
-| --- | --- |
-| [`ENVIRONMENT.md`](./ENVIRONMENT.md) | Every env var: consumer, required/optional, default, unset behaviour |
-| [`ARCHITECTURE.md`](../ARCHITECTURE.md) | Data flows and deployed vs operational-only |
-| [`SECURITY.md`](../SECURITY.md) | Operator hardening (secrets, sessions, CSP) |
-| [`infra/README.md`](../infra/README.md) | Local Postgres |
-| [`packages/contracts/identity-registry/README.md`](../packages/contracts/identity-registry/README.md) | Contract interface |
-
----
-
 ## 11. Keeping the instance alive (and restoring it after archival)
 
 The registry's admin address and handle counter live in **instance storage**,
@@ -554,3 +542,16 @@ entry back at the minimum TTL, not a comfortable one. Bindings whose own
 persistent entries archived are a separate matter: restoring the instance does
 not resurrect them, and a binding nobody has touched in ~30 days needs its own
 `restore` with the specific storage key before it resolves again.
+
+---
+
+## 12. Related docs
+
+| Doc | Purpose |
+| --- | --- |
+| [`ENVIRONMENT.md`](./ENVIRONMENT.md) | Every env var: consumer, required/optional, default, unset behaviour |
+| [`ARCHITECTURE.md`](../ARCHITECTURE.md) | Data flows and deployed vs operational-only |
+| [`SECURITY.md`](../SECURITY.md) | Operator hardening (secrets, sessions, CSP) |
+| [`ARCHIVAL_AND_RESTORATION.md`](./ARCHIVAL_AND_RESTORATION.md) | Entry lifetimes, restoring, and the scheduled keep-alive |
+| [`infra/README.md`](../infra/README.md) | Local Postgres |
+| [`packages/contracts/identity-registry/README.md`](../packages/contracts/identity-registry/README.md) | Contract interface |

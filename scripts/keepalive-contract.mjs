@@ -26,7 +26,16 @@
  * Usage:
  *   node scripts/keepalive-contract.mjs --instance-only
  *   node scripts/keepalive-contract.mjs <handle1> [handle2] ...
+ *   node scripts/keepalive-contract.mjs --handles-from <site origin>
  *   KEEPALIVE_SECRET=S... node scripts/keepalive-contract.mjs <handle1> ...
+ *
+ * `--handles-from` pages `GET /api/v1/profiles` on a deployment and sweeps every
+ * handle it lists. `--min-days <n>` makes the run fail (exit 2) when any live
+ * entry has fewer than `n` days left afterwards; with a key, entries are then
+ * extended to `n + 30` days so that the next runs can meet it.
+ *
+ * Extensions are sent in batches, because one transaction can only name a
+ * limited number of ledger entries and each handle has two.
  *
  * Env:
  *   SOROBAN_RPC_URL                    Soroban RPC endpoint (default: testnet)
@@ -40,9 +49,12 @@
  * fallback here, and resolving against the SAC fails for every handle.
  *
  * Exit status: 1 when an entry is archived (restore it first — see
- * docs/DEPLOYMENT.md §11), when a submission fails, or when usage is wrong.
+ * docs/DEPLOYMENT.md §11), when a submission fails, when the handle list cannot
+ * be read, or when usage is wrong; 2 when `--min-days` is given and a live entry
+ * has fewer days left (and nothing else failed); 0 otherwise.
  */
 
+/* global AbortSignal */
 import { pathToFileURL } from 'node:url';
 
 import {
@@ -62,6 +74,26 @@ import {
 /** ~30 days at ~5s per ledger: the window the contract's own bumps use. */
 export const EXTEND_TO_LEDGERS = 518_400;
 
+/** Ledgers in a day at ~5s each. */
+export const LEDGERS_PER_DAY = 17_280;
+
+/** How far past `--min-days` an extension reaches, in days. */
+const EXTEND_MARGIN_DAYS = 30;
+
+/** The network keeps an entry for at most ~180 days, so the threshold plus the margin must fit. */
+export const MAX_MIN_DAYS = 149;
+
+/** Ledger keys per `ExtendFootprintTTL`: well under the network's footprint limit (400). */
+export const FOOTPRINT_BATCH = 100;
+
+/** `GET /api/v1/profiles` page size: the largest the API allows. */
+const PROFILES_PAGE_SIZE = 100;
+
+/** A stop for a server that never stops handing out cursors: 1,000,000 handles. */
+const MAX_PROFILE_PAGES = 10_000;
+
+const FETCH_TIMEOUT_MS = 30_000;
+
 export const DEFAULT_RPC_URL = 'https://soroban-testnet.stellar.org';
 
 /** Keys per `getLedgerEntries` call; the RPC caps the request size. */
@@ -75,10 +107,18 @@ const POLL_ATTEMPTS = 30;
 export const USAGE = `Usage:
   node scripts/keepalive-contract.mjs --instance-only
   node scripts/keepalive-contract.mjs <handle1> [handle2] ...
+  node scripts/keepalive-contract.mjs --handles-from <site origin>
 
 Extends the registry instance and each handle's binding TTL with a real
 ExtendFootprintTTL transaction when KEEPALIVE_SECRET is set; otherwise reports
 each entry's remaining ledgers without submitting anything.
+
+Options:
+  --handles-from <origin>  Sweep every handle GET <origin>/api/v1/profiles lists.
+                           Takes no handles and not --instance-only.
+  --min-days <n>           Exit 2 if a live entry has fewer than n days left
+                           after the sweep (1 to ${MAX_MIN_DAYS}); extensions then
+                           reach n + ${EXTEND_MARGIN_DAYS} days.
 
 Env:
   SOROBAN_RPC_URL                    Soroban RPC endpoint (default: ${DEFAULT_RPC_URL})
@@ -126,16 +166,34 @@ export function instanceLedgerKey(contractId) {
   return contractDataLedgerKey(contractId, xdr.ScVal.scvLedgerKeyContractInstance());
 }
 
-/** Parse `--instance-only`, `--help` and the handle list. */
+/** Parse the options and the handle list. */
 export function parseArgs(argv) {
   const handles = [];
   let instanceOnly = false;
+  let handlesFrom = null;
+  let minDays = null;
 
-  for (const arg of argv) {
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    const value = () => {
+      const next = argv[(i += 1)];
+      if (next === undefined || next.startsWith('-')) {
+        throw new UsageError(`${arg} needs a value.`);
+      }
+      return next;
+    };
     if (arg === '--instance-only') {
       instanceOnly = true;
     } else if (arg === '--help' || arg === '-h') {
-      return { help: true, handles: [], instanceOnly: false };
+      return { help: true, handles: [], instanceOnly: false, handlesFrom: null, minDays: null };
+    } else if (arg === '--handles-from') {
+      handlesFrom = siteOrigin(value());
+    } else if (arg === '--min-days') {
+      const text = value();
+      minDays = Number(text);
+      if (!/^\d+$/.test(text) || minDays < 1 || minDays > MAX_MIN_DAYS) {
+        throw new UsageError(`--min-days must be a whole number from 1 to ${MAX_MIN_DAYS}.`);
+      }
     } else if (arg.startsWith('-')) {
       throw new UsageError(`Unknown option: ${arg}`);
     } else if (!handles.includes(arg)) {
@@ -143,14 +201,69 @@ export function parseArgs(argv) {
     }
   }
 
+  if (handlesFrom && (handles.length > 0 || instanceOnly)) {
+    throw new UsageError('--handles-from takes no handles and not --instance-only.');
+  }
   if (instanceOnly && handles.length > 0) {
     throw new UsageError('--instance-only takes no handles.');
   }
-  if (!instanceOnly && handles.length === 0) {
-    throw new UsageError('Pass at least one handle, or --instance-only.');
+  if (!instanceOnly && !handlesFrom && handles.length === 0) {
+    throw new UsageError('Pass at least one handle, --handles-from, or --instance-only.');
   }
 
-  return { help: false, handles, instanceOnly };
+  return { help: false, handles, instanceOnly, handlesFrom, minDays };
+}
+
+function siteOrigin(value) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new UsageError(`--handles-from needs a site origin such as https://example.com.`);
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new UsageError('--handles-from needs an http or https origin.');
+  }
+  return url.origin;
+}
+
+/**
+ * Every handle the deployment at `origin` serves, read a page at a time from
+ * `GET /api/v1/profiles`. `truncated` is true when the deployment says its list
+ * is partial (it can only see the registry's recent events).
+ */
+export async function fetchHandles(origin, { fetchImpl = globalThis.fetch } = {}) {
+  const handles = new Set();
+  const seen = new Set();
+  let cursor = null;
+  let truncated = false;
+
+  for (let page = 0; page < MAX_PROFILE_PAGES; page += 1) {
+    const url = new URL('/api/v1/profiles', origin);
+    url.searchParams.set('limit', String(PROFILES_PAGE_SIZE));
+    if (cursor) url.searchParams.set('cursor', cursor);
+
+    const res = await fetchImpl(url, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    });
+    if (!res.ok) throw new Error(`GET ${url.origin}${url.pathname} answered ${res.status}`);
+    const body = await res.json();
+    if (!Array.isArray(body?.data)) {
+      throw new Error(`GET ${url.origin}${url.pathname} returned no data list`);
+    }
+
+    for (const item of body.data) {
+      if (typeof item?.handle === 'string') handles.add(item.handle);
+    }
+    truncated ||= body.meta?.truncated === true;
+
+    cursor = body.meta?.nextCursor ?? null;
+    if (!cursor) return { handles: [...handles], truncated };
+    if (seen.has(cursor)) throw new Error('the profile list repeated a page cursor');
+    seen.add(cursor);
+  }
+  throw new Error(`the profile list did not end after ${MAX_PROFILE_PAGES} pages`);
 }
 
 function keyId(ledgerKey) {
@@ -188,6 +301,7 @@ function xdrBase64(value) {
 export async function runSweep({
   handles = [],
   instanceOnly = false,
+  minDays = null,
   contractId,
   rpcUrl = DEFAULT_RPC_URL,
   secret,
@@ -200,6 +314,9 @@ export async function runSweep({
 } = {}) {
   if (!contractId) throw new UsageError('The Identity Registry contract id is not set.');
 
+  const extendTo = minDays
+    ? Math.max(EXTEND_TO_LEDGERS, (minDays + EXTEND_MARGIN_DAYS) * LEDGERS_PER_DAY)
+    : EXTEND_TO_LEDGERS;
   const rpcServer = server ?? new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith('http://') });
   const keypair = secret ? Keypair.fromSecret(secret) : null;
 
@@ -222,7 +339,13 @@ export async function runSweep({
   log(
     `  Mode:     ${keypair ? 'extend (KEEPALIVE_SECRET set)' : 'report (set KEEPALIVE_SECRET to extend)'}`,
   );
-  log(`  Targets:  ${targets.map((t) => t.label).join(', ')}`);
+  log(
+    `  Targets:  ${
+      targets.length > 20
+        ? `instance and ${targets.length - 1} handle bindings`
+        : targets.map((t) => t.label).join(', ')
+    }`,
+  );
   log('');
 
   const live = new Map();
@@ -276,27 +399,36 @@ export async function runSweep({
   };
   reportLive('[LIVE]  ');
 
-  const footprintKeys = targets.map((t) => t.key);
-  const simulation = await rpcServer.simulateTransaction(
-    buildExtendTransaction({
-      passphrase,
-      source: new Account(SIMULATION_SOURCE, '0'),
-      footprint: footprintKeys,
-    }),
-  );
-
-  if (rpc.Api.isSimulationError(simulation)) {
-    errorLog(`[FAIL]  footprint simulation failed: ${simulation.error}`);
-    return { exitCode: 1, live: 0, unbound: 0, archived: targets.length };
+  // One simulation per batch: it says which entries are archived, and prices
+  // the extension that batch will submit.
+  const batches = [];
+  for (let i = 0; i < targets.length; i += FOOTPRINT_BATCH) {
+    batches.push({ targets: targets.slice(i, i + FOOTPRINT_BATCH) });
   }
 
   const archivedKeys = new Set();
-  if (rpc.Api.isSimulationRestore(simulation)) {
-    const footprint = sorobanDataOf(simulation.restorePreamble.transactionData)
-      .resources()
-      .footprint();
-    for (const key of [...footprint.readOnly(), ...footprint.readWrite()]) {
-      archivedKeys.add(keyId(key));
+  for (const batch of batches) {
+    batch.simulation = await rpcServer.simulateTransaction(
+      buildExtendTransaction({
+        passphrase,
+        source: new Account(SIMULATION_SOURCE, '0'),
+        footprint: batch.targets.map((t) => t.key),
+        extendTo,
+      }),
+    );
+
+    if (rpc.Api.isSimulationError(batch.simulation)) {
+      errorLog(`[FAIL]  footprint simulation failed: ${batch.simulation.error}`);
+      return { exitCode: 1, live: 0, unbound: 0, archived: targets.length };
+    }
+
+    if (rpc.Api.isSimulationRestore(batch.simulation)) {
+      const footprint = sorobanDataOf(batch.simulation.restorePreamble.transactionData)
+        .resources()
+        .footprint();
+      for (const key of [...footprint.readOnly(), ...footprint.readWrite()]) {
+        archivedKeys.add(keyId(key));
+      }
     }
   }
 
@@ -357,13 +489,40 @@ export async function runSweep({
   // preamble; the submitted footprint must not.
   const extendable = targets.filter((t) => live.has(keyId(t.key)));
 
+  /** The exit code of a sweep that did not fail: 2 when an entry is under `--min-days`. */
+  const thresholdExit = () => {
+    if (!minDays) return 0;
+    const threshold = minDays * LEDGERS_PER_DAY;
+    const short = [];
+    for (const target of targets) {
+      const entry = live.get(keyId(target.key));
+      if (!entry) continue;
+      const remaining = Number(entry.liveUntilLedgerSeq) - latestLedger;
+      if (remaining < threshold) short.push({ target, remaining });
+    }
+    if (short.length === 0) return 0;
+    errorLog('');
+    errorLog(`[LOW]   ${short.length} live entries have fewer than ${minDays} days left:`);
+    for (const { target, remaining } of short) {
+      errorLog(
+        `[LOW]   ${target.label}: ${remaining} ledgers, about ${Math.floor(remaining / LEDGERS_PER_DAY)} days`,
+      );
+    }
+    return 2;
+  };
+
   if (!keypair) {
     log('');
     log(
       `Summary: ${extendable.length} live entries reported, ${unbound.length} unbound, 0 submitted ` +
         '(report mode; nothing was extended).',
     );
-    return { exitCode: 0, live: extendable.length, unbound: unbound.length, archived: 0 };
+    return {
+      exitCode: thresholdExit(),
+      live: extendable.length,
+      unbound: unbound.length,
+      archived: 0,
+    };
   }
 
   if (extendable.length === 0) {
@@ -372,69 +531,81 @@ export async function runSweep({
     return { exitCode: 0, live: 0, unbound: unbound.length, archived: 0 };
   }
 
-  const source = await rpcServer.getAccount(keypair.publicKey());
-  const simulated = sorobanDataOf(simulation.transactionData);
-  const resources = simulated.resources();
-  const sorobanData = new SorobanDataBuilder()
-    .setFootprint(
-      extendable.map((t) => t.key),
-      [],
-    )
-    .setResourceFee(simulated.resourceFee())
-    .setResources(resources.instructions(), resources.diskReadBytes(), resources.writeBytes())
-    .build();
+  const covered = [];
+  let failed = false;
+  for (const batch of batches) {
+    const entries = batch.targets.filter((t) => live.has(keyId(t.key)));
+    if (entries.length === 0) continue;
 
-  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: passphrase })
-    .addOperation(Operation.extendFootprintTtl({ extendTo: EXTEND_TO_LEDGERS }))
-    .setSorobanData(sorobanData)
-    .setTimeout(60)
-    .build();
-  tx.sign(keypair);
+    // Read again for each batch: the account's sequence number moves with every submission.
+    const source = await rpcServer.getAccount(keypair.publicKey());
+    const simulated = sorobanDataOf(batch.simulation.transactionData);
+    const resources = simulated.resources();
+    const sorobanData = new SorobanDataBuilder()
+      .setFootprint(
+        entries.map((t) => t.key),
+        [],
+      )
+      .setResourceFee(simulated.resourceFee())
+      .setResources(resources.instructions(), resources.diskReadBytes(), resources.writeBytes())
+      .build();
 
-  const sent = await rpcServer.sendTransaction(tx);
-  if (!sent || sent.status === 'ERROR' || !sent.hash) {
-    errorLog(`[FAIL]  submission rejected: ${xdrBase64(sent?.errorResult)}`);
-    return { exitCode: 1, live: liveCount, unbound: unbound.length, archived: 0 };
+    const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: passphrase })
+      .addOperation(Operation.extendFootprintTtl({ extendTo }))
+      .setSorobanData(sorobanData)
+      .setTimeout(60)
+      .build();
+    tx.sign(keypair);
+
+    const sent = await rpcServer.sendTransaction(tx);
+    if (!sent || sent.status === 'ERROR' || !sent.hash) {
+      errorLog(`[FAIL]  submission rejected: ${xdrBase64(sent?.errorResult)}`);
+      failed = true;
+      continue;
+    }
+
+    log('');
+    log(`Submitted ${sent.hash}; waiting for the result…`);
+
+    let result;
+    for (let attempt = 0; attempt < pollAttempts; attempt += 1) {
+      result = await rpcServer.getTransaction(sent.hash);
+      if (result && result.status !== 'NOT_FOUND') break;
+      await sleep(1000);
+    }
+
+    if (!result || result.status !== 'SUCCESS') {
+      errorLog(`[FAIL]  extension transaction did not succeed: ${result?.status ?? 'no result'}`);
+      failed = true;
+      continue;
+    }
+
+    log(`[OK]    ${sent.hash} confirmed.`);
+
+    // Count what the *submitted* footprint holds, not what we attempted: a key
+    // that was absent (unbound, or missing but unresolved) is not in it, and
+    // reporting it as extended is the false success this script exists to stop.
+    const submittedFootprint = new Set(
+      [
+        ...tx.toEnvelope().v1().tx().ext().sorobanData().resources().footprint().readOnly(),
+        ...tx.toEnvelope().v1().tx().ext().sorobanData().resources().footprint().readWrite(),
+      ].map((key) => keyId(key)),
+    );
+    for (const target of entries) {
+      if (submittedFootprint.has(keyId(target.key))) {
+        covered.push(target);
+        log(`[OK]    ${target.label}: in the submitted footprint.`);
+      } else {
+        warn(`[SKIP]  ${target.label}: live, but not in the submitted footprint.`);
+      }
+    }
   }
 
-  log('');
-  log(`Submitted ${sent.hash}; waiting for the result…`);
-
-  let result;
-  for (let attempt = 0; attempt < pollAttempts; attempt += 1) {
-    result = await rpcServer.getTransaction(sent.hash);
-    if (result && result.status !== 'NOT_FOUND') break;
-    await sleep(1000);
+  if (covered.length > 0) {
+    live.clear();
+    await readTargets(targets);
+    reportLive('[LIVE]  ');
   }
-
-  if (!result || result.status !== 'SUCCESS') {
-    errorLog(`[FAIL]  extension transaction did not succeed: ${result?.status ?? 'no result'}`);
-    return { exitCode: 1, live: liveCount, unbound: unbound.length, archived: 0 };
-  }
-
-  log(`[OK]    ${sent.hash} confirmed.`);
-
-  // Count what the *submitted* footprint holds, not what we attempted: a key
-  // that was absent (unbound, or missing but unresolved) is not in it, and
-  // reporting it as extended is the false success this script exists to stop.
-  const submittedFootprint = new Set(
-    [
-      ...tx.toEnvelope().v1().tx().ext().sorobanData().resources().footprint().readOnly(),
-      ...tx.toEnvelope().v1().tx().ext().sorobanData().resources().footprint().readWrite(),
-    ].map((key) => keyId(key)),
-  );
-  const covered = targets.filter((t) => submittedFootprint.has(keyId(t.key)));
-  for (const target of covered) {
-    log(`[OK]    ${target.label}: in the submitted footprint.`);
-  }
-  for (const target of extendable) {
-    if (submittedFootprint.has(keyId(target.key))) continue;
-    warn(`[SKIP]  ${target.label}: live, but not in the submitted footprint.`);
-  }
-
-  live.clear();
-  await readTargets(targets);
-  reportLive('[LIVE]  ');
 
   log('');
   log(
@@ -442,16 +613,16 @@ export async function runSweep({
       `(${unbound.length} unbound, 0 archived).`,
   );
   return {
-    exitCode: covered.length > 0 ? 0 : 1,
+    exitCode: failed || covered.length === 0 ? 1 : thresholdExit(),
     live: covered.length,
     unbound: unbound.length,
     archived: 0,
   };
 }
 
-function buildExtendTransaction({ passphrase, source, footprint }) {
+function buildExtendTransaction({ passphrase, source, footprint, extendTo }) {
   return new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: passphrase })
-    .addOperation(Operation.extendFootprintTtl({ extendTo: EXTEND_TO_LEDGERS }))
+    .addOperation(Operation.extendFootprintTtl({ extendTo }))
     .setSorobanData(new SorobanDataBuilder().setFootprint(footprint, []).build())
     .setTimeout(30)
     .build();
@@ -466,9 +637,10 @@ export async function main({
   warn = console.warn,
   errorLog = console.error,
   sleep,
+  fetchImpl,
 } = {}) {
   try {
-    const { help, handles, instanceOnly } = parseArgs(argv);
+    const { help, handles, instanceOnly, handlesFrom, minDays } = parseArgs(argv);
     if (help) {
       log(USAGE);
       return 0;
@@ -487,9 +659,23 @@ export async function main({
       return 1;
     }
 
+    let swept = handles;
+    if (handlesFrom) {
+      const listed = await fetchHandles(handlesFrom, { fetchImpl });
+      swept = listed.handles;
+      log(`Handles from ${handlesFrom}: ${swept.length}`);
+      if (listed.truncated) {
+        warn(
+          '[PARTIAL] The deployment says its handle list is truncated: handles claimed outside ' +
+            "the registry's recent event window are not listed, so this run does not cover them.",
+        );
+      }
+    }
+
     const summary = await runSweep({
-      handles,
+      handles: swept,
       instanceOnly,
+      minDays,
       contractId,
       rpcUrl:
         env.SOROBAN_RPC_URL?.trim() || env.NEXT_PUBLIC_SOROBAN_RPC_URL?.trim() || DEFAULT_RPC_URL,
