@@ -177,7 +177,7 @@ func TestTranscriptSimulate(t *testing.T) {
 	if res.ReturnValueXDR != "AAAAAwAAAAE=" || res.Cost.CPUInsns != 295262 {
 		t.Fatalf("simulate = %+v", res)
 	}
-	if ack := c.HelloAck(); ack.Commit == "" || len(ack.Lanes) != 2 || ack.Lanes[0].LedgerProtocol != 28 || ack.Lanes[1].LedgerProtocol != 29 {
+	if ack := c.HelloAck(); ack.Commit == "" || len(ack.Lanes) != 3 || ack.Lanes[0].LedgerProtocol != 28 || ack.Lanes[1].LedgerProtocol != 29 || ack.Lanes[2].LedgerProtocol != 30 {
 		t.Fatalf("hello_ack = %+v", ack)
 	}
 }

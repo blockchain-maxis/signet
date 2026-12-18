@@ -1466,6 +1466,12 @@ mod tests {
     use crate::lanes::p28::fixtures;
     #[cfg(all(not(feature = "lane-p28"), feature = "lane-p29"))]
     use crate::lanes::p29::fixtures;
+    #[cfg(all(
+        not(feature = "lane-p28"),
+        not(feature = "lane-p29"),
+        feature = "lane-p30"
+    ))]
+    use crate::lanes::p30::fixtures;
 
     fn key_b64(n: u32) -> String {
         BASE64.encode(fixtures::data_key_xdr(n))

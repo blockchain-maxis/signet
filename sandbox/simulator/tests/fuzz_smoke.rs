@@ -113,7 +113,8 @@ fn every_xdr_params_request_reaches_its_decoder() {
     entry_bytes.extend_from_slice(&data);
     entry_bytes.extend_from_slice(&ext);
 
-    for lane in [0u8, 1] {
+    // One seed per lane; with fewer lanes built the choice wraps round.
+    for lane in [0u8, 1, 2] {
         let mut seed = vec![lane];
         seed.extend_from_slice(&entry_bytes);
 
@@ -175,7 +176,8 @@ fn nested_vec(depth: usize) -> Vec<u8> {
 /// killed the process. Decoding now stops at the depth limit with an error.
 #[test]
 fn deeply_nested_xdr_is_an_error_not_a_stack_overflow() {
-    for lane in [0u8, 1] {
+    // One seed per lane; with fewer lanes built the choice wraps round.
+    for lane in [0u8, 1, 2] {
         let mut input = vec![lane];
         input.extend(nested_vec(100_000));
         fuzzing::xdr_params(&input);

@@ -278,12 +278,15 @@ fn xdr_requests(x: &str, lane: u32, contract_id: &str) -> Vec<(String, Value)> {
 }
 
 /// `xdr_params`: the fuzz input as the bytes of every request parameter that
-/// decodes XDR, in both lanes. The first byte picks the lane, so the
+/// decodes XDR, in each lane built. The first byte picks the lane, so the
 /// fuzzer can steer.
 pub fn xdr_params(data: &[u8]) -> Vec<Value> {
+    // The first byte picks one of the lanes this build carries, so a build with a lane left out
+    // still opens a ledger.
+    let lanes = crate::lanes::LaneRegistry::builtin().supported();
     let (lane, bytes) = match data.split_first() {
-        Some((first, rest)) => (if first & 1 == 0 { 28 } else { 29 }, rest),
-        None => (28, data),
+        Some((first, rest)) => (lanes[usize::from(*first) % lanes.len()], rest),
+        None => (lanes[0], data),
     };
     let x = BASE64.encode(bytes);
     let mut dispatcher = dispatcher();

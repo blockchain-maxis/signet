@@ -77,7 +77,7 @@ people wrote, so its parsers are fuzzed (#525). Three
 | --- | --- |
 | `framing` | arbitrary bytes into the NDJSON line reader |
 | `dispatch` | arbitrary lines into the envelope dispatcher, after the handshake, with a stub ledger (every fetch finds the stream closed) |
-| `xdr_params` | arbitrary bytes as every request parameter that decodes XDR, in both lanes |
+| `xdr_params` | arbitrary bytes as every request parameter that decodes XDR, in one of the lanes (the first byte picks) |
 
 cargo-fuzz needs a nightly toolchain:
 
@@ -112,7 +112,7 @@ overflowed the stack and killed the process.
 
 ```text
 $ sandbox/target/release/signet-simulator --version
-signet-simulator 0.1.0 (commit 9b0764e496ad) protocol 1 lanes 28,29
+signet-simulator 0.1.0 (commit 9b0764e496ad) protocol 1 lanes 28,29,30
 ```
 
 The commit comes from an override variable read by `simulator/build.rs` if
@@ -125,30 +125,32 @@ build from a source tarball).
   first use.
 - One host per ledger protocol: `soroban-env-host` and `soroban-simulation`
   are pinned per lane, as renamed dependencies (`soroban-env-host-p28` /
-  `-p29`, both `=N.0.2`), the way stellar-core links one host per protocol.
-  A production host only runs at its own protocol, so the binary carries the
-  current protocol (29, both public networks since October 2026) and the
-  previous one (28). Bump a lane's pins together, deliberately.
+  `-p29` at `=N.0.2`, `-p30` at `=30.0.1`), the way stellar-core links one host
+  per protocol. A production host only runs at its own protocol, so the binary
+  carries the current protocol (30: testnet since 2026-11-03, mainnet since
+  2026-11-23) and the two before it (28 is due to be retired, #1211). Bump a
+  lane's pins together, deliberately.
 - Each lane also pins `soroban-env-common` (`soroban-env-common-p28` /
-  `-p29`, the same version as its host) with `features = ["serde"]`:
+  `-p29` / `-p30`, the same version as its host) with `features = ["serde"]`:
   `read_snapshot` deserializes `stellar snapshot create`'s JSON through the
   lane's own XDR types, so a lane without that pin doesn't build.
 
 ## Lanes
 
-Each lane is a feature, both on by default: `lane-p28`, `lane-p29`. A
-contributor can build one lane for speed:
+Each lane is a feature, all on by default: `lane-p28`, `lane-p29`, `lane-p30`.
+A contributor can build one lane for speed:
 
 ```sh
-cargo test --no-default-features --features lane-p29
+cargo test --no-default-features --features lane-p30
 ```
 
-Size, linux x64 release, stripped (#593): both lanes 10,437,224 bytes; protocol
-28 alone 6,808,440. A lane costs about 3.6 MB. CI's `signet-simulator size
-budget` job fails above 13,046,530 bytes (the first measurement plus 25%).
+Size, linux x64 release, stripped: three lanes 15,680,072 bytes. The first
+measurements (#593) were 10,437,224 for two lanes and 6,808,440 for protocol 28
+alone. CI's `signet-simulator size budget` job fails above 19,600,090 bytes (the
+three-lane measurement plus 25%).
 
-`simulator/src/lanes/p28/mod.rs` and `p29/mod.rs` alias their own pinned host
-and `include!` the shared `lanes/host_lane.rs` (and `lanes/spec_impl.rs`), so
+`simulator/src/lanes/p28/mod.rs`, `p29/mod.rs` and `p30/mod.rs` alias their own
+pinned host and `include!` the shared `lanes/host_lane.rs` (and `lanes/spec_impl.rs`), so
 every lane runs the same code and the same tests; `tests/simulate.rs` runs its
 suite once per lane.
 

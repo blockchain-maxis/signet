@@ -575,10 +575,16 @@ fn hot_swap_keeps_storage_and_runs_the_new_code(lane: u32) {
 }
 
 fn contract_max_size_entry(limit: u32) -> (String, Value) {
-    #[cfg(all(not(feature = "lane-p29"), feature = "lane-p28"))]
+    #[cfg(all(
+        not(feature = "lane-p30"),
+        not(feature = "lane-p29"),
+        feature = "lane-p28"
+    ))]
     use soroban_env_host_p28::xdr;
-    #[cfg(feature = "lane-p29")]
+    #[cfg(all(not(feature = "lane-p30"), feature = "lane-p29"))]
     use soroban_env_host_p29::xdr;
+    #[cfg(feature = "lane-p30")]
+    use soroban_env_host_p30::xdr;
     use xdr::WriteXdr;
 
     let key = xdr::LedgerKey::ConfigSetting(xdr::LedgerKeyConfigSetting {
@@ -679,10 +685,16 @@ fn external_ref_entries(
     contract: [u8; 32],
     hash: [u8; 32],
 ) -> (String, Vec<Value>) {
-    #[cfg(all(not(feature = "lane-p29"), feature = "lane-p28"))]
+    #[cfg(all(
+        not(feature = "lane-p30"),
+        not(feature = "lane-p29"),
+        feature = "lane-p28"
+    ))]
     use soroban_env_host_p28::xdr;
-    #[cfg(feature = "lane-p29")]
+    #[cfg(all(not(feature = "lane-p30"), feature = "lane-p29"))]
     use soroban_env_host_p29::xdr;
+    #[cfg(feature = "lane-p30")]
+    use soroban_env_host_p30::xdr;
     use xdr::WriteXdr;
     let owner = xdr::ScAddress::Contract(xdr::ContractId(xdr::Hash(owner)));
     let tag = xdr::ScString("v1".try_into().unwrap());
@@ -1167,6 +1179,7 @@ fn a_stored_struct_the_new_build_cannot_read_is_found(lane: u32) {
     );
 }
 
+#[cfg(feature = "lane-p29")]
 /// The registry built from packages/contracts (#574): `SIGNET_REGISTRY_WASM`,
 /// or a `stellar contract build` when the stellar CLI is on PATH. `None`
 /// skips the golden test, which pins the source's behaviour, not the
@@ -1195,6 +1208,7 @@ fn registry_source_wasm() -> Option<Vec<u8>> {
     }
 }
 
+#[cfg(feature = "lane-p29")]
 /// A call's golden record: what it returned, emitted, wrote and needs
 /// signed. Cost and fees are left out (they belong to the host version),
 /// and the executable's hash inside written entries is zeroed, so the
@@ -1232,6 +1246,7 @@ fn golden_record(r: &Value, wasm_hash: &[u8]) -> Value {
     })
 }
 
+#[cfg(feature = "lane-p29")]
 /// Compares `got` with tests/golden/registry/<name>.json, or writes it with
 /// UPDATE_GOLDEN=1. A difference shows both documents and the first line
 /// where they part.
@@ -1264,13 +1279,17 @@ fn golden(name: &str, got: &Value) {
     }
 }
 
+#[cfg(feature = "lane-p29")]
 const ALICE_WALLET: &str = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+#[cfg(feature = "lane-p29")]
 const BOB_WALLET: &str = "GCRRSYF5JBFPXHN5DCG65A4J3MUYE53QMQ4XMXZ3CNKWFJIJJTGMH6MZ";
+#[cfg(feature = "lane-p29")]
 const OTHER_WALLET: &str = "GC6YINA5FD5MLUI4LKC4JYI5AKAW7BRFJRKNEU3TVRZWYNYN3KKZJR3G";
 
 /// #574: the registry built from source, initialized with two handles
 /// claimed (the SDK tests' scenario), and each golden call run from there,
 /// on the lane the source targets (soroban-sdk 29: protocol 29).
+#[cfg(feature = "lane-p29")]
 #[test]
 fn golden_registry() {
     let lane = 29;
@@ -2257,3 +2276,5 @@ macro_rules! on_lane {
 on_lane!(p28, 28);
 #[cfg(feature = "lane-p29")]
 on_lane!(p29, 29);
+#[cfg(feature = "lane-p30")]
+on_lane!(p30, 30);

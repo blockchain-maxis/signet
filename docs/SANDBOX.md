@@ -672,15 +672,15 @@ An upgrade in place keeps localnet's storage, so it is not seeded again.
 ## Protocol support
 
 A Soroban host only runs at its own ledger protocol, so `signet-simulator`
-carries one host per protocol it supports, a **lane**: today protocols 28 and
-29 (`sandbox/simulator/lanes.toml`). Before anything is forked, signet reads
+carries one host per protocol it supports, a **lane**: today protocols 28, 29
+and 30 (`sandbox/simulator/lanes.toml`). Before anything is forked, signet reads
 the network's protocol and refuses to run on a host that does not match: a
 wrong host would answer with plausible numbers, which is worse than no answer.
 The refusal exits 11 and says which way the network moved:
 
-- the network is ahead (`testnet is on protocol 30; this signet-simulator
-supports 28–29. Upgrade @signet/cli (or build from main)`);
-- the network is behind (`… supports 28–29, which is newer. Use an older
+- the network is ahead (`testnet is on protocol 31; this signet-simulator
+supports 28–30. Upgrade @signet/cli (or build from main)`);
+- the network is behind (`… supports 28–30, which is newer. Use an older
 @signet/cli release that has a protocol 27 lane`);
 - a contract built for a newer protocol than the lane is refused with both
   versions.
