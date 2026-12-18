@@ -46,9 +46,11 @@ pub struct SnapshotEntryBytes {
 }
 #[cfg(feature = "lane-p29")]
 pub mod p29;
+#[cfg(feature = "lane-p30")]
+pub mod p30;
 
-#[cfg(not(any(feature = "lane-p28", feature = "lane-p29")))]
-compile_error!("signet-simulator needs at least one lane feature (lane-p28, lane-p29)");
+#[cfg(not(any(feature = "lane-p28", feature = "lane-p29", feature = "lane-p30")))]
+compile_error!("signet-simulator needs at least one lane feature (lane-p28, lane-p29, lane-p30)");
 
 // ─── Bytes in, bytes out ───────────────────────────────────────────────────────
 
@@ -682,6 +684,8 @@ static BUILTIN: &[&dyn Lane] = &[
     &p28::LANE,
     #[cfg(feature = "lane-p29")]
     &p29::LANE,
+    #[cfg(feature = "lane-p30")]
+    &p30::LANE,
 ];
 
 impl LaneRegistry {
@@ -747,10 +751,19 @@ mod tests {
         assert_eq!(lane.simulation_version(), "29.0.2");
     }
 
-    #[cfg(all(feature = "lane-p28", feature = "lane-p29"))]
+    #[cfg(feature = "lane-p30")]
+    #[test]
+    fn protocol_30_resolves_to_the_p30_lane() {
+        let lane = LaneRegistry::builtin().for_protocol(30).unwrap();
+        assert_eq!(lane.ledger_protocol(), 30);
+        assert_eq!(lane.env_host_version(), "30.0.1");
+        assert_eq!(lane.simulation_version(), "30.0.1");
+    }
+
+    #[cfg(all(feature = "lane-p28", feature = "lane-p29", feature = "lane-p30"))]
     #[test]
     fn protocols_outside_the_window_are_unsupported_and_name_what_is() {
-        for requested in [27, 30] {
+        for requested in [27, 31] {
             let err = LaneRegistry::builtin()
                 .for_protocol(requested)
                 .err()
@@ -759,18 +772,18 @@ mod tests {
                 err,
                 UnsupportedLedgerProtocol {
                     requested,
-                    supported: vec![28, 29],
+                    supported: vec![28, 29, 30],
                 }
             );
         }
     }
 
-    #[cfg(all(feature = "lane-p28", feature = "lane-p29"))]
+    #[cfg(all(feature = "lane-p28", feature = "lane-p29", feature = "lane-p30"))]
     #[test]
     fn the_newest_lane_is_the_default() {
         let registry = LaneRegistry::builtin();
-        assert_eq!(registry.newest().ledger_protocol(), 29);
-        assert_eq!(registry.supported(), vec![28, 29]);
+        assert_eq!(registry.newest().ledger_protocol(), 30);
+        assert_eq!(registry.supported(), vec![28, 29, 30]);
     }
 
     fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {

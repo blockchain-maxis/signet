@@ -26,6 +26,9 @@ soroban-env-common-p28 = { package = "soroban-env-common", version = "=28.0.2", 
 soroban-env-host-p29 = { package = "soroban-env-host", version = "=29.0.2", features = ["recording_mode"] }
 soroban-simulation-p29 = { package = "soroban-simulation", version = "=29.0.2" }
 soroban-env-common-p29 = { package = "soroban-env-common", version = "=29.0.2", features = ["serde"] }
+soroban-env-host-p30 = { package = "soroban-env-host", version = "=30.0.1", features = ["recording_mode"] }
+soroban-simulation-p30 = { package = "soroban-simulation", version = "=30.0.1" }
+soroban-env-common-p30 = { package = "soroban-env-common", version = "=30.0.1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.23"

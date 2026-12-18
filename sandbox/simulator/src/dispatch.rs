@@ -427,7 +427,7 @@ mod tests {
         assert_eq!(reply["version"], PROTOCOL_VERSION);
     }
 
-    #[cfg(all(feature = "lane-p28", feature = "lane-p29"))]
+    #[cfg(all(feature = "lane-p28", feature = "lane-p29", feature = "lane-p30"))]
     #[test]
     fn hello_is_acked_and_end_of_input_exits_zero() {
         let (replies, code) = run(&format!("{HELLO}\n"));
@@ -445,14 +445,17 @@ mod tests {
         assert_eq!(ack["lanes"][0]["simulation"], "28.0.2");
         assert_eq!(ack["lanes"][1]["ledger_protocol"], 29);
         assert_eq!(ack["lanes"][1]["env_host"], "29.0.2");
+        assert_eq!(ack["lanes"][2]["ledger_protocol"], 30);
+        assert_eq!(ack["lanes"][2]["env_host"], "30.0.1");
+        assert_eq!(ack["lanes"][2]["simulation"], "30.0.1");
     }
 
-    #[cfg(all(feature = "lane-p28", feature = "lane-p29"))]
+    #[cfg(all(feature = "lane-p28", feature = "lane-p29", feature = "lane-p30"))]
     #[test]
-    fn ledger_open_at_protocol_30_is_unsupported_ledger_protocol() {
+    fn ledger_open_at_protocol_31_is_unsupported_ledger_protocol() {
         let (replies, _) = run(&format!(
             "{HELLO}\n{}\n",
-            r#"{"version":1,"id":"o1","type":"ledger_open","network_passphrase":"Test SDF Network ; September 2015","ledger_protocol":30}"#
+            r#"{"version":1,"id":"o1","type":"ledger_open","network_passphrase":"Test SDF Network ; September 2015","ledger_protocol":31}"#
         ));
         assert_error(
             &replies[1],
@@ -460,9 +463,9 @@ mod tests {
             "ledger_protocol",
         );
         assert_eq!(replies[1]["id"], "o1");
-        assert_eq!(replies[1]["detail"]["requested"], 30);
-        assert_eq!(replies[1]["detail"]["networkProtocol"], 30);
-        assert_eq!(replies[1]["detail"]["supported"], json!([28, 29]));
+        assert_eq!(replies[1]["detail"]["requested"], 31);
+        assert_eq!(replies[1]["detail"]["networkProtocol"], 31);
+        assert_eq!(replies[1]["detail"]["supported"], json!([28, 29, 30]));
     }
 
     #[test]

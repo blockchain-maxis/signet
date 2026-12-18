@@ -1079,15 +1079,15 @@ jobs:
         run: cargo build --release --locked -p signet-simulator
 
       # Every npm install of the CLI downloads this binary (#593). The release
-      # profile already strips symbols. First measurement, linux x64 with both
-      # lanes (#538): 10,437,224 bytes (protocol 28 alone: 6,808,440, so the
-      # second lane costs ~3.6 MB). The budget is that plus 25%: room for the
+      # profile already strips symbols. Measured with three lanes, linux x64
+      # (#1190): 15,680,072 bytes. The budget is that plus 25%: room for the
       # lanes' patch releases and the remaining sandbox verbs, while still
-      # catching a third lane or an accidental debug build. Raise it
-      # deliberately, with the new measurement, when a lane is added.
+      # catching a fourth lane or an accidental debug build. Raise it
+      # deliberately, with the new measurement, when a lane is added. (The first
+      # measurement, with two lanes (#538), was 10,437,224 bytes.)
       - name: Simulator size budget
         env:
-          BUDGET_BYTES: 13046530
+          BUDGET_BYTES: 19600090
         run: |
           bin="target/release/signet-simulator"
           size=$(wc -c < "$bin")

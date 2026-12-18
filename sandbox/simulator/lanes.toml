@@ -15,3 +15,8 @@ soroban-simulation = "28.0.2"
 protocol = 29
 soroban-env-host = "29.0.2"
 soroban-simulation = "29.0.2"
+
+[[lane]]
+protocol = 30
+soroban-env-host = "30.0.1"
+soroban-simulation = "30.0.1"

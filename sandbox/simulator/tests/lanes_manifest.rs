@@ -21,7 +21,7 @@ fn the_manifest_agrees_with_the_pins() {
     let lanes = parse_lanes(&lanes).unwrap();
     assert_eq!(
         lanes.iter().map(|l| l.protocol).collect::<Vec<_>>(),
-        [28, 29]
+        [28, 29, 30]
     );
     check(&lanes, &workspace, &krate).unwrap();
 }
@@ -43,16 +43,16 @@ fn a_pin_that_moved_without_the_manifest_fails_the_build() {
 fn a_lane_without_its_pins_or_feature_fails_the_build() {
     let (_, workspace, krate) = files();
     let lanes = parse_lanes(
-        "[[lane]]\nprotocol = 30\nsoroban-env-host = \"30.0.0\"\nsoroban-simulation = \"30.0.0\"\n",
+        "[[lane]]\nprotocol = 31\nsoroban-env-host = \"31.0.0\"\nsoroban-simulation = \"31.0.0\"\n",
     )
     .unwrap();
     assert!(check(&lanes, &workspace, &krate)
         .unwrap_err()
-        .contains("no soroban-env-host-p30 pin"));
-    let pinned = format!("{workspace}\nsoroban-env-host-p30 = {{ package = \"soroban-env-host\", version = \"=30.0.0\" }}\nsoroban-simulation-p30 = {{ package = \"soroban-simulation\", version = \"=30.0.0\" }}\n");
+        .contains("no soroban-env-host-p31 pin"));
+    let pinned = format!("{workspace}\nsoroban-env-host-p31 = {{ package = \"soroban-env-host\", version = \"=31.0.0\" }}\nsoroban-simulation-p31 = {{ package = \"soroban-simulation\", version = \"=31.0.0\" }}\n");
     assert!(check(&lanes, &pinned, &krate)
         .unwrap_err()
-        .contains("no lane-p30 feature"));
+        .contains("no lane-p31 feature"));
 }
 
 #[test]

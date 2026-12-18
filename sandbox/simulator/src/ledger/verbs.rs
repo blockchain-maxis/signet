@@ -542,6 +542,12 @@ mod tests {
     use crate::lanes::p28::fixtures;
     #[cfg(all(not(feature = "lane-p28"), feature = "lane-p29"))]
     use crate::lanes::p29::fixtures;
+    #[cfg(all(
+        not(feature = "lane-p28"),
+        not(feature = "lane-p29"),
+        feature = "lane-p30"
+    ))]
+    use crate::lanes::p30::fixtures;
 
     fn key_b64(n: u32) -> String {
         BASE64.encode(fixtures::data_key_xdr(n))
@@ -701,7 +707,7 @@ mod tests {
         assert_eq!(got["entries"][0]["entry_xdr"], Value::Null);
     }
 
-    #[cfg(all(feature = "lane-p28", feature = "lane-p29"))]
+    #[cfg(all(feature = "lane-p28", feature = "lane-p29", feature = "lane-p30"))]
     #[test]
     fn opening_an_unsupported_protocol_names_the_supported_lanes() {
         let mut ledger = None;
@@ -718,7 +724,7 @@ mod tests {
         assert_eq!(reply["detail"]["kind"], "ledger_protocol");
         assert_eq!(reply["detail"]["requested"], 27);
         assert_eq!(reply["detail"]["networkProtocol"], 27);
-        assert_eq!(reply["detail"]["supported"], json!([28, 29]));
+        assert_eq!(reply["detail"]["supported"], json!([28, 29, 30]));
         assert!(ledger.is_none(), "a refused open leaves no ledger behind");
     }
 
