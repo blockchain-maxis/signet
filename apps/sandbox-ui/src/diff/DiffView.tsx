@@ -94,6 +94,50 @@ function worst(diff: CycleDiff | null | undefined): DiffClass | null {
   return diff ? (CLASSES.find((c) => c !== 'ignored' && diff.summary[c] > 0) ?? null) : null;
 }
 
+const isLowFidelity = (o: DiffOutcome) => Boolean(o.real && !o.real.fidelity.high);
+
+/**
+ * The one group a counted call belongs to: its worst class, `unchanged` when nothing outside the
+ * tolerances differs, or `uncompared`. The sentence above the list and the filter both count these,
+ * so their numbers agree.
+ */
+function bucketOf(o: DiffOutcome): DiffClass | 'unchanged' | 'uncompared' {
+  return o.diff ? (worst(o.diff) ?? 'unchanged') : 'uncompared';
+}
+
+/** What the replayed calls mean for users, in one sentence. */
+export function headline(outcomes: readonly DiffOutcome[]): string {
+  const counted = outcomes.filter((o) => !isLowFidelity(o));
+  const low = outcomes.length - counted.length;
+  const n = (bucket: ReturnType<typeof bucketOf>) => counted.filter((o) => bucketOf(o) === bucket).length;
+  const [breaking, behavioural, cost, unchanged, uncompared] = [n('breaking'), n('behavioural'), n('cost'), n('unchanged'), n('uncompared')];
+  const parts = [
+    counted.length === 0
+      ? 'No replayed call is counted'
+      : `${breaking} of ${counted.length} replayed ${counted.length === 1 ? 'call' : 'calls'} would get a different result`,
+    behavioural > 0 && `${behavioural} ${behavioural === 1 ? 'emits' : 'emit'} different events`,
+    cost > 0 && `${cost} ${cost === 1 ? 'differs' : 'differ'} only in cost`,
+    unchanged > 0 && `${unchanged} unchanged`,
+    uncompared > 0 && `${uncompared} not compared`,
+    low > 0 && `${low} low-fidelity, not counted`,
+  ];
+  return `${parts.filter(Boolean).join('; ')}.`;
+}
+
+const FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'breaking', label: 'Breaking' },
+  { value: 'behavioural', label: 'Behavioural' },
+  { value: 'cost', label: 'Cost' },
+  { value: 'unchanged', label: 'Unchanged' },
+  { value: 'low-fidelity', label: 'Low-fidelity' },
+] as const;
+
+type Filter = (typeof FILTERS)[number]['value'];
+
+/** More unchanged calls than this are folded away in the unfiltered list. */
+const UNCHANGED_SHOWN = 10;
+
 function Side({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="min-w-0">
@@ -254,21 +298,34 @@ function Detail({ outcome }: { outcome: DiffOutcome }) {
 }
 
 /**
- * The A/B diff view (#584): the cycle's calls, each summarised by class,
- * and the selected one side by side; the spec and layout findings next to
- * them. Up and Down move between calls.
+ * The A/B diff view (#584): a sentence saying what the cycle's calls mean for users, the calls,
+ * each summarised by class, and the selected one side by side; the spec and layout findings next to
+ * them. The list can be filtered by class, and many unchanged calls are folded away (#1212). Up and
+ * Down move between the calls shown.
  */
 export function DiffView({ cycle }: { cycle: DiffCycle }) {
-  const counted = cycle.outcomes.filter((o) => !(o.real && !o.real.fidelity.high));
-  const lowFidelity = cycle.outcomes.filter((o) => Boolean(o.real && !o.real.fidelity.high));
-  const ordered = [...counted, ...lowFidelity];
+  // The filter, the fold and the selection are kept across cycles.
+  const [filter, setFilter] = useState<Filter>('all');
+  const [showUnchanged, setShowUnchanged] = useState(false);
 
-  // The selection is by name, so a new cycle keeps the call that was open.
+  const counted = cycle.outcomes.filter((o) => !isLowFidelity(o));
+  const lowFidelity = cycle.outcomes.filter(isLowFidelity);
+  const unchanged = counted.filter((o) => bucketOf(o) === 'unchanged').length;
+  const folds = filter === 'all' && unchanged > UNCHANGED_SHOWN;
+  const shownCounted = counted.filter((o) => {
+    if (filter === 'all') return !(folds && !showUnchanged && bucketOf(o) === 'unchanged');
+    return bucketOf(o) === filter;
+  });
+  const shownLow = filter === 'all' || filter === 'low-fidelity' ? lowFidelity : [];
+  const visible = [...shownCounted, ...shownLow];
+
+  // The selection is by name, so a new cycle keeps the call that was open, and a filter that hides
+  // it does not forget it.
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const items = useRef<(HTMLLIElement | null)[]>([]);
-  const selected = Math.max(0, ordered.findIndex((o) => o.name === selectedName));
-  const setSelected = (i: number) => setSelectedName(ordered[i]?.name ?? null);
-  const outcome = ordered[selected];
+  const selected = Math.max(0, visible.findIndex((o) => o.name === selectedName));
+  const setSelected = (i: number) => setSelectedName(visible[i]?.name ?? null);
+  const outcome = visible[selected];
 
   const totals = Object.fromEntries(
     CLASSES.map((c) => [c, counted.reduce((n, o) => n + (o.diff?.summary[c] ?? 0), 0)])
@@ -283,96 +340,98 @@ export function DiffView({ cycle }: { cycle: DiffCycle }) {
           : e.key === 'Home'
             ? 0
             : e.key === 'End'
-              ? ordered.length - 1
+              ? visible.length - 1
               : null;
     if (next === null) return;
     e.preventDefault();
-    const clamped = Math.max(0, Math.min(ordered.length - 1, next));
+    const clamped = Math.max(0, Math.min(visible.length - 1, next));
     setSelected(clamped);
     items.current[clamped]?.focus();
   }
 
+  const option = (o: DiffOutcome, i: number) => {
+    const w = worst(o.diff);
+    return (
+      <li
+        key={o.name}
+        ref={(el) => {
+          items.current[i] = el;
+        }}
+        role="option"
+        aria-selected={i === selected}
+        tabIndex={i === selected ? 0 : -1}
+        onClick={() => setSelected(i)}
+        className={`cursor-pointer rounded border px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${i === selected ? 'border-accent bg-raised' : 'border-line hover:bg-raised'}`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <span className="font-mono text-ink">{o.name}</span>
+            {o.real && (
+              <span className="inline-flex items-center rounded border border-line px-1 font-mono text-[10px] text-muted">
+                real tx
+              </span>
+            )}
+          </div>
+          {w && <ClassBadge value={w} />}
+        </div>
+        {isLowFidelity(o) && o.real?.fidelity.reason && <div className="text-muted">{o.real.fidelity.reason}</div>}
+        <div className="text-faint">{summaryText(o.diff)}</div>
+      </li>
+    );
+  };
+
+  const nothingShown =
+    folds && unchanged === counted.length
+      ? `All ${unchanged} calls are unchanged.`
+      : `No ${FILTERS.find((f) => f.value === filter)!.label.toLowerCase()} calls in this cycle.`;
+
   return (
     <div className="mt-3 grid gap-4">
+      <p className="text-sm text-ink">{headline(cycle.outcomes)}</p>
       <p className="flex flex-wrap items-center gap-2 text-xs text-muted" aria-label="Cycle summary">
         {CLASSES.map((c) => (
           <span key={c} className="flex items-center gap-1"><ClassBadge value={c} /> {totals[c]}</span>
         ))}
       </p>
+      <div role="radiogroup" aria-label="Show calls" className="flex flex-wrap items-center gap-3 text-xs">
+        <span className="text-muted">show</span>
+        {FILTERS.map((f) => (
+          <label key={f.value} className="flex items-center gap-1.5">
+            <input type="radio" name="diff-filter" value={f.value} checked={filter === f.value} onChange={() => setFilter(f.value)} />
+            {f.label}
+          </label>
+        ))}
+      </div>
       <div className="grid gap-4 lg:grid-cols-[16rem_1fr]">
-        <ul role="listbox" aria-label="Calls in this cycle" onKeyDown={onKey} className="grid content-start gap-1">
-          {counted.map((o, i) => {
-            const w = worst(o.diff);
-            return (
-              <li
-                key={o.name}
-                ref={(el) => {
-                  items.current[i] = el;
-                }}
-                role="option"
-                aria-selected={i === selected}
-                tabIndex={i === selected ? 0 : -1}
-                onClick={() => setSelected(i)}
-                className={`cursor-pointer rounded border px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${i === selected ? 'border-accent bg-raised' : 'border-line hover:bg-raised'}`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono text-ink">{o.name}</span>
-                    {o.real && (
-                      <span className="inline-flex items-center rounded border border-line px-1 font-mono text-[10px] text-muted">
-                        real tx
-                      </span>
-                    )}
-                  </div>
-                  {w && <ClassBadge value={w} />}
-                </div>
-                <div className="text-faint">{summaryText(o.diff)}</div>
-              </li>
-            );
-          })}
-          {lowFidelity.length > 0 && (
-            <>
-              <li role="presentation" className="mt-2 text-xs font-medium text-muted">
-                low-fidelity (not counted)
-              </li>
-              {lowFidelity.map((o, j) => {
-                const idx = counted.length + j;
-                const w = worst(o.diff);
-                return (
-                  <li
-                    key={o.name}
-                    ref={(el) => {
-                      items.current[idx] = el;
-                    }}
-                    role="option"
-                    aria-selected={idx === selected}
-                    tabIndex={idx === selected ? 0 : -1}
-                    onClick={() => setSelected(idx)}
-                    className={`cursor-pointer rounded border px-2 py-1 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${idx === selected ? 'border-accent bg-raised' : 'border-line hover:bg-raised'}`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-mono text-ink">{o.name}</span>
-                        {o.real && (
-                          <span className="inline-flex items-center rounded border border-line px-1 font-mono text-[10px] text-muted">
-                            real tx
-                          </span>
-                        )}
-                      </div>
-                      {w && <ClassBadge value={w} />}
-                    </div>
-                    {o.real?.fidelity.reason && (
-                      <div className="text-muted">{o.real.fidelity.reason}</div>
-                    )}
-                    <div className="text-faint">{summaryText(o.diff)}</div>
-                  </li>
-                );
-              })}
-            </>
+        <div className="grid content-start gap-2">
+          {folds && (
+            <button
+              type="button"
+              aria-expanded={showUnchanged}
+              onClick={() => setShowUnchanged((open) => !open)}
+              className="justify-self-start rounded border border-line px-2 py-0.5 text-xs text-muted hover:text-ink active:translate-y-px"
+            >
+              {showUnchanged ? 'Hide' : 'Show'} {unchanged} unchanged
+            </button>
           )}
-        </ul>
-        <section aria-label={`Differences in ${outcome?.name ?? ''}`} className="min-w-0 rounded border border-line p-3">
-          {outcome ? <Detail outcome={outcome} /> : <p className="text-sm text-muted">This cycle replayed no calls.</p>}
+          {visible.length > 0 ? (
+            <ul role="listbox" aria-label="Calls in this cycle" onKeyDown={onKey} className="grid content-start gap-1">
+              {shownCounted.map((o, i) => option(o, i))}
+              {shownLow.length > 0 && (
+                <>
+                  <li role="presentation" className="mt-2 text-xs font-medium text-muted">
+                    low-fidelity (not counted)
+                  </li>
+                  {shownLow.map((o, j) => option(o, shownCounted.length + j))}
+                </>
+              )}
+            </ul>
+          ) : (
+            <p className="text-xs text-muted">{cycle.outcomes.length === 0 ? 'This cycle replayed no calls.' : nothingShown}</p>
+          )}
+        </div>
+        <section aria-label={outcome ? `Differences in ${outcome.name}` : 'Differences'} className="min-w-0 rounded border border-line p-3">
+          {outcome ? <Detail outcome={outcome} /> : <p className="text-sm text-muted">No call to show.</p>}
         </section>
       </div>
 
