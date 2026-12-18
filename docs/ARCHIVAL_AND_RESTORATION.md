@@ -110,13 +110,47 @@ KEEPALIVE_SECRET=S... node scripts/keepalive-contract.mjs alice bob
 ```
 
 `REGISTRY_CONTRACT_ID` (or `NEXT_PUBLIC_IDENTITY_REGISTRY_ID`) is required;
-there is no default id. Run it monthly — the entries expire after ~30 days.
-To keep every bound handle alive, take the list from a deployment's directory
-(`/handles`, or tRPC `profile.list`) and pass it in.
-To sweep every bound handle, take the list from a deployment's directory (`/handles`,
-or `GET /api/v1/profiles`) and pass it in.
+there is no default id. To sweep every bound handle, point the script at a
+deployment and let it read the list from `GET /api/v1/profiles`:
+
+```bash
+node scripts/keepalive-contract.mjs --handles-from https://signet-web-pearl.vercel.app --min-days 45
+```
+
+A deployment with no database can only list the handles in the registry's recent
+events. It says so (`meta.truncated`), and the script prints a `[PARTIAL]`
+warning: handles outside that window are not covered.
+
+Extensions are sent in batches of 100 entries, so the number of handles is not
+limited by what one transaction can name.
 
 The script exits non-zero when an entry is archived — restore it first (§3) —
 or when a submission fails. To extend only the instance, `stellar contract
 extend --id "$REGISTRY_CONTRACT_ID" --ledgers-to-extend 518400` (DEPLOYMENT.md
 §11) does the same without the handle list.
+
+### Scheduled keep-alive
+
+[`.github/workflows/keepalive.yml`](../.github/workflows/keepalive.yml) runs the
+sweep every Monday, on demand (`workflow_dispatch`), and when the script or the
+workflow changes on `main`. It passes `--handles-from` and `--min-days 45`.
+
+Settings, under the repository's **Settings → Secrets and variables → Actions**:
+
+| Name                   | Kind     | Needed    | What it is                                                                             |
+| ---------------------- | -------- | --------- | -------------------------------------------------------------------------------------- |
+| `IDENTITY_REGISTRY_ID` | variable | yes       | The Identity Registry contract id                                                      |
+| `KEEPALIVE_SECRET`     | secret   | to extend | A funded `S...` key that pays the fees. Without it every run only reports              |
+| `PRODUCTION_URL`       | variable | no        | The deployment to read handles from; defaults to `https://signet-web-pearl.vercel.app` |
+| `SOROBAN_RPC_URL`      | variable | no        | Defaults to the public testnet RPC                                                     |
+
+With the secret, entries are extended to 75 days (the threshold plus 30), so a
+weekly run keeps them above 45. Rent is paid per ledger of lifetime added, so
+extending further ahead pays for the same ledgers earlier, not for more of them.
+Without `--min-days` the script still extends to about 30 days.
+
+| Exit code | Meaning                                                                                     | What to do                                          |
+| --------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| 0         | Every live entry has at least 45 days left (after extending, if a key is set)               | Nothing                                             |
+| 1         | An entry is archived, a submission failed, or the handle list or registry could not be read | Restore (§3), or check the fee account and the logs |
+| 2         | A live entry has fewer than 45 days left                                                    | Set `KEEPALIVE_SECRET`, or run the sweep with a key |

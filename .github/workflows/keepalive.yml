@@ -1,0 +1,62 @@
+name: Registry keep-alive
+
+# The Identity Registry's ledger entries expire unless something extends them
+# (docs/ARCHIVAL_AND_RESTORATION.md, "Scheduled keep-alive"). This sweeps every
+# handle the deployment serves. With the KEEPALIVE_SECRET secret it extends them;
+# without it, it only reports. Either way a run fails while an entry still has
+# fewer than 45 days left, which is time enough to act.
+#
+# It is deliberately NOT on pull_request, so chain weather can never block a
+# merge. A failed scheduled run notifies via GitHub's failed-workflow email.
+
+on:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch: {}
+  # Also on pushes to main that touch the sweep itself, so a broken edit fails
+  # on the merge that introduced it rather than days later on schedule.
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/keepalive-contract.mjs'
+      - '.github/workflows/keepalive.yml'
+
+permissions:
+  contents: read
+
+# Two sweeps at once would fight over the signing account's sequence number.
+concurrency:
+  group: keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    name: Registry entries stay alive
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      REGISTRY_CONTRACT_ID: ${{ vars.IDENTITY_REGISTRY_ID }}
+      # Unset means the script's testnet default.
+      SOROBAN_RPC_URL: ${{ vars.SOROBAN_RPC_URL }}
+      # Unset means report mode: nothing is signed or submitted.
+      KEEPALIVE_SECRET: ${{ secrets.KEEPALIVE_SECRET }}
+      SITE_ORIGIN: ${{ vars.PRODUCTION_URL || 'https://signet-web-pearl.vercel.app' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The script imports only the Stellar SDK, so install that alone, outside
+      # the workspace, at the version the repository asks for.
+      - name: Install the Stellar SDK
+        run: |
+          version="$(node -p "require('./package.json').devDependencies['@stellar/stellar-sdk']")"
+          npm install --prefix "$RUNNER_TEMP/keepalive" --no-audit --no-fund "@stellar/stellar-sdk@$version"
+          cp scripts/keepalive-contract.mjs "$RUNNER_TEMP/keepalive/"
+
+      - name: Keep the registry alive
+        run: node "$RUNNER_TEMP/keepalive/keepalive-contract.mjs" --handles-from "$SITE_ORIGIN" --min-days 45

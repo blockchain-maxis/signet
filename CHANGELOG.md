@@ -27,6 +27,7 @@ For release instructions and versioning procedures, see [`docs/RELEASING.md`](do
 ### Added
 
 - The contract sandbox runs protocol 30: a third simulator lane on `soroban-env-host` and `soroban-simulation` 30.0.1 (#1190), so `signet sandbox`, `signet dev` and the fidelity checks work against today's testnet and mainnet again. The simulator's size budget is raised to match.
+- A scheduled registry keep-alive (`.github/workflows/keepalive.yml`, #1224). `scripts/keepalive-contract.mjs` gains `--handles-from <origin>` (every handle `GET /api/v1/profiles` lists) and `--min-days <n>` (exit 2 while a live entry has fewer days left; extensions then reach n + 30 days), sends extensions in batches, and no longer reports `liveCount is not defined` when a submission fails.
 - Area-based code review assignments via `.github/CODEOWNERS` ([#231](https://github.com/blockchain-maxis/signet/issues/231)).
 - CI concurrency group to cancel superseded in-progress workflow runs on push ([#229](https://github.com/blockchain-maxis/signet/issues/229)).
 - Release procedure documentation and versioning policy in `docs/RELEASING.md` ([#227](https://github.com/blockchain-maxis/signet/issues/227)).
