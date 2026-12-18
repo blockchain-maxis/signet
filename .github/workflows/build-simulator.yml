@@ -51,13 +51,13 @@ jobs:
             target: aarch64-unknown-linux-gnu
             bin: signet-simulator
           - name: cli-darwin-arm64
-            os: macos-14
+            os: macos-15
             target: aarch64-apple-darwin
             bin: signet-simulator
           # Built on the arm64 runner with the x86_64 target; Rosetta on
-          # macos-14 runs the result for the --version check.
+          # macos-15 runs the result for the --version check.
           - name: cli-darwin-x64
-            os: macos-14
+            os: macos-15
             target: x86_64-apple-darwin
             bin: signet-simulator
           - name: cli-windows-x64
