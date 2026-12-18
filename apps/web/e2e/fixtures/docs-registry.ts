@@ -54,7 +54,7 @@ const rawTypesZooSpec = toSpecJson(parseContractSpec(readFileSync(TYPES_ZOO_WASM
 const typesZooSpec = JSON.parse(
   JSON.stringify({
     ...rawTypesZooSpec,
-    sdkVersion: '16.1.0',
+    sdkVersion: '16.4.1',
   }),
 ) as typeof registrySpec;
 const TYPES_ZOO_WASM = rawTypesZooSpec.wasmHash;
@@ -73,13 +73,13 @@ const rawEventsSpec = { ...toSpecJson(parsedEventsSpec), events: buildEvents(par
 const eventsSpec = JSON.parse(
   JSON.stringify({
     ...rawEventsSpec,
-    sdkVersion: '16.1.0',
+    sdkVersion: '16.4.1',
   }),
 ) as typeof registrySpec;
 const EVENTS_WASM = rawEventsSpec.wasmHash;
 
 /** The SDK the e2e server runs (`RUNNING_SDK_VERSION`); a row stamped with another is stale and re-read over RPC. */
-const SDK_VERSION = '16.1.0';
+const SDK_VERSION = '16.4.1';
 
 /** The 8 functions of the registry fixture, in declaration order. */
 export const REGISTRY_FUNCTIONS = [
