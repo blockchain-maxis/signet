@@ -74,6 +74,9 @@ jobs:
       - name: Check docs drift
         run: node scripts/check-docs.mjs
 
+      - name: Check claims drift
+        run: node scripts/check-claims.mjs --offline
+
       # infra/deploy-contract.sh is the documented deploy path
       # (docs/DEPLOYMENT.md §4). The test drives it against a fake `stellar`
       # on PATH and checks the explicit --rpc-url/--network-passphrase flags,
