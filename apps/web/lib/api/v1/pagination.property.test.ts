@@ -156,12 +156,9 @@ test('operation pagination walks the original rows through timestamp ties and he
               // getPagedOperations: order (createdAt desc, id desc) and keep
               // rows strictly after the cursor key.
               getPagedOperations: async (_handle, pagination, limit) => {
-                const after = pagination?.cursor as
-                  | { createdAt: string; id: string }
-                  | undefined;
+                const after = pagination?.cursor as { createdAt: string; id: string } | undefined;
                 const sorted = [...rows].sort(
-                  (a, b) =>
-                    b.createdAt.getTime() - a.createdAt.getTime() || (a.id > b.id ? -1 : 1),
+                  (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || (a.id > b.id ? -1 : 1),
                 );
                 const matching = after
                   ? sorted.filter((row) => {
