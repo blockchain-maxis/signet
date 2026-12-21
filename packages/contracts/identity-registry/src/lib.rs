@@ -39,6 +39,7 @@ const MAX_BATCH_SIZE: u32 = 100;
 /// A 17th verifier beyond this cap is refused even if adding a new method for
 /// one of the existing 16; however an existing verifier may still add its
 /// other methods up to the per-hash limit.
+#[allow(dead_code)]
 const MAX_VERIFIERS_PER_HASH: u32 = 4;
 
 /// Maximum page size for `list` and `list_verifiers`. Returns
