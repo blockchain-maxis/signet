@@ -143,6 +143,7 @@ const ENV_ALLOW = new Set([
   'CI',
   'GITHUB_ACTIONS',
   'DEPLOY_ENABLED', // GitHub repo variable, not app env
+  'INDEXER_CRON_ENABLED', // GitHub repo variable, not app env — see indexer-tick.yml
   'IDENTITY_REGISTRY_ID', // GitHub repo variable, not app env — see keepalive.yml
   'PRODUCTION_URL', // GitHub repo variable, not app env — see keepalive.yml and production-check.yml
   'BUDGET_BYTES', // CI workflow env

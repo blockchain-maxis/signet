@@ -327,7 +327,7 @@ A healthy first minute looks like this:
 
 ### Scheduled one-shot
 
-`pnpm --filter @signet/indexer tick:once` (`INDEXER_RUN_ONCE=true`) connects, runs one
+`pnpm --filter @signet/indexer tick:once` (which sets `INDEXER_RUN_ONCE` to `true`) connects, runs one
 tick, refreshes liveness, disconnects and exits: `0` when `failedWorkers` on `tick.summary`
 is empty, `1` otherwise. There is no idle loop. Pruning runs on every one-shot, because
 nothing remembers the last pass.
