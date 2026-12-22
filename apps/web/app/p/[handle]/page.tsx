@@ -18,6 +18,8 @@ import OperationsList from './operations-list';
 import { CopyAddress } from './copy-address';
 import { RestoreBinding } from '@/components/restore-binding';
 import { REGISTRY_CONTRACT_ID } from '@/lib/chain';
+import { renderTimingReport } from '@/lib/server/timing';
+import { after } from 'next/server';
 
 // Rendered per request. The root layout reads request headers for the CSP
 // nonce, so no route can be statically pre-rendered anyway, and handles are
@@ -91,6 +93,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
     permanentRedirect(`/p/${handle.toLowerCase()}`);
   }
 
+  after(renderTimingReport('/p/[handle]'));
   const data = await loadProfilePageData(handle);
   if (!data) notFound();
 

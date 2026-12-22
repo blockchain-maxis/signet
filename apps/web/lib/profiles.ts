@@ -7,6 +7,7 @@ import {
   SOROBAN_RPC_URL,
   isRegistryConfigured,
 } from './chain.ts';
+import { timed } from './server/timing.ts';
 
 /**
  * Single source of truth for profile data. Only real data is ever served.
@@ -78,12 +79,12 @@ export async function getProfileWithDeps(
   // fields the other layers can't supply) when one is configured.
   // `safeDbProfile` returns null whenever there's no DB or no live profile, so
   // this falls through to the chain layer for a released handle.
-  const fromDb = await safeDbProfile(handle, deps.db);
+  const fromDb = await timed('handle.db', () => safeDbProfile(handle, deps.db));
   if (fromDb) return fromDb;
   // A handle can be bound on-chain long before the indexer syncs it into the
   // database — or with no database at all. Ask the registry directly so it
   // renders instead of 404ing.
-  return safeChainProfile(handle);
+  return timed('handle.chain', () => safeChainProfile(handle));
 }
 
 /**
