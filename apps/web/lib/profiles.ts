@@ -262,7 +262,10 @@ export async function getOperations(handle: string): Promise<Operation[]> {
 export interface ProfileStats {
   invocations: number;
   uniqueFunctions: number;
-  /** 0–100 heuristic reputation score from observed activity. */
+  /**
+   * @deprecated No longer shown anywhere: a score Signet cannot explain or
+   * defend (#1120). Removing the field is a follow-up.
+   */
   reputation: number;
 }
 
@@ -306,6 +309,8 @@ function functionOf(op: Operation): string {
  * The reputation heuristic itself, shared by the in-memory and the database
  * paths so the two can never drift apart.
  * 6 pts per invocation (cap 60) + 10 pts per distinct function (cap 40).
+ *
+ * @deprecated Trivially farmed and no longer displayed (#1120).
  */
 function scoreOf(invocations: number, uniqueFunctions: number): number {
   return Math.min(100, Math.min(60, invocations * 6) + Math.min(40, uniqueFunctions * 10));

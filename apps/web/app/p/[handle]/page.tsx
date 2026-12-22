@@ -63,7 +63,7 @@ export async function generateMetadata({
       ? `${profile.name} (@${handle}) · Signet`
       : `${handle} · Signet`;
   const description =
-    profile.bio || `Verified Soroban activity and on-chain career record for ${handle}.`;
+    profile.bio || `On-chain record of contracts deployed and Soroban activity for ${handle}.`;
 
   return {
     title,
@@ -322,12 +322,8 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
             On-chain activity
             {statsWindow ? <span className="text-[var(--text-muted)]">· {statsWindow}</span> : null}
           </SectionLabel>
-          <div className="mt-6 grid grid-cols-2 gap-px border border-[#1f1d19] bg-[#1f1d19] md:grid-cols-5">
+          <div className="mt-6 grid grid-cols-2 gap-px border border-[#1f1d19] bg-[#1f1d19] md:grid-cols-4">
             {[
-              {
-                label: statsTruncated ? 'Reputation (partial)' : 'Reputation',
-                value: `${stats.reputation}`,
-              },
               {
                 label: 'Soroban invocations',
                 value: formatCount(stats.invocations, statsTruncated),
