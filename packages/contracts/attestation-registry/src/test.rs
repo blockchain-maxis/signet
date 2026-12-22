@@ -225,6 +225,15 @@ impl Fixture {
                 .collect()
         })
     }
+
+    /// Who `get` shows for `hash(1)`, in order.
+    fn shown(&self) -> std::vec::Vec<Address> {
+        self.client
+            .get(&self.hash(1))
+            .iter()
+            .map(|r| r.verifier)
+            .collect()
+    }
 }
 
 #[test]
@@ -583,4 +592,168 @@ fn attest_requires_verifier_auth() {
     assert_eq!(name, &Symbol::new(&f.env, "attest"));
     assert_eq!(args.len(), 2);
     assert!(val_eq(&f.env, &args.get(1).unwrap(), &att.into_val(&f.env)));
+}
+
+// ── reads ───────────────────────────────────────────────────────────────────
+
+#[test]
+fn get_unknown_hash_is_empty() {
+    let f = Fixture::new();
+    assert!(f.client.get(&f.hash(9)).is_empty());
+}
+
+#[test]
+fn get_returns_all_verifiers_in_index_order() {
+    let f = Fixture::new();
+    let v = f.verifiers(3);
+    for i in [2, 0, 1] {
+        f.attest(&v[i]);
+    }
+    assert_eq!(f.shown(), [v[2].clone(), v[0].clone(), v[1].clone()]);
+}
+
+#[test]
+fn get_returns_one_record_per_method() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.client.attest(&verifier, &f.att(Method::Sep58Rebuild));
+    f.client.attest(&verifier, &f.att(Method::OutOfBand));
+
+    let records = f.client.get(&f.hash(1));
+    assert_eq!(records.len(), 2);
+    assert_eq!(
+        records.get(0).unwrap().attestation,
+        f.att(Method::Sep58Rebuild)
+    );
+    assert_eq!(
+        records.get(1).unwrap().attestation,
+        f.att(Method::OutOfBand)
+    );
+}
+
+#[test]
+fn get_by_returns_latest() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.attest(&verifier);
+    let mut att = f.att(Method::Sep58Rebuild);
+    att.result = Verdict::Unreproducible;
+    att.reason = 205;
+    f.client.attest(&verifier, &att);
+
+    let record = f
+        .client
+        .get_by(&f.hash(1), &verifier, &Method::Sep58Rebuild)
+        .unwrap();
+    assert_eq!(record.attestation, att);
+    assert_eq!(
+        f.client.get_by(&f.hash(1), &verifier, &Method::OutOfBand),
+        None
+    );
+}
+
+#[test]
+fn list_pages_concatenate_to_get() {
+    let f = Fixture::new();
+    for verifier in f.verifiers(5) {
+        f.attest(&verifier);
+    }
+    let mut joined = Vec::new(&f.env);
+    for start in [0, 2, 4] {
+        joined.append(&f.client.list(&f.hash(1), &start, &2));
+    }
+    assert_eq!(joined.len(), 5);
+    assert_eq!(joined, f.client.get(&f.hash(1)));
+}
+
+#[test]
+fn list_limit_over_max_fails() {
+    let f = Fixture::new();
+    assert!(f.client.list(&f.hash(1), &0, &MAX_PAGE).is_empty());
+    assert_eq!(
+        f.client.try_list(&f.hash(1), &0, &(MAX_PAGE + 1)),
+        Err(Ok(Error::PageTooLarge))
+    );
+    assert_eq!(
+        f.client.try_list_verifiers(&0, &(MAX_PAGE + 1)),
+        Err(Ok(Error::PageTooLarge))
+    );
+}
+
+#[test]
+fn list_start_past_end_is_empty() {
+    let f = Fixture::new();
+    f.attest(&f.verifier("alice"));
+    for start in [1, 2, u32::MAX] {
+        assert!(f.client.list(&f.hash(1), &start, &MAX_PAGE).is_empty());
+        assert!(f.client.list_verifiers(&start, &MAX_PAGE).is_empty());
+    }
+}
+
+#[test]
+fn list_verifiers_pages_all_registered() {
+    let f = Fixture::new();
+    let v = f.verifiers(5);
+    assert_eq!(f.client.verifier_count(), 5);
+
+    let mut listed = std::vec::Vec::new();
+    for start in [0, 2, 4] {
+        for info in f.client.list_verifiers(&start, &2).iter() {
+            assert_eq!(f.client.get_verifier(&info.verifier), Some(info.clone()));
+            listed.push(info.verifier);
+        }
+    }
+    assert_eq!(listed, v);
+    assert_eq!(f.client.get_verifier(&Address::generate(&f.env)), None);
+}
+
+#[test]
+fn reads_need_no_auth() {
+    let env = Env::default();
+    let identity = IdentityRegistryClient::new(&env, &env.register(IdentityRegistry, ()));
+    let client = AttestationRegistryClient::new(&env, &env.register(AttestationRegistry, ()));
+    let admin = Address::generate(&env);
+    let alice = Address::generate(&env);
+    let handle = String::from_str(&env, "alice");
+    let hash = BytesN::from_array(&env, &[1; 32]);
+    let att = Attestation {
+        wasm_hash: hash.clone(),
+        method: Method::Sep58Rebuild,
+        result: Verdict::Verified,
+        source_uri: String::from_str(&env, ""),
+        source_sha256: None,
+        build_image: String::from_str(&env, ""),
+        reason: 0,
+        bundle_hash: None,
+    };
+
+    let args = (admin.clone(),).into_val(&env);
+    sign_only(&env, &admin, &identity.address, "initialize", args);
+    identity.initialize(&admin);
+    let args = (admin.clone(), identity.address.clone()).into_val(&env);
+    sign_only(&env, &admin, &client.address, "initialize", args);
+    client.initialize(&admin, &identity.address);
+    let args = (handle.clone(), alice.clone()).into_val(&env);
+    sign_only(&env, &alice, &identity.address, "claim", args);
+    identity.claim(&handle, &alice);
+    let args = (alice.clone(), handle.clone()).into_val(&env);
+    sign_only(&env, &alice, &client.address, "register_verifier", args);
+    client.register_verifier(&alice, &handle);
+    let args = (alice.clone(), att.clone()).into_val(&env);
+    sign_only(&env, &alice, &client.address, "attest", args);
+    client.attest(&alice, &att);
+    env.set_auths(&[]);
+
+    assert_eq!(client.get(&hash).len(), 1);
+    assert!(env.auths().is_empty());
+    assert!(client.get_by(&hash, &alice, &att.method).is_some());
+    assert!(env.auths().is_empty());
+    assert_eq!(client.list(&hash, &0, &1).len(), 1);
+    assert!(env.auths().is_empty());
+    assert!(client.get_verifier(&alice).is_some());
+    assert!(env.auths().is_empty());
+    assert_eq!(client.verifier_count(), 1);
+    assert!(env.auths().is_empty());
+    assert_eq!(client.list_verifiers(&0, &1).len(), 1);
+    assert!(env.auths().is_empty());
 }

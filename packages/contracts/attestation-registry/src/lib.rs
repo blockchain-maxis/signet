@@ -26,6 +26,8 @@ const MAX_BUILD_IMAGE_LEN: u32 = 256;
 /// Maximum number of distinct verifiers in one wasm hash's index. Each holds at
 /// most one entry per [`Method`], which bounds what `get` reads.
 const MAX_VERIFIERS_PER_HASH: u32 = 16;
+/// Maximum page size of `list` and `list_verifiers`.
+const MAX_PAGE: u32 = 10;
 /// Bump entries by ~30 days (at ~5s ledgers) on access.
 const BUMP_LEDGERS: u32 = 518_400;
 /// Threshold below which an accessed entry gets bumped.
@@ -358,6 +360,91 @@ impl AttestationRegistry {
         Ok(())
     }
 
+    /// Every current record for a wasm hash, first attestation first. Empty for
+    /// an unknown hash.
+    pub fn get(env: Env, wasm_hash: BytesN<32>) -> Vec<AttestationRecord> {
+        Self::bump_instance(&env);
+        let index = Self::read_index(&env, &wasm_hash);
+        Self::read_records(&env, &wasm_hash, &index)
+    }
+
+    /// One verifier's current record for a wasm hash and method.
+    pub fn get_by(
+        env: Env,
+        wasm_hash: BytesN<32>,
+        verifier: Address,
+        method: Method,
+    ) -> Option<AttestationRecord> {
+        Self::bump_instance(&env);
+        env.storage()
+            .persistent()
+            .get(&DataKey::Record(wasm_hash, verifier, method))
+    }
+
+    /// The records at positions `start..start + limit` of a hash's index, in the
+    /// order of `get`. `limit` is at most `MAX_PAGE` (`PageTooLarge`); a `start`
+    /// past the end is an empty page.
+    pub fn list(
+        env: Env,
+        wasm_hash: BytesN<32>,
+        start: u32,
+        limit: u32,
+    ) -> Result<Vec<AttestationRecord>, Error> {
+        Self::bump_instance(&env);
+        if limit > MAX_PAGE {
+            return Err(Error::PageTooLarge);
+        }
+        let index = Self::read_index(&env, &wasm_hash);
+        let end = start.saturating_add(limit).min(index.len());
+        if start >= end {
+            return Ok(Vec::new(&env));
+        }
+        Ok(Self::read_records(
+            &env,
+            &wasm_hash,
+            &index.slice(start..end),
+        ))
+    }
+
+    /// A verifier's registration, if it has one.
+    pub fn get_verifier(env: Env, verifier: Address) -> Option<VerifierInfo> {
+        Self::bump_instance(&env);
+        let info: Option<VerifierInfo> =
+            env.storage().persistent().get(&DataKey::Verifier(verifier));
+        info
+    }
+
+    /// Number of verifiers ever registered.
+    pub fn verifier_count(env: Env) -> u32 {
+        Self::bump_instance(&env);
+        Self::read_verifier_count(&env)
+    }
+
+    /// Verifiers in registration order, positions `start..start + limit`.
+    /// `limit` is at most `MAX_PAGE` (`PageTooLarge`).
+    pub fn list_verifiers(env: Env, start: u32, limit: u32) -> Result<Vec<VerifierInfo>, Error> {
+        Self::bump_instance(&env);
+        if limit > MAX_PAGE {
+            return Err(Error::PageTooLarge);
+        }
+        let end = start
+            .saturating_add(limit)
+            .min(Self::read_verifier_count(&env));
+        let mut page = Vec::new(&env);
+        for position in start..end {
+            let verifier: Option<Address> = env
+                .storage()
+                .persistent()
+                .get(&DataKey::VerifierAt(position));
+            let info: Option<VerifierInfo> = verifier
+                .and_then(|verifier| env.storage().persistent().get(&DataKey::Verifier(verifier)));
+            if let Some(info) = info {
+                page.push_back(info);
+            }
+        }
+        Ok(page)
+    }
+
     // ── internal ────────────────────────────────────────────────────────────
 
     /// Extend the contract instance's own TTL. Called from every entry point,
@@ -408,6 +495,26 @@ impl AttestationRegistry {
             .persistent()
             .get(&DataKey::Index(wasm_hash.clone()))
             .unwrap_or_else(|| Vec::new(env))
+    }
+
+    /// The records behind `entries`, in order.
+    fn read_records(
+        env: &Env,
+        wasm_hash: &BytesN<32>,
+        entries: &Vec<(Address, Method)>,
+    ) -> Vec<AttestationRecord> {
+        let mut records = Vec::new(env);
+        // #1131: leave suspended verifiers out here.
+        for (verifier, method) in entries.iter() {
+            let record: Option<AttestationRecord> = env
+                .storage()
+                .persistent()
+                .get(&DataKey::Record(wasm_hash.clone(), verifier, method));
+            if let Some(record) = record {
+                records.push_back(record);
+            }
+        }
+        records
     }
 }
 
