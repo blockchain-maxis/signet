@@ -54,6 +54,17 @@ export interface HeaderModel {
   deployedOn: string;
   deployer: { pubkey: string; display: string; url: string };
   handle: string;
+  /**
+   * The verdict page for this address (#1163). Only the link for now: no verdict
+   * model can say what was checked without a second slow call, and the header
+   * never claims a status it has not read.
+   */
+  verify: { href: string; label: string };
+}
+
+/** The verdict page for a contract address. */
+export function verifyHref(address: string): string {
+  return `/verify/${encodeURIComponent(address)}`;
 }
 
 /** Stellar Expert path segment for a contract's own network (not the configured one). */
@@ -145,5 +156,6 @@ export function buildHeaderModel(
       url: stellarExpertAccountUrl(attributed.deployerPubkey, explorer),
     },
     handle: opts.handle,
+    verify: { href: verifyHref(attributed.address), label: 'See who verified this code →' },
   };
 }

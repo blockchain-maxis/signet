@@ -127,3 +127,15 @@ test('upgradedNote: included on wasm field when provided', () => {
   assert.equal(m.wasm.upgradedNote, 'upgraded 1 time since 1 Mar 2026');
 });
 
+
+test('verify: the header links to the verdict page for the contract address', () => {
+  const m = buildHeaderModel(contract(OLD), null, opts);
+  assert.deepEqual(m.verify, { href: '/verify/CDEMO', label: 'See who verified this code →' });
+  const other = buildHeaderModel({ ...contract(OLD), address: 'CAAAOTHER' }, null, opts);
+  assert.equal(other.verify.href, '/verify/CAAAOTHER');
+});
+
+test('verify: the header claims no verdict it has not read', () => {
+  const m = buildHeaderModel(contract(OLD), NEW, opts);
+  assert.doesNotMatch(m.verify.label, /verified by|matched|not checked/i);
+});

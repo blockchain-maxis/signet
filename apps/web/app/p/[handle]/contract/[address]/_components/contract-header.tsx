@@ -164,6 +164,16 @@ export async function ContractHeader({
           {/* Plain text: the identity strip above already links the handle. */}
           <p className="mt-1 text-[#8a8779]">linked to @{m.handle}</p>
         </Row>
+
+        <Row label="Source check">
+          <a
+            href={m.verify.href}
+            className={`inline-flex min-h-11 items-center ${LINK}`}
+            data-testid="contract-verify-link"
+          >
+            {m.verify.label}
+          </a>
+        </Row>
       </dl>
     </section>
   );
