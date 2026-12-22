@@ -12,6 +12,8 @@ Rust/Soroban smart contracts for Signet, managed as a Cargo workspace
   [`docs/SECURITY_REVIEW.md` §7](../../docs/SECURITY_REVIEW.md#7-identity-registry-contract):
   auth matrix, admin powers, handle rules, storage/TTL, counter, events and
   error codes.
+- [`attestation-registry`](./attestation-registry) — holds signed verifier
+  verdicts, keyed by contract wasm hash (Signet Verify). Not deployed yet.
 
 ## Prerequisites
 
@@ -77,10 +79,11 @@ file: it turns the failure into a permanent regression case.
 The release wasm is the on-chain deployment artifact, so its size is a cost and
 a footprint concern. CI enforces a budget in the `contracts` job (see
 [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)): the build fails if
-`identity_registry.wasm` exceeds **20 KB** (`BUDGET_BYTES=20480`).
+`identity_registry.wasm` exceeds **20 KB** (`BUDGET_BYTES=20480`) or
+`signet_attestation_registry.wasm` exceeds **32 KB** (32768).
 
-That step logs `identity_registry.wasm: <size> bytes (budget 20480 bytes)` on
+That step logs each file as `<name>.wasm: <size> bytes (budget <budget> bytes)` on
 every run, so read the current size there rather than from a number copied into
 this file. The budget leaves headroom for planned growth while catching accidental bloat — a heavy dependency, or a release
-profile that lost `opt-level = "z"` / `lto` / `strip`. Raise `BUDGET_BYTES`
+profile that lost `opt-level = "z"` / `lto` / `strip`. Raise a budget
 deliberately when a size increase is expected and justified.

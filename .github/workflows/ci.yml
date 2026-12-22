@@ -384,7 +384,7 @@ jobs:
       - name: Test
         working-directory: packages/contracts
         run: |
-          rm -rf identity-registry/test_snapshots
+          rm -rf identity-registry/test_snapshots attestation-registry/test_snapshots
           cargo test --locked
 
       # Each unit test writes a snapshot of what it observed (events, storage,
@@ -397,17 +397,21 @@ jobs:
       - name: Snapshots match what is committed
         working-directory: packages/contracts
         run: |
-          snapshots=identity-registry/test_snapshots
-          git diff --exit-code -- "$snapshots" && clean=yes || clean=no
-          untracked=$(git status --porcelain --untracked-files=all -- "$snapshots" | grep '^??' || true)
-          if [ "$clean" = no ] || [ -n "$untracked" ]; then
-            if [ -n "$untracked" ]; then
-              echo "Snapshots that are not committed:"
-              echo "$untracked"
+          failed=no
+          for crate in identity-registry attestation-registry; do
+            snapshots="$crate/test_snapshots"
+            git diff --exit-code -- "$snapshots" && clean=yes || clean=no
+            untracked=$(git status --porcelain --untracked-files=all -- "$snapshots" | grep '^??' || true)
+            if [ "$clean" = no ] || [ -n "$untracked" ]; then
+              if [ -n "$untracked" ]; then
+                echo "Snapshots that are not committed:"
+                echo "$untracked"
+              fi
+              echo "::error::The contract tests left $snapshots different from what is committed. Run \`cargo test\` in packages/contracts and commit the snapshots."
+              failed=yes
             fi
-            echo "::error::The contract tests left $snapshots different from what is committed. Run \`cargo test\` in packages/contracts and commit the snapshots."
-            exit 1
-          fi
+          done
+          [ "$failed" = no ]
 
       - name: Build wasm
         working-directory: packages/contracts
@@ -428,24 +432,30 @@ jobs:
       # broken release profile (opt-level/lto/strip), or unbounded logic can
       # balloon the deployment artifact. identity-registry is ~7 KB today; the
       # 20 KB budget leaves headroom for planned growth while still catching a
-      # regression. Bump BUDGET_BYTES deliberately when a size increase is
-      # expected and justified.
+      # regression. Each crate has its own budget. Bump one deliberately when a
+      # size increase is expected and justified.
       - name: Wasm size budget
         working-directory: packages/contracts
-        env:
-          BUDGET_BYTES: 20480
         run: |
-          wasm="target/wasm32v1-none/release/identity_registry.wasm"
-          if [ ! -f "$wasm" ]; then
-            echo "::error::Expected wasm not found at $wasm"
-            exit 1
-          fi
-          size=$(wc -c < "$wasm")
-          echo "identity_registry.wasm: ${size} bytes (budget ${BUDGET_BYTES} bytes)"
-          if [ "$size" -gt "$BUDGET_BYTES" ]; then
-            echo "::error::Contract wasm ${size} bytes exceeds budget ${BUDGET_BYTES} bytes"
-            exit 1
-          fi
+          failed=no
+          check() {
+            local name="$1" BUDGET_BYTES="$2" size
+            local wasm="target/wasm32v1-none/release/$name"
+            if [ ! -f "$wasm" ]; then
+              echo "::error::Expected wasm not found at $wasm"
+              failed=yes
+              return
+            fi
+            size=$(wc -c < "$wasm")
+            echo "$name: ${size} bytes (budget ${BUDGET_BYTES} bytes)"
+            if [ "$size" -gt "$BUDGET_BYTES" ]; then
+              echo "::error::$name is ${size} bytes, over its budget of ${BUDGET_BYTES} bytes"
+              failed=yes
+            fi
+          }
+          check identity_registry.wasm 20480
+          check signet_attestation_registry.wasm 32768
+          [ "$failed" = no ]
 
       # infra/deploy-contract.sh deploys the file `stellar contract optimize
       # --wasm-out` writes. Run that exact command with the pinned CLI so a
