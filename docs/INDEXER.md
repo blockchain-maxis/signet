@@ -494,6 +494,18 @@ both.
 
 ## 6. Troubleshooting
 
+Start with the status command (reads Prisma and Soroban RPC only):
+
+```bash
+pnpm --filter @signet/indexer status          # human-readable
+pnpm --filter @signet/indexer status --json   # for scripts
+docker exec <container> pnpm --filter @signet/indexer status
+```
+
+Exit codes: `0` healthy, `1` `tick` stale beyond `INDEXER_STALE_AFTER_MS` (default 10 min),
+`2` a worker is failing (`lastFailureAt` newer than `lastSuccessAt`), `3` an event cursor
+is outside the RPC's retention window.
+
 | Symptom                                                                                                     | Cause                                                                                                                                                             | Fix                                                                                                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `[indexer] fatal: Error: [indexer] DATABASE_URL is required`                                                | Env var not set.                                                                                                                                                  | Export `DATABASE_URL` before starting.                                                                                                                                                                        |

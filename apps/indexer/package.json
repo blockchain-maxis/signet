@@ -9,6 +9,7 @@
     "start": "tsx src/index.ts",
     "dev:seed": "tsx src/dev-seed.ts",
     "backfill:operations": "tsx src/scripts/backfill-operations.ts",
+    "status": "tsx src/scripts/status.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --config ../../eslint.config.js",
