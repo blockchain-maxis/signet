@@ -790,10 +790,25 @@ jobs:
             const dir = 'sandbox/protocol/schema/v1';
             for (const f of fs.readdirSync(dir)) ajv.compile(JSON.parse(fs.readFileSync(dir + '/' + f, 'utf8')));
             console.log('compiled', fs.readdirSync(dir).length, 'schemas');
+            // Every bundle-hash vector (#1194) must be a valid bundle.
+            const validate = new Ajv({ strict: true }).compile(JSON.parse(fs.readFileSync(dir + '/bundle.json', 'utf8')));
+            const vectors = 'sandbox/protocol/testdata/bundle-hash';
+            for (const f of fs.readdirSync(vectors)) {
+              if (!validate(JSON.parse(fs.readFileSync(vectors + '/' + f, 'utf8')))) {
+                console.error(f, JSON.stringify(validate.errors));
+                process.exit(1);
+              }
+            }
+            console.log('validated', fs.readdirSync(vectors).length, 'bundle-hash vectors');
           "
 
       - name: Check protocol transcripts
         run: node protocol/check-transcripts.mjs
+
+      # The Node reading of the bundle-hash vectors (#1194), the algorithm the
+      # /upgrade page reuses. The Go side is cli/internal/bundle's tests.
+      - name: Check repro bundle hashes
+        run: node protocol/check-bundle-hash.mjs
 
       # sandbox/fixtures/README.md names the tests that use each fixture
       # contract. Every name there must be a test in the file it is listed

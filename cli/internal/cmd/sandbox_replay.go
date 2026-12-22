@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -133,24 +134,22 @@ gives the same bytes on every platform, which CI checks.`,
 	return cmd
 }
 
-// loadBundle reads a repro bundle, refusing another version or an edited
-// one.
+// loadBundle reads a repro bundle of a version this signet reads,
+// refusing an edited one.
 func loadBundle(path string) (*bundle.Bundle, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, &inputError{err.Error()}
 	}
-	var b bundle.Bundle
-	if err := json.Unmarshal(raw, &b); err != nil {
-		return nil, &inputError{fmt.Sprintf("%s is not a repro bundle: %v", path, err)}
+	b, err := bundle.Decode(raw)
+	if err != nil {
+		var re *bundle.ReadError
+		if errors.As(err, &re) && re.Kind == "edited" {
+			return nil, &inputError{fmt.Sprintf("%s %s", path, re.Msg)}
+		}
+		return nil, &inputError{fmt.Sprintf("%s is %s", path, err)}
 	}
-	if b.Version != bundle.Version {
-		return nil, &inputError{fmt.Sprintf("%s is bundle version %d; this signet reads version %d", path, b.Version, bundle.Version)}
-	}
-	if hash, err := bundle.Hash(&b); err != nil || hash != b.BundleHash {
-		return nil, &inputError{fmt.Sprintf("%s has been edited: its bundleHash %s does not match its content (%s)", path, b.BundleHash, hash)}
-	}
-	return &b, nil
+	return b, nil
 }
 
 // requireLane refuses a bundle recorded on a lane this simulator lacks.
