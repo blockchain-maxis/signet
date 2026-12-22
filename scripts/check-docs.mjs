@@ -150,10 +150,11 @@ const ENV_ALLOW = new Set([
   'SIMULATOR_DIR', // shell env for scripts/release/build-cli.sh, not app env
   'DEMO_HORIZON_URL', // GitHub repo variable, not app env
   'DEMO_WALLETS_REQUIRE_HORIZON', // GitHub repo variable, not app env
-  'NETWORK', // shell override for deploy-contract.sh
-  'STELLAR_ACCOUNT', // shell override for deploy-contract.sh
+  'NETWORK', // shell override for deploy-contract.sh / deploy-attestation-registry.sh
+  'STELLAR_ACCOUNT', // shell override for deploy-contract.sh / deploy-attestation-registry.sh
+  'ATTESTATION_DEPLOYER_SECRET', // shell env for deploy-attestation-registry.sh, not app env
   'ADMIN_ADDRESS', // shell override for deploy-contract.sh
-  'RPC_URL', // shell override for deploy-contract.sh (NETWORK_PASSPHRASE is listed below as a stellar.toml key)
+  'RPC_URL', // shell override for deploy-contract.sh / deploy-attestation-registry.sh (NETWORK_PASSPHRASE is listed below as a stellar.toml key)
   'SIGNET_URL', // shell env for the cli/ Go module, not the pnpm workspace's .env
   'STELLAR_SIGN_WITH_KEY', // shell env the stellar CLI already reads; cli/ honours it, not app env
   'SIGNET_DEPLOY_KEY', // CI secret holding the deploy key, exported as STELLAR_SIGN_WITH_KEY

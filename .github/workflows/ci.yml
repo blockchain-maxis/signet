@@ -86,6 +86,12 @@ jobs:
       - name: Test deploy-contract.sh
         run: bash infra/deploy-contract.test.sh
 
+      - name: shellcheck deploy-attestation-registry.sh
+        run: shellcheck infra/deploy-attestation-registry.sh infra/deploy-attestation-registry.test.sh
+
+      - name: Test deploy-attestation-registry.sh
+        run: bash infra/deploy-attestation-registry.test.sh
+
       # The signet dev --ci example contract repos copy (#640) must be a
       # valid workflow.
       - name: Lint the example workflow
