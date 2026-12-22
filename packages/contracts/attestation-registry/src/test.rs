@@ -5,7 +5,8 @@ extern crate std;
 use super::*;
 use identity_registry::{IdentityRegistry, IdentityRegistryClient};
 use soroban_sdk::{
-    testutils::{Address as _, Events, MockAuth, MockAuthInvoke},
+    map,
+    testutils::{Address as _, Events, Ledger, MockAuth, MockAuthInvoke},
     vec, xdr, Address, Env, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
 
@@ -179,6 +180,51 @@ impl Fixture {
         self.client.register_verifier(&wallet, &self.string(handle));
         wallet
     }
+
+    /// `n` registered verifiers.
+    fn verifiers(&self, n: u32) -> std::vec::Vec<Address> {
+        (0..n)
+            .map(|i| self.verifier(&std::format!("verifier-{i}")))
+            .collect()
+    }
+
+    fn hash(&self, byte: u8) -> BytesN<32> {
+        BytesN::from_array(&self.env, &[byte; 32])
+    }
+
+    /// A valid successful attestation for `hash(1)`.
+    fn att(&self, method: Method) -> Attestation {
+        let is_upgrade = method == Method::UpgradeCheck;
+        Attestation {
+            wasm_hash: self.hash(1),
+            method,
+            result: if is_upgrade {
+                Verdict::Passed
+            } else {
+                Verdict::Verified
+            },
+            source_uri: self.string("https://example.com/source.tar.gz"),
+            source_sha256: Some(self.hash(2)),
+            build_image: self.string("docker.io/stellar/stellar-cli@sha256:abc"),
+            reason: 0,
+            bundle_hash: is_upgrade.then(|| self.hash(3)),
+        }
+    }
+
+    /// `verifier` attests `Verified` to `hash(1)` by `Sep58Rebuild`.
+    fn attest(&self, verifier: &Address) {
+        self.client
+            .attest(verifier, &self.att(Method::Sep58Rebuild));
+    }
+
+    /// The raw index of `hash(1)`.
+    fn index(&self) -> std::vec::Vec<(Address, Method)> {
+        self.env.as_contract(&self.client.address, || {
+            AttestationRegistry::read_index(&self.env, &self.hash(1))
+                .iter()
+                .collect()
+        })
+    }
 }
 
 #[test]
@@ -280,4 +326,261 @@ fn register_verifier_requires_verifier_auth() {
     let auths = f.env.auths();
     assert_eq!(auths.len(), 1);
     assert_eq!(auths[0].0, wallet);
+}
+
+// ── attest ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn attest_happy_path_stores_record_and_emits_event() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let att = f.att(Method::Sep58Rebuild);
+
+    f.client.attest(&verifier, &att);
+    let sym = |s: &str| Symbol::new(&f.env, s);
+    let data: soroban_sdk::Map<Symbol, Val> = map![
+        &f.env,
+        (sym("wasm_hash"), att.wasm_hash.into_val(&f.env)),
+        (sym("method"), att.method.into_val(&f.env)),
+        (sym("result"), att.result.into_val(&f.env)),
+        (sym("source_uri"), att.source_uri.into_val(&f.env)),
+        (sym("source_sha256"), att.source_sha256.into_val(&f.env)),
+        (sym("build_image"), att.build_image.into_val(&f.env)),
+        (sym("reason"), att.reason.into_val(&f.env)),
+        (sym("bundle_hash"), att.bundle_hash.into_val(&f.env)),
+    ];
+    assert_single_event(
+        &f.env,
+        vec![
+            &f.env,
+            sym("attested").into_val(&f.env),
+            f.hash(1).into_val(&f.env),
+            verifier.into_val(&f.env),
+        ],
+        data.into_val(&f.env),
+    );
+
+    f.env.as_contract(&f.client.address, || {
+        let record: AttestationRecord = f
+            .env
+            .storage()
+            .persistent()
+            .get(&DataKey::Record(
+                f.hash(1),
+                verifier.clone(),
+                Method::Sep58Rebuild,
+            ))
+            .unwrap();
+        assert_eq!(
+            record,
+            AttestationRecord {
+                verifier: verifier.clone(),
+                handle: f.string("alice"),
+                attestation: att.clone(),
+                ledger: f.env.ledger().sequence(),
+            }
+        );
+    });
+}
+
+#[test]
+fn attest_overwrites_latest_for_same_triple() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.attest(&verifier);
+
+    f.env.ledger().set_sequence_number(100);
+    let mut att = f.att(Method::Sep58Rebuild);
+    att.result = Verdict::Mismatch;
+    att.reason = 203;
+    f.client.attest(&verifier, &att);
+
+    assert_eq!(f.index(), [(verifier.clone(), Method::Sep58Rebuild)]);
+    f.env.as_contract(&f.client.address, || {
+        let record: AttestationRecord = f
+            .env
+            .storage()
+            .persistent()
+            .get(&DataKey::Record(f.hash(1), verifier, Method::Sep58Rebuild))
+            .unwrap();
+        assert_eq!(record.attestation, att);
+        assert_eq!(record.ledger, 100);
+    });
+}
+
+#[test]
+fn same_verifier_two_methods_keeps_both() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.client.attest(&verifier, &f.att(Method::Sep58Rebuild));
+    f.client.attest(&verifier, &f.att(Method::Sep55Attestation));
+
+    assert_eq!(
+        f.index(),
+        [
+            (verifier.clone(), Method::Sep58Rebuild),
+            (verifier.clone(), Method::Sep55Attestation),
+        ]
+    );
+    f.env.as_contract(&f.client.address, || {
+        for method in [Method::Sep58Rebuild, Method::Sep55Attestation] {
+            let record: AttestationRecord = f
+                .env
+                .storage()
+                .persistent()
+                .get(&DataKey::Record(f.hash(1), verifier.clone(), method))
+                .unwrap();
+            assert_eq!(record.attestation.method, method);
+        }
+    });
+}
+
+#[test]
+fn attest_by_unregistered_verifier_fails() {
+    let f = Fixture::new();
+    let res = f
+        .client
+        .try_attest(&f.holder("alice"), &f.att(Method::Sep58Rebuild));
+    assert_eq!(res, Err(Ok(Error::VerifierNotRegistered)));
+}
+
+#[test]
+fn attest_after_handle_released_fails() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.identity.release(&f.string("alice"));
+    let res = f.client.try_attest(&verifier, &f.att(Method::Sep58Rebuild));
+    assert_eq!(res, Err(Ok(Error::HandleNotBound)));
+}
+
+#[test]
+fn upgrade_check_requires_bundle_hash() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let mut att = f.att(Method::UpgradeCheck);
+    f.client.attest(&verifier, &att);
+
+    att.bundle_hash = None;
+    let res = f.client.try_attest(&verifier, &att);
+    assert_eq!(res, Err(Ok(Error::BundleHashRequired)));
+}
+
+#[test]
+fn passed_failed_only_for_upgrade_check() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    for method in [
+        Method::Sep58Rebuild,
+        Method::Sep55Attestation,
+        Method::OutOfBand,
+        Method::UpgradeCheck,
+    ] {
+        for result in [
+            Verdict::Verified,
+            Verdict::Mismatch,
+            Verdict::Unreproducible,
+            Verdict::Error,
+            Verdict::Passed,
+            Verdict::Failed,
+        ] {
+            let mut att = f.att(method);
+            att.result = result;
+            att.reason = match result {
+                Verdict::Verified | Verdict::Passed => 0,
+                _ => 101,
+            };
+            let allowed = (method == Method::UpgradeCheck)
+                == matches!(result, Verdict::Passed | Verdict::Failed);
+            let expected = if allowed {
+                Ok(Ok(()))
+            } else {
+                Err(Ok(Error::VerdictNotAllowed))
+            };
+            assert_eq!(
+                f.client.try_attest(&verifier, &att),
+                expected,
+                "{method:?} with {result:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn verified_with_nonzero_reason_fails() {
+    let f = Fixture::new();
+    let mut att = f.att(Method::Sep58Rebuild);
+    att.reason = 1;
+    let res = f.client.try_attest(&f.verifier("alice"), &att);
+    assert_eq!(res, Err(Ok(Error::InvalidReason)));
+}
+
+#[test]
+fn mismatch_with_zero_reason_fails() {
+    let f = Fixture::new();
+    let mut att = f.att(Method::Sep58Rebuild);
+    att.result = Verdict::Mismatch;
+    let res = f.client.try_attest(&f.verifier("alice"), &att);
+    assert_eq!(res, Err(Ok(Error::InvalidReason)));
+}
+
+#[test]
+fn long_source_uri_fails() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let mut att = f.att(Method::Sep58Rebuild);
+    att.source_uri = f.string(&"a".repeat(256));
+    f.client.attest(&verifier, &att);
+    att.source_uri = f.string(&"a".repeat(257));
+    let res = f.client.try_attest(&verifier, &att);
+    assert_eq!(res, Err(Ok(Error::FieldTooLong)));
+}
+
+#[test]
+fn long_build_image_fails() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let mut att = f.att(Method::Sep58Rebuild);
+    att.build_image = f.string(&"a".repeat(256));
+    f.client.attest(&verifier, &att);
+    att.build_image = f.string(&"a".repeat(257));
+    let res = f.client.try_attest(&verifier, &att);
+    assert_eq!(res, Err(Ok(Error::FieldTooLong)));
+}
+
+#[test]
+fn index_cap_counts_distinct_verifiers() {
+    let f = Fixture::new();
+    let verifiers = f.verifiers(MAX_VERIFIERS_PER_HASH + 1);
+    let (last, present) = verifiers.split_last().unwrap();
+    for verifier in present {
+        f.attest(verifier);
+    }
+
+    let res = f.client.try_attest(last, &f.att(Method::Sep58Rebuild));
+    assert_eq!(res, Err(Ok(Error::TooManyVerifiers)));
+
+    f.client.attest(&present[0], &f.att(Method::OutOfBand));
+    f.attest(&present[0]);
+    assert_eq!(f.index().len() as u32, MAX_VERIFIERS_PER_HASH + 1);
+}
+
+#[test]
+fn attest_requires_verifier_auth() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let att = f.att(Method::Sep58Rebuild);
+    f.client.attest(&verifier, &att);
+
+    let auths = f.env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, verifier);
+    let soroban_sdk::testutils::AuthorizedFunction::Contract((contract, name, args)) =
+        &auths[0].1.function
+    else {
+        panic!("expected a contract call");
+    };
+    assert_eq!(contract, &f.client.address);
+    assert_eq!(name, &Symbol::new(&f.env, "attest"));
+    assert_eq!(args.len(), 2);
+    assert!(val_eq(&f.env, &args.get(1).unwrap(), &att.into_val(&f.env)));
 }

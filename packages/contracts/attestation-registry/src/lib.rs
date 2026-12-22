@@ -14,11 +14,18 @@
 
 use soroban_sdk::{
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype, Address,
-    BytesN, Env, String,
+    BytesN, Env, String, Vec,
 };
 
 /// Maximum handle length in bytes, the Identity Registry's own limit.
 const MAX_HANDLE_LEN: u32 = 32;
+/// Maximum `Attestation::source_uri` length in bytes.
+const MAX_SOURCE_URI_LEN: u32 = 256;
+/// Maximum `Attestation::build_image` length in bytes.
+const MAX_BUILD_IMAGE_LEN: u32 = 256;
+/// Maximum number of distinct verifiers in one wasm hash's index. Each holds at
+/// most one entry per [`Method`], which bounds what `get` reads.
+const MAX_VERIFIERS_PER_HASH: u32 = 16;
 /// Bump entries by ~30 days (at ~5s ledgers) on access.
 const BUMP_LEDGERS: u32 = 518_400;
 /// Threshold below which an accessed entry gets bumped.
@@ -37,6 +44,10 @@ enum DataKey {
     VerifierAt(u32),
     /// Number of registered verifiers, and the next free `VerifierAt` slot.
     VerifierCount,
+    /// (wasm hash, verifier, method) -> `AttestationRecord`.
+    Record(BytesN<32>, Address, Method),
+    /// wasm hash -> `Vec<(Address, Method)>`, first attestation first.
+    Index(BytesN<32>),
 }
 
 /// Append-only: integrators match on the number, and a deployed wasm keeps its
@@ -165,6 +176,17 @@ pub struct VerifierRegistered {
     pub handle: String,
 }
 
+/// A verifier signed a verdict.
+#[contractevent(data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Attested {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+    #[topic]
+    pub verifier: Address,
+    pub att: Attestation,
+}
+
 /// The one Identity Registry method this contract calls. Declared by hand:
 /// `contractimport!` would tie the build to a wasm file.
 #[contractclient(name = "IdentityClient")]
@@ -263,6 +285,79 @@ impl AttestationRegistry {
         Ok(())
     }
 
+    /// Record `verifier`'s verdict on a wasm hash.
+    ///
+    /// Requires the verifier's authorization, which covers the whole `att`
+    /// argument. The verifier must be registered, and its handle must still
+    /// resolve to it on the Identity Registry (`HandleNotBound`).
+    ///
+    /// Rules for `att`:
+    ///
+    /// - `Passed` and `Failed` only with `UpgradeCheck`, and `UpgradeCheck` only
+    ///   with those two (`VerdictNotAllowed`).
+    /// - `UpgradeCheck` needs a `bundle_hash` (`BundleHashRequired`). Other
+    ///   methods may set it to the hash of the verifier's evidence log.
+    /// - `reason` is 0 exactly when the verdict is `Verified` or `Passed`
+    ///   (`InvalidReason`). Whether a non-zero code is a known one is not
+    ///   checked, so new codes need no redeploy.
+    /// - `source_uri` and `build_image` are at most 256 bytes (`FieldTooLong`).
+    /// - `source_sha256` is optional for every method and is not checked
+    ///   against it.
+    ///
+    /// Only the latest verdict per `(wasm_hash, verifier, method)` is kept; the
+    /// event stream has the history. A hash's index holds at most
+    /// `MAX_VERIFIERS_PER_HASH` distinct verifiers (`TooManyVerifiers`); one
+    /// already in it can always update a verdict or add another method.
+    ///
+    /// The contract does not check that `wasm_hash` is installed anywhere. A
+    /// registry on testnet may attest to mainnet hashes, because the hash of a
+    /// wasm is the same on every network.
+    pub fn attest(env: Env, verifier: Address, att: Attestation) -> Result<(), Error> {
+        Self::require_initialized(&env)?;
+        verifier.require_auth();
+        let info: VerifierInfo = env
+            .storage()
+            .persistent()
+            .get(&DataKey::Verifier(verifier.clone()))
+            .ok_or(Error::VerifierNotRegistered)?;
+        validate_attestation(&att)?;
+        Self::require_handle_bound(&env, &info.handle, &verifier)?;
+
+        let index_key = DataKey::Index(att.wasm_hash.clone());
+        let mut index = Self::read_index(&env, &att.wasm_hash);
+        let entry = (verifier.clone(), att.method);
+        if !index.contains(&entry) {
+            let is_new_verifier = !index.iter().any(|(v, _)| v == verifier);
+            if is_new_verifier && distinct_verifiers(&env, &index) >= MAX_VERIFIERS_PER_HASH {
+                return Err(Error::TooManyVerifiers);
+            }
+            index.push_back(entry);
+            env.storage().persistent().set(&index_key, &index);
+        }
+        Self::bump_persistent(&env, &index_key);
+
+        let record_key = DataKey::Record(att.wasm_hash.clone(), verifier.clone(), att.method);
+        env.storage().persistent().set(
+            &record_key,
+            &AttestationRecord {
+                verifier: verifier.clone(),
+                handle: info.handle,
+                attestation: att.clone(),
+                ledger: env.ledger().sequence(),
+            },
+        );
+        Self::bump_persistent(&env, &record_key);
+        Self::bump_instance(&env);
+
+        Attested {
+            wasm_hash: att.wasm_hash.clone(),
+            verifier,
+            att,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
     // ── internal ────────────────────────────────────────────────────────────
 
     /// Extend the contract instance's own TTL. Called from every entry point,
@@ -307,6 +402,44 @@ impl AttestationRegistry {
             .get(&DataKey::VerifierCount)
             .unwrap_or(0)
     }
+
+    fn read_index(env: &Env, wasm_hash: &BytesN<32>) -> Vec<(Address, Method)> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Index(wasm_hash.clone()))
+            .unwrap_or_else(|| Vec::new(env))
+    }
+}
+
+/// The rules listed on [`AttestationRegistry::attest`].
+fn validate_attestation(att: &Attestation) -> Result<(), Error> {
+    let is_upgrade_check = att.method == Method::UpgradeCheck;
+    let is_upgrade_verdict = matches!(att.result, Verdict::Passed | Verdict::Failed);
+    if is_upgrade_check != is_upgrade_verdict {
+        return Err(Error::VerdictNotAllowed);
+    }
+    if is_upgrade_check && att.bundle_hash.is_none() {
+        return Err(Error::BundleHashRequired);
+    }
+    let is_success = matches!(att.result, Verdict::Verified | Verdict::Passed);
+    if is_success != (att.reason == 0) {
+        return Err(Error::InvalidReason);
+    }
+    if att.source_uri.len() > MAX_SOURCE_URI_LEN || att.build_image.len() > MAX_BUILD_IMAGE_LEN {
+        return Err(Error::FieldTooLong);
+    }
+    Ok(())
+}
+
+/// How many different verifiers an index holds, whatever their methods.
+fn distinct_verifiers(env: &Env, index: &Vec<(Address, Method)>) -> u32 {
+    let mut seen: Vec<Address> = Vec::new(env);
+    for (verifier, _) in index.iter() {
+        if !seen.contains(&verifier) {
+            seen.push_back(verifier);
+        }
+    }
+    seen.len()
 }
 
 mod test;
