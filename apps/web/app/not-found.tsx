@@ -44,6 +44,15 @@ export default function NotFound() {
           Claim @{handle} →
         </Link>
       )}
+      <p className="mt-8 text-sm text-[#8a8779]">
+        Looking for a contract?{' '}
+        <Link
+          href="/verify"
+          className="text-[#f5f4ee] underline decoration-[#8b1a1a] underline-offset-4 transition-colors hover:decoration-[#f5f4ee]"
+        >
+          Check it here →
+        </Link>
+      </p>
       <Link
         href="/"
         className="mt-8 text-[11px] uppercase tracking-[0.22em] text-[var(--text-accent)] transition-colors hover:text-[var(--text-accent)]"
