@@ -11,6 +11,17 @@
 //!
 //! There is no upgradeability, for the same reason as the Identity Registry:
 //! nobody can swap the code out from under the verifiers who signed for it.
+//!
+//! # Admin powers
+//!
+//! The admin can do exactly three things:
+//!
+//! - suspend a verifier (`suspend_verifier`)
+//! - unsuspend a verifier (`unsuspend_verifier`)
+//! - rotate the admin key (`set_admin`)
+//!
+//! Nothing else. The admin cannot create, edit or delete an attestation, so a
+//! compromised admin can censor but never impersonate.
 
 use soroban_sdk::{
     contract, contractclient, contracterror, contractevent, contractimpl, contracttype, Address,
@@ -28,6 +39,9 @@ const MAX_BUILD_IMAGE_LEN: u32 = 256;
 const MAX_VERIFIERS_PER_HASH: u32 = 16;
 /// Maximum page size of `list` and `list_verifiers`.
 const MAX_PAGE: u32 = 10;
+/// Maximum number of verifiers suspended at once. The set lives in instance
+/// storage, which every call loads, so it has to stay small.
+const MAX_SUSPENDED: u32 = 64;
 /// Bump entries by ~30 days (at ~5s ledgers) on access.
 const BUMP_LEDGERS: u32 = 518_400;
 /// Threshold below which an accessed entry gets bumped.
@@ -50,6 +64,9 @@ enum DataKey {
     Record(BytesN<32>, Address, Method),
     /// wasm hash -> `Vec<(Address, Method)>`, first attestation first.
     Index(BytesN<32>),
+    /// `Vec<Address>` of the suspended verifiers. The only place suspension is
+    /// recorded.
+    Suspended,
 }
 
 /// Append-only: integrators match on the number, and a deployed wasm keeps its
@@ -200,6 +217,30 @@ pub struct AttestationRevoked {
     pub method: Method,
 }
 
+/// The admin suspended a verifier. Data void.
+#[contractevent(data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerifierSuspended {
+    #[topic]
+    pub verifier: Address,
+}
+
+/// The admin lifted a verifier's suspension. Data void.
+#[contractevent(data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerifierUnsuspended {
+    #[topic]
+    pub verifier: Address,
+}
+
+/// The admin key was rotated.
+#[contractevent(data_format = "vec")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminChanged {
+    pub old_admin: Address,
+    pub new_admin: Address,
+}
+
 /// The one Identity Registry method this contract calls. Declared by hand:
 /// `contractimport!` would tie the build to a wasm file.
 #[contractclient(name = "IdentityClient")]
@@ -207,6 +248,11 @@ pub trait IdentityInterface {
     fn resolve(env: Env, handle: String) -> Option<Address>;
 }
 
+/// Signed verifier verdicts, keyed by wasm hash.
+///
+/// The admin's full powers are to suspend a verifier, unsuspend a verifier and
+/// rotate the admin key. Nothing else: it cannot create, edit or delete an
+/// attestation.
 #[contract]
 pub struct AttestationRegistry;
 
@@ -253,15 +299,89 @@ impl AttestationRegistry {
             .ok_or(Error::NotInitialized)
     }
 
+    /// Hand the admin role to `new_admin`. Requires the current admin.
+    pub fn set_admin(env: Env, new_admin: Address) -> Result<(), Error> {
+        let old_admin = Self::require_admin(&env)?;
+
+        env.storage().instance().set(&DataKey::Admin, &new_admin);
+        Self::bump_instance(&env);
+
+        AdminChanged {
+            old_admin,
+            new_admin,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Suspend a registered verifier. Requires the admin.
+    ///
+    /// Until it is unsuspended the verifier cannot `attest` or re-register, and
+    /// `get` and `list` leave its records out. It can still `revoke`. Its
+    /// records stay in storage, so `unsuspend_verifier` brings them back, except
+    /// where a full index evicted them in the meantime (see `attest`).
+    ///
+    /// At most `MAX_SUSPENDED` verifiers can be suspended at once.
+    pub fn suspend_verifier(env: Env, verifier: Address) -> Result<(), Error> {
+        Self::require_admin(&env)?;
+        if !env
+            .storage()
+            .persistent()
+            .has(&DataKey::Verifier(verifier.clone()))
+        {
+            return Err(Error::VerifierNotRegistered);
+        }
+
+        let mut suspended = Self::suspended(&env);
+        if suspended.contains(&verifier) {
+            return Err(Error::AlreadySuspended);
+        }
+        if suspended.len() >= MAX_SUSPENDED {
+            return Err(Error::TooManySuspended);
+        }
+        suspended.push_back(verifier.clone());
+        env.storage()
+            .instance()
+            .set(&DataKey::Suspended, &suspended);
+        Self::bump_instance(&env);
+
+        VerifierSuspended { verifier }.publish(&env);
+        Ok(())
+    }
+
+    /// Lift a verifier's suspension. Requires the admin.
+    ///
+    /// The verifier's records show in `get` and `list` again at their old
+    /// positions. One that was evicted from a full index does not come back; the
+    /// verifier has to `attest` again.
+    pub fn unsuspend_verifier(env: Env, verifier: Address) -> Result<(), Error> {
+        Self::require_admin(&env)?;
+
+        let mut suspended = Self::suspended(&env);
+        let position = suspended
+            .first_index_of(&verifier)
+            .ok_or(Error::NotSuspended)?;
+        suspended.remove(position);
+        env.storage()
+            .instance()
+            .set(&DataKey::Suspended, &suspended);
+        Self::bump_instance(&env);
+
+        VerifierUnsuspended { verifier }.publish(&env);
+        Ok(())
+    }
+
     /// Register `verifier` under the Signet handle it holds.
     ///
     /// Requires the verifier's authorization, and `handle` must resolve to that
     /// same address on the Identity Registry (`HandleNotBound` otherwise).
     /// Registering again moves the verifier to another handle and keeps its
     /// position and `registered_ledger`.
+    /// A suspended verifier cannot register again (`VerifierSuspended`).
     pub fn register_verifier(env: Env, verifier: Address, handle: String) -> Result<(), Error> {
         Self::require_initialized(&env)?;
         verifier.require_auth();
+        Self::require_not_suspended(&env, &verifier)?;
         if handle.len() > MAX_HANDLE_LEN {
             return Err(Error::FieldTooLong);
         }
@@ -288,6 +408,8 @@ impl AttestationRegistry {
                 verifier: verifier.clone(),
                 handle: handle.clone(),
                 registered_ledger,
+                // Always false in storage. Reads fill it in from the suspended
+                // set, so the two can never disagree.
                 suspended: false,
             },
         );
@@ -322,6 +444,14 @@ impl AttestationRegistry {
     /// `MAX_VERIFIERS_PER_HASH` distinct verifiers (`TooManyVerifiers`); one
     /// already in it can always update a verdict or add another method.
     ///
+    /// A suspended verifier cannot attest (`VerifierSuspended`). When a new
+    /// verifier meets a full index, every suspended verifier's entries are
+    /// dropped from that index before the cap is applied, so suspended keys
+    /// cannot hold slots against honest ones. **Eviction is permanent**: an
+    /// evicted verifier's record no longer shows in `get`, `get_by` or `list`
+    /// after it is unsuspended, until it attests again. No event is published
+    /// for it.
+    ///
     /// The contract does not check that `wasm_hash` is installed anywhere. A
     /// registry on testnet may attest to mainnet hashes, because the hash of a
     /// wasm is the same on every network.
@@ -333,6 +463,7 @@ impl AttestationRegistry {
             .persistent()
             .get(&DataKey::Verifier(verifier.clone()))
             .ok_or(Error::VerifierNotRegistered)?;
+        Self::require_not_suspended(&env, &verifier)?;
         validate_attestation(&att)?;
         Self::require_handle_bound(&env, &info.handle, &verifier)?;
 
@@ -341,6 +472,9 @@ impl AttestationRegistry {
         let entry = (verifier.clone(), att.method);
         if !index.contains(&entry) {
             let is_new_verifier = !index.iter().any(|(v, _)| v == verifier);
+            if is_new_verifier && distinct_verifiers(&env, &index) >= MAX_VERIFIERS_PER_HASH {
+                index = without_suspended(&env, &index, &Self::suspended(&env));
+            }
             if is_new_verifier && distinct_verifiers(&env, &index) >= MAX_VERIFIERS_PER_HASH {
                 return Err(Error::TooManyVerifiers);
             }
@@ -375,6 +509,7 @@ impl AttestationRegistry {
     /// nobody else, the admin included, can do this.
     ///
     /// Works whether or not the verifier's handle is still bound,
+    /// and while it is suspended,
     /// because retracting must always be possible. Attesting again for the same
     /// hash and method appends at the end of the index.
     ///
@@ -420,6 +555,7 @@ impl AttestationRegistry {
 
     /// Every current record for a wasm hash, first attestation first. Empty for
     /// an unknown hash.
+    /// Suspended verifiers' records are left out.
     pub fn get(env: Env, wasm_hash: BytesN<32>) -> Vec<AttestationRecord> {
         Self::bump_instance(&env);
         let index = Self::read_index(&env, &wasm_hash);
@@ -427,6 +563,11 @@ impl AttestationRegistry {
     }
 
     /// One verifier's current record for a wasm hash and method.
+    ///
+    /// Unlike `get` and `list` this does not leave out a suspended verifier: the
+    /// caller named it, and `get_verifier` says whether it is suspended. A record
+    /// evicted from the index is `None`, as in `get`, so a verifier checking
+    /// whether it needs to attest again gets the right answer.
     pub fn get_by(
         env: Env,
         wasm_hash: BytesN<32>,
@@ -434,6 +575,9 @@ impl AttestationRegistry {
         method: Method,
     ) -> Option<AttestationRecord> {
         Self::bump_instance(&env);
+        if !Self::read_index(&env, &wasm_hash).contains((verifier.clone(), method)) {
+            return None;
+        }
         env.storage()
             .persistent()
             .get(&DataKey::Record(wasm_hash, verifier, method))
@@ -442,6 +586,10 @@ impl AttestationRegistry {
     /// The records at positions `start..start + limit` of a hash's index, in the
     /// order of `get`. `limit` is at most `MAX_PAGE` (`PageTooLarge`); a `start`
     /// past the end is an empty page.
+    ///
+    /// Positions count suspended verifiers' entries but the page leaves them
+    /// out, so a page can hold fewer than `limit` records, or none, without
+    /// being the last one.
     pub fn list(
         env: Env,
         wasm_hash: BytesN<32>,
@@ -469,7 +617,10 @@ impl AttestationRegistry {
         Self::bump_instance(&env);
         let info: Option<VerifierInfo> =
             env.storage().persistent().get(&DataKey::Verifier(verifier));
-        info
+        info.map(|mut info| {
+            info.suspended = Self::suspended(&env).contains(&info.verifier);
+            info
+        })
     }
 
     /// Number of verifiers ever registered.
@@ -488,6 +639,7 @@ impl AttestationRegistry {
         let end = start
             .saturating_add(limit)
             .min(Self::read_verifier_count(&env));
+        let suspended = Self::suspended(&env);
         let mut page = Vec::new(&env);
         for position in start..end {
             let verifier: Option<Address> = env
@@ -496,7 +648,8 @@ impl AttestationRegistry {
                 .get(&DataKey::VerifierAt(position));
             let info: Option<VerifierInfo> = verifier
                 .and_then(|verifier| env.storage().persistent().get(&DataKey::Verifier(verifier)));
-            if let Some(info) = info {
+            if let Some(mut info) = info {
+                info.suspended = suspended.contains(&info.verifier);
                 page.push_back(info);
             }
         }
@@ -524,6 +677,32 @@ impl AttestationRegistry {
             Ok(())
         } else {
             Err(Error::NotInitialized)
+        }
+    }
+
+    /// Require the current admin's authorization, and return the admin.
+    fn require_admin(env: &Env) -> Result<Address, Error> {
+        let admin: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::Admin)
+            .ok_or(Error::NotInitialized)?;
+        admin.require_auth();
+        Ok(admin)
+    }
+
+    fn suspended(env: &Env) -> Vec<Address> {
+        env.storage()
+            .instance()
+            .get(&DataKey::Suspended)
+            .unwrap_or_else(|| Vec::new(env))
+    }
+
+    fn require_not_suspended(env: &Env, verifier: &Address) -> Result<(), Error> {
+        if Self::suspended(env).contains(verifier) {
+            Err(Error::VerifierSuspended)
+        } else {
+            Ok(())
         }
     }
 
@@ -556,14 +735,14 @@ impl AttestationRegistry {
     }
 
     /// The records behind `entries`, in order.
+    /// Suspended verifiers' entries are skipped before their record is read.
     fn read_records(
         env: &Env,
         wasm_hash: &BytesN<32>,
         entries: &Vec<(Address, Method)>,
     ) -> Vec<AttestationRecord> {
         let mut records = Vec::new(env);
-        // #1131: leave suspended verifiers out here.
-        for (verifier, method) in entries.iter() {
+        for (verifier, method) in without_suspended(env, entries, &Self::suspended(env)).iter() {
             let record: Option<AttestationRecord> = env
                 .storage()
                 .persistent()
@@ -605,6 +784,21 @@ fn distinct_verifiers(env: &Env, index: &Vec<(Address, Method)>) -> u32 {
         }
     }
     seen.len()
+}
+
+/// `entries` without those of suspended verifiers, order kept.
+fn without_suspended(
+    env: &Env,
+    entries: &Vec<(Address, Method)>,
+    suspended: &Vec<Address>,
+) -> Vec<(Address, Method)> {
+    let mut kept = Vec::new(env);
+    for (verifier, method) in entries.iter() {
+        if !suspended.contains(&verifier) {
+            kept.push_back((verifier, method));
+        }
+    }
+    kept
 }
 
 mod test;

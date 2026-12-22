@@ -890,3 +890,341 @@ fn revoke_emits_event() {
         Method::Sep58Rebuild.into_val(&f.env),
     );
 }
+
+// ── suspension ──────────────────────────────────────────────────────────────
+
+#[test]
+fn suspend_hides_records_from_get_and_list() {
+    let f = Fixture::new();
+    let v = f.verifiers(3);
+    for verifier in &v {
+        f.attest(verifier);
+    }
+
+    f.client.suspend_verifier(&v[1]);
+
+    assert_eq!(f.shown(), [v[0].clone(), v[2].clone()]);
+    // Pages count index positions, so the page holding v[1] is one short.
+    let page = |start: u32| -> std::vec::Vec<Address> {
+        let page = f.client.list(&f.hash(1), &start, &2);
+        page.iter().map(|r| r.verifier).collect()
+    };
+    assert_eq!(page(0), [v[0].clone()]);
+    assert_eq!(page(2), [v[2].clone()]);
+
+    assert!(f.client.get_verifier(&v[1]).unwrap().suspended);
+    assert!(!f.client.get_verifier(&v[0]).unwrap().suspended);
+    let flags: std::vec::Vec<bool> = f
+        .client
+        .list_verifiers(&0, &3)
+        .iter()
+        .map(|info| info.suspended)
+        .collect();
+    assert_eq!(flags, [false, true, false]);
+}
+
+#[test]
+fn unsuspend_restores_them() {
+    let f = Fixture::new();
+    let v = f.verifiers(3);
+    for verifier in &v {
+        f.attest(verifier);
+    }
+    let before = f.client.get(&f.hash(1));
+
+    f.client.suspend_verifier(&v[1]);
+    f.client.unsuspend_verifier(&v[1]);
+
+    assert_eq!(f.client.get(&f.hash(1)), before);
+    assert_eq!(f.client.list(&f.hash(1), &0, &3), before);
+    assert!(!f.client.get_verifier(&v[1]).unwrap().suspended);
+    f.attest(&v[1]);
+}
+
+#[test]
+fn suspended_cannot_attest() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.attest(&verifier);
+    f.client.suspend_verifier(&verifier);
+    // Neither an update nor a new method.
+    for method in [Method::Sep58Rebuild, Method::OutOfBand] {
+        assert_eq!(
+            f.client.try_attest(&verifier, &f.att(method)),
+            Err(Ok(Error::VerifierSuspended))
+        );
+    }
+}
+
+#[test]
+fn suspended_cannot_reregister() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.client.suspend_verifier(&verifier);
+    let res = f
+        .client
+        .try_register_verifier(&verifier, &f.string("alice"));
+    assert_eq!(res, Err(Ok(Error::VerifierSuspended)));
+    assert!(f.client.get_verifier(&verifier).unwrap().suspended);
+}
+
+#[test]
+fn suspended_can_revoke() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.attest(&verifier);
+    f.client.suspend_verifier(&verifier);
+
+    f.client
+        .revoke(&verifier, &f.hash(1), &Method::Sep58Rebuild);
+
+    f.client.unsuspend_verifier(&verifier);
+    assert!(f.shown().is_empty());
+}
+
+#[test]
+fn suspend_requires_admin_auth() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let args: Vec<Val> = (verifier.clone(),).into_val(&f.env);
+    let sign = |signer: &Address, name: &str| {
+        sign_only(&f.env, signer, &f.client.address, name, args.clone())
+    };
+
+    sign(&verifier, "suspend_verifier");
+    assert!(matches!(
+        f.client.try_suspend_verifier(&verifier),
+        Err(Err(_))
+    ));
+    assert!(!f.client.get_verifier(&verifier).unwrap().suspended);
+
+    sign(&f.admin, "suspend_verifier");
+    f.client.suspend_verifier(&verifier);
+    assert!(f.client.get_verifier(&verifier).unwrap().suspended);
+
+    // Nor can the verifier lift its own suspension.
+    sign(&verifier, "unsuspend_verifier");
+    assert!(matches!(
+        f.client.try_unsuspend_verifier(&verifier),
+        Err(Err(_))
+    ));
+    assert!(f.client.get_verifier(&verifier).unwrap().suspended);
+
+    sign(&f.admin, "unsuspend_verifier");
+    f.client.unsuspend_verifier(&verifier);
+    assert!(!f.client.get_verifier(&verifier).unwrap().suspended);
+}
+
+#[test]
+fn suspend_unregistered_fails() {
+    let f = Fixture::new();
+    let res = f.client.try_suspend_verifier(&f.holder("alice"));
+    assert_eq!(res, Err(Ok(Error::VerifierNotRegistered)));
+}
+
+#[test]
+fn suspend_twice_fails() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.client.suspend_verifier(&verifier);
+    assert_eq!(
+        f.client.try_suspend_verifier(&verifier),
+        Err(Ok(Error::AlreadySuspended))
+    );
+}
+
+#[test]
+fn unsuspend_not_suspended_fails() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    assert_eq!(
+        f.client.try_unsuspend_verifier(&verifier),
+        Err(Ok(Error::NotSuspended))
+    );
+}
+
+#[test]
+fn admin_calls_before_initialize_fail() {
+    let env = Env::default();
+    let client = AttestationRegistryClient::new(&env, &env.register(AttestationRegistry, ()));
+    let someone = Address::generate(&env);
+    let expected = Err(Ok(Error::NotInitialized));
+    assert_eq!(client.try_suspend_verifier(&someone), expected);
+    assert_eq!(client.try_unsuspend_verifier(&someone), expected);
+    assert_eq!(client.try_set_admin(&someone), expected);
+}
+
+#[test]
+fn suspended_cap_enforced() {
+    let f = Fixture::new();
+    let v = f.verifiers(2);
+    // Fill all but one place directly: registering 63 more verifiers would only
+    // make the snapshot huge.
+    f.env.as_contract(&f.client.address, || {
+        let mut set = Vec::new(&f.env);
+        for _ in 0..MAX_SUSPENDED - 1 {
+            set.push_back(Address::generate(&f.env));
+        }
+        f.env.storage().instance().set(&DataKey::Suspended, &set);
+    });
+
+    f.client.suspend_verifier(&v[0]);
+    assert_eq!(
+        f.client.try_suspend_verifier(&v[1]),
+        Err(Ok(Error::TooManySuspended))
+    );
+
+    // Unsuspending makes room again.
+    f.client.unsuspend_verifier(&v[0]);
+    f.client.suspend_verifier(&v[1]);
+}
+
+#[test]
+fn full_index_evicts_suspended_first() {
+    let f = Fixture::new();
+    let v = f.verifiers(MAX_VERIFIERS_PER_HASH + 3);
+    let full = MAX_VERIFIERS_PER_HASH as usize;
+    for verifier in &v[..full] {
+        f.attest(verifier);
+    }
+    // Every one of a suspended verifier's entries goes, not just the first.
+    f.client.attest(&v[3], &f.att(Method::OutOfBand));
+    f.client.suspend_verifier(&v[3]);
+    f.client.suspend_verifier(&v[5]);
+
+    // A verifier already in the index does not trigger eviction.
+    f.client.attest(&v[0], &f.att(Method::OutOfBand));
+    assert_eq!(f.index().len(), full + 2);
+
+    f.attest(&v[full]);
+
+    let mut expected: std::vec::Vec<Address> = v[..full].to_vec();
+    expected.retain(|a| *a != v[3] && *a != v[5]);
+    expected.push(v[0].clone());
+    expected.push(v[full].clone());
+    assert_eq!(f.shown(), expected);
+    assert_eq!(f.index().len(), expected.len());
+
+    // Unsuspending does not bring an evicted record back.
+    f.client.unsuspend_verifier(&v[3]);
+    assert_eq!(f.shown(), expected);
+    let get_by = || f.client.get_by(&f.hash(1), &v[3], &Method::Sep58Rebuild);
+    assert_eq!(get_by(), None);
+
+    // Attesting again does, at the end, and takes the last free place.
+    f.attest(&v[3]);
+    expected.push(v[3].clone());
+    assert_eq!(f.shown(), expected);
+    assert!(get_by().is_some());
+
+    // Nobody in the index is suspended now, so the cap applies.
+    assert_eq!(
+        f.client
+            .try_attest(&v[full + 1], &f.att(Method::Sep58Rebuild)),
+        Err(Ok(Error::TooManyVerifiers))
+    );
+    assert_eq!(f.shown(), expected);
+}
+
+#[test]
+fn evicted_record_can_still_be_revoked() {
+    let f = Fixture::new();
+    let v = f.verifiers(MAX_VERIFIERS_PER_HASH + 1);
+    let (last, present) = v.split_last().unwrap();
+    for verifier in present {
+        f.attest(verifier);
+    }
+    f.client.suspend_verifier(&v[0]);
+    f.attest(last);
+    let before = f.index();
+
+    f.client.revoke(&v[0], &f.hash(1), &Method::Sep58Rebuild);
+    assert_eq!(f.index(), before);
+}
+
+#[test]
+fn suspend_verifier_emits_event() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.client.suspend_verifier(&verifier);
+    assert_single_event(
+        &f.env,
+        vec![
+            &f.env,
+            Symbol::new(&f.env, "verifier_suspended").into_val(&f.env),
+            verifier.into_val(&f.env),
+        ],
+        ().into_val(&f.env),
+    );
+}
+
+#[test]
+fn unsuspend_verifier_emits_event() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.client.suspend_verifier(&verifier);
+    f.client.unsuspend_verifier(&verifier);
+    assert_single_event(
+        &f.env,
+        vec![
+            &f.env,
+            Symbol::new(&f.env, "verifier_unsuspended").into_val(&f.env),
+            verifier.into_val(&f.env),
+        ],
+        ().into_val(&f.env),
+    );
+}
+
+// ── set_admin ───────────────────────────────────────────────────────────────
+
+#[test]
+fn set_admin_rotates_and_old_admin_loses_power() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let new_admin = Address::generate(&f.env);
+    let rotate: Vec<Val> = (new_admin.clone(),).into_val(&f.env);
+    let suspend: Vec<Val> = (verifier.clone(),).into_val(&f.env);
+    let contract = &f.client.address;
+
+    // The incoming admin cannot appoint itself.
+    sign_only(&f.env, &new_admin, contract, "set_admin", rotate.clone());
+    assert!(matches!(f.client.try_set_admin(&new_admin), Err(Err(_))));
+    assert_eq!(f.client.admin(), f.admin);
+
+    sign_only(&f.env, &f.admin, contract, "set_admin", rotate.clone());
+    f.client.set_admin(&new_admin);
+    assert_eq!(f.client.admin(), new_admin);
+
+    sign_only(
+        &f.env,
+        &f.admin,
+        contract,
+        "suspend_verifier",
+        suspend.clone(),
+    );
+    assert!(matches!(
+        f.client.try_suspend_verifier(&verifier),
+        Err(Err(_))
+    ));
+    sign_only(&f.env, &f.admin, contract, "set_admin", rotate);
+    assert!(matches!(f.client.try_set_admin(&new_admin), Err(Err(_))));
+
+    sign_only(&f.env, &new_admin, contract, "suspend_verifier", suspend);
+    f.client.suspend_verifier(&verifier);
+    assert!(f.client.get_verifier(&verifier).unwrap().suspended);
+}
+
+#[test]
+fn set_admin_emits_event() {
+    let f = Fixture::new();
+    let new_admin = Address::generate(&f.env);
+    f.client.set_admin(&new_admin);
+    assert_single_event(
+        &f.env,
+        vec![
+            &f.env,
+            Symbol::new(&f.env, "admin_changed").into_val(&f.env),
+        ],
+        vec![&f.env, f.admin.clone(), new_admin].into_val(&f.env),
+    );
+}
