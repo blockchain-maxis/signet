@@ -144,6 +144,13 @@ A contributor can build one lane for speed:
 cargo test --no-default-features --features lane-p30
 ```
 
+CI builds every lane that way too (#1193): the `sandbox-lanes` job runs
+`cargo clippy -- -D warnings` and `cargo test` with each lane in
+`simulator/lanes.toml` alone, so code gated on two lanes, or on one, cannot
+break a single-lane build unnoticed. A test that depends on which lanes are
+built reads them from `LaneRegistry::builtin()` rather than naming them. The
+benchmarks run on the newest lane alone.
+
 Size, linux x64 release, stripped: three lanes 15,680,072 bytes. The first
 measurements (#593) were 10,437,224 for two lanes and 6,808,440 for protocol 28
 alone. CI's `signet-simulator size budget` job fails above 19,600,090 bytes (the

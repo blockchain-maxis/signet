@@ -3,9 +3,11 @@
 //! developer waits for, so it is measured with the host.
 //!
 //! The contract is the registry (identity-registry.wasm, the size the
-//! targets in docs/SANDBOX.md are set for) on a hand-built p28 ledger with
-//! testnet's network config, initialized, then checkpointed as `base`, as
-//! the reloader does.
+//! targets in docs/SANDBOX.md are set for) on a hand-built ledger at the
+//! newest protocol the binary carries, with testnet's network config,
+//! initialized, then checkpointed as `base`, as the reloader does. CI builds
+//! it with that lane alone (#1193), so it measures the protocol the networks
+//! run.
 //!
 //! `cargo bench -p signet-simulator --bench cycle`; CI compares the
 //! results with `benches/baseline.json` (scripts/check-bench.mjs).
@@ -23,7 +25,6 @@ use sha2::{Digest, Sha256};
 const TESTNET: &str = "Test SDF Network ; September 2015";
 const ADMIN: &str = "GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7";
 const WALLET: &str = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
-const LANE: u32 = 28;
 /// How many replays a cycle runs: the targets are for 20.
 const REPLAYS: usize = 20;
 
@@ -66,6 +67,8 @@ struct Sim {
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     next: u64,
+    /// The newest ledger protocol the binary carries, from its `hello_ack`.
+    lane: u32,
 }
 
 impl Sim {
@@ -83,9 +86,18 @@ impl Sim {
             stdin,
             stdout,
             next: 0,
+            lane: 0,
         };
         let ack = sim.send(json!({ "type": "hello", "client_protocol_version": 1 }));
         assert_eq!(ack["type"], "hello_ack", "{ack}");
+        sim.lane = ack["lanes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|lane| lane["ledger_protocol"].as_u64())
+            .max()
+            .and_then(|p| u32::try_from(p).ok())
+            .unwrap_or_else(|| panic!("hello_ack names no lanes: {ack}"));
         sim
     }
 
@@ -127,7 +139,7 @@ impl Sim {
 
     fn open(&mut self, config: &[Value]) {
         self.ok(json!({
-            "type": "ledger_open", "network_passphrase": TESTNET, "ledger_protocol": LANE,
+            "type": "ledger_open", "network_passphrase": TESTNET, "ledger_protocol": self.lane,
             "sequence": 100, "timestamp": 1_790_000_000u64, "entries": config,
         }));
     }
@@ -266,7 +278,7 @@ fn cycle(c: &mut Criterion) {
     let a = side(&sim.ok(replay(&contract, 2)));
     sim.ok(json!({ "type": "ledger_rollback", "checkpoint": base }));
     let b_side = side(&sim.ok(replay(&contract, 5)));
-    let request = json!({ "type": "diff_results", "ledger_protocol": LANE, "a": a, "b": b_side });
+    let request = json!({ "type": "diff_results", "ledger_protocol": sim.lane, "a": a, "b": b_side });
     let check = sim.ok(request.clone());
     assert_eq!(check["empty"], false, "{check}");
     group.bench_function("diff", |b| b.iter(|| sim.ok(request.clone())));
