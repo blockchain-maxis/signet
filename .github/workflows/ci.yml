@@ -830,6 +830,74 @@ jobs:
           go test -count=1 -run 'SandboxCall|SandboxForkArchive|SandboxState|SandboxFidelity|TestDev|TestVisualise' ./internal/cmd
           go test -count=1 ./internal/dev ./internal/bundle
 
+  # The simulator's lanes, read from sandbox/simulator/lanes.toml the way
+  # sandbox-protocol-check.yml reads them, so a new lane is built alone and
+  # benchmarked with no edit here (#1193).
+  lanes:
+    name: simulator lanes
+    needs: changes
+    if: needs.changes.outputs.sandbox == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      all: ${{ steps.lanes.outputs.all }}
+      newest: ${{ steps.lanes.outputs.newest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: sandbox/simulator/lanes.toml
+          sparse-checkout-cone-mode: false
+
+      - name: Read lanes.toml
+        id: lanes
+        run: |
+          protocols=$(grep -E '^protocol *= *[0-9]+' sandbox/simulator/lanes.toml | grep -oE '[0-9]+' | sort -n)
+          if [ -z "$protocols" ]; then
+            echo "::error::sandbox/simulator/lanes.toml names no lanes"
+            exit 1
+          fi
+          all=$(printf '"lane-p%s",' $protocols)
+          newest="lane-p$(echo "$protocols" | tail -1)"
+          echo "all=[${all%,}]" >> "$GITHUB_OUTPUT"
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
+          echo "Lanes: [${all%,}], newest $newest" >> "$GITHUB_STEP_SUMMARY"
+
+  # Each lane built on its own (#1193), as sandbox/README.md tells
+  # contributors they can: code gated on two lanes, or on one, breaks a
+  # single-lane build that the default three-lane build never sees.
+  sandbox-lanes:
+    name: sandbox simulator, ${{ matrix.lane }} alone
+    needs: [changes, lanes]
+    if: needs.changes.outputs.sandbox == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(needs.lanes.outputs.all) }}
+    defaults:
+      run:
+        working-directory: sandbox
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sandbox/target
+          key: cargo-sandbox-${{ matrix.lane }}-${{ hashFiles('sandbox/Cargo.lock') }}
+
+      - name: Clippy
+        run: cargo clippy --locked --no-default-features --features ${{ matrix.lane }} -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --no-default-features --features ${{ matrix.lane }}
+
   # The reload cycle's benchmarks (#638), through the real binary: swap,
   # simulate (with and without a trace), 20 replays on each side, diff, and a
   # cold start. A median more than 30% slower than the committed baseline
@@ -839,7 +907,7 @@ jobs:
   # last step prints when a change is meant to be slower.
   sandbox-bench:
     name: sandbox benchmarks
-    needs: changes
+    needs: [changes, lanes]
     if: needs.changes.outputs.sandbox == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -855,11 +923,12 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             sandbox/target
-          key: cargo-sandbox-bench-${{ hashFiles('sandbox/Cargo.lock') }}
+          key: cargo-sandbox-bench-${{ needs.lanes.outputs.newest }}-${{ hashFiles('sandbox/Cargo.lock') }}
 
+      # On the newest lane: the protocol the networks run (#1193).
       - name: Benchmarks
         working-directory: sandbox
-        run: cargo bench --locked -p signet-simulator --bench cycle --no-default-features --features lane-p28
+        run: cargo bench --locked -p signet-simulator --bench cycle --no-default-features --features ${{ needs.lanes.outputs.newest }}
 
       - uses: actions/setup-node@v7
         with:
