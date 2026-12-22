@@ -13,10 +13,12 @@
 //! nobody can swap the code out from under the verifiers who signed for it.
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, Address, BytesN, Env,
-    String,
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype, Address,
+    BytesN, Env, String,
 };
 
+/// Maximum handle length in bytes, the Identity Registry's own limit.
+const MAX_HANDLE_LEN: u32 = 32;
 /// Bump entries by ~30 days (at ~5s ledgers) on access.
 const BUMP_LEDGERS: u32 = 518_400;
 /// Threshold below which an accessed entry gets bumped.
@@ -29,6 +31,12 @@ enum DataKey {
     Admin,
     /// The Identity Registry that handles are resolved on.
     IdentityRegistry,
+    /// verifier -> `VerifierInfo`.
+    Verifier(Address),
+    /// Registration position -> verifier, so verifiers can be paged through.
+    VerifierAt(u32),
+    /// Number of registered verifiers, and the next free `VerifierAt` slot.
+    VerifierCount,
 }
 
 /// Append-only: integrators match on the number, and a deployed wasm keeps its
@@ -148,6 +156,22 @@ pub struct Initialized {
     pub identity_registry: Address,
 }
 
+/// A verifier registered, or moved to another handle.
+#[contractevent(data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VerifierRegistered {
+    #[topic]
+    pub verifier: Address,
+    pub handle: String,
+}
+
+/// The one Identity Registry method this contract calls. Declared by hand:
+/// `contractimport!` would tie the build to a wasm file.
+#[contractclient(name = "IdentityClient")]
+pub trait IdentityInterface {
+    fn resolve(env: Env, handle: String) -> Option<Address>;
+}
+
 #[contract]
 pub struct AttestationRegistry;
 
@@ -194,6 +218,51 @@ impl AttestationRegistry {
             .ok_or(Error::NotInitialized)
     }
 
+    /// Register `verifier` under the Signet handle it holds.
+    ///
+    /// Requires the verifier's authorization, and `handle` must resolve to that
+    /// same address on the Identity Registry (`HandleNotBound` otherwise).
+    /// Registering again moves the verifier to another handle and keeps its
+    /// position and `registered_ledger`.
+    pub fn register_verifier(env: Env, verifier: Address, handle: String) -> Result<(), Error> {
+        Self::require_initialized(&env)?;
+        verifier.require_auth();
+        if handle.len() > MAX_HANDLE_LEN {
+            return Err(Error::FieldTooLong);
+        }
+        Self::require_handle_bound(&env, &handle, &verifier)?;
+
+        let key = DataKey::Verifier(verifier.clone());
+        let existing: Option<VerifierInfo> = env.storage().persistent().get(&key);
+        let registered_ledger = match existing {
+            Some(info) => info.registered_ledger,
+            None => {
+                let count = Self::read_verifier_count(&env);
+                let slot = DataKey::VerifierAt(count);
+                env.storage().persistent().set(&slot, &verifier);
+                Self::bump_persistent(&env, &slot);
+                env.storage()
+                    .instance()
+                    .set(&DataKey::VerifierCount, &(count + 1));
+                env.ledger().sequence()
+            }
+        };
+        env.storage().persistent().set(
+            &key,
+            &VerifierInfo {
+                verifier: verifier.clone(),
+                handle: handle.clone(),
+                registered_ledger,
+                suspended: false,
+            },
+        );
+        Self::bump_persistent(&env, &key);
+        Self::bump_instance(&env);
+
+        VerifierRegistered { verifier, handle }.publish(&env);
+        Ok(())
+    }
+
     // ── internal ────────────────────────────────────────────────────────────
 
     /// Extend the contract instance's own TTL. Called from every entry point,
@@ -202,6 +271,41 @@ impl AttestationRegistry {
         env.storage()
             .instance()
             .extend_ttl(BUMP_THRESHOLD, BUMP_LEDGERS);
+    }
+
+    fn bump_persistent(env: &Env, key: &DataKey) {
+        env.storage()
+            .persistent()
+            .extend_ttl(key, BUMP_THRESHOLD, BUMP_LEDGERS);
+    }
+
+    fn require_initialized(env: &Env) -> Result<(), Error> {
+        if env.storage().instance().has(&DataKey::Admin) {
+            Ok(())
+        } else {
+            Err(Error::NotInitialized)
+        }
+    }
+
+    /// Require that `handle` resolves to `verifier` on the Identity Registry.
+    fn require_handle_bound(env: &Env, handle: &String, verifier: &Address) -> Result<(), Error> {
+        let registry: Address = env
+            .storage()
+            .instance()
+            .get(&DataKey::IdentityRegistry)
+            .ok_or(Error::NotInitialized)?;
+        match IdentityClient::new(env, &registry).try_resolve(handle) {
+            Ok(Ok(Some(owner))) if owner == *verifier => Ok(()),
+            Ok(Ok(_)) => Err(Error::HandleNotBound),
+            _ => Err(Error::IdentityRegistryUnavailable),
+        }
+    }
+
+    fn read_verifier_count(env: &Env) -> u32 {
+        env.storage()
+            .instance()
+            .get(&DataKey::VerifierCount)
+            .unwrap_or(0)
     }
 }
 

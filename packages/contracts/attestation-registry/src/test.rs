@@ -3,9 +3,10 @@
 extern crate std;
 
 use super::*;
+use identity_registry::{IdentityRegistry, IdentityRegistryClient};
 use soroban_sdk::{
     testutils::{Address as _, Events, MockAuth, MockAuthInvoke},
-    vec, xdr, Address, Env, IntoVal, Symbol, TryFromVal, Val, Vec,
+    vec, xdr, Address, Env, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
 
 fn last_events(env: &Env) -> Vec<(Vec<Val>, Val)> {
@@ -134,4 +135,149 @@ fn getters_before_initialize_fail() {
         client.try_identity_registry(),
         Err(Ok(Error::NotInitialized))
     );
+}
+
+// ── register_verifier ───────────────────────────────────────────────────────
+
+/// A registry wired to a real identity registry, with every auth mocked.
+struct Fixture {
+    env: Env,
+    client: AttestationRegistryClient<'static>,
+    identity: IdentityRegistryClient<'static>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let env = Env::default();
+        env.mock_all_auths();
+        let identity = IdentityRegistryClient::new(&env, &env.register(IdentityRegistry, ()));
+        let client = AttestationRegistryClient::new(&env, &env.register(AttestationRegistry, ()));
+        let admin = Address::generate(&env);
+        identity.initialize(&admin);
+        client.initialize(&admin, &identity.address);
+        Self {
+            env,
+            client,
+            identity,
+        }
+    }
+
+    fn string(&self, s: &str) -> String {
+        String::from_str(&self.env, s)
+    }
+
+    /// A fresh wallet that holds `handle` but is not a verifier yet.
+    fn holder(&self, handle: &str) -> Address {
+        let wallet = Address::generate(&self.env);
+        self.identity.claim(&self.string(handle), &wallet);
+        wallet
+    }
+
+    /// A fresh registered verifier named `handle`.
+    fn verifier(&self, handle: &str) -> Address {
+        let wallet = self.holder(handle);
+        self.client.register_verifier(&wallet, &self.string(handle));
+        wallet
+    }
+}
+
+#[test]
+fn register_verifier_happy_path() {
+    let f = Fixture::new();
+    let wallet = f.holder("alice");
+
+    f.client.register_verifier(&wallet, &f.string("alice"));
+    assert_single_event(
+        &f.env,
+        vec![
+            &f.env,
+            Symbol::new(&f.env, "verifier_registered").into_val(&f.env),
+            wallet.into_val(&f.env),
+        ],
+        f.string("alice").into_val(&f.env),
+    );
+
+    f.env.as_contract(&f.client.address, || {
+        let info: VerifierInfo = f
+            .env
+            .storage()
+            .persistent()
+            .get(&DataKey::Verifier(wallet.clone()))
+            .unwrap();
+        assert_eq!(
+            info,
+            VerifierInfo {
+                verifier: wallet.clone(),
+                handle: f.string("alice"),
+                registered_ledger: f.env.ledger().sequence(),
+                suspended: false,
+            }
+        );
+        assert_eq!(AttestationRegistry::read_verifier_count(&f.env), 1);
+    });
+}
+
+#[test]
+fn register_verifier_rejects_unbound_handle() {
+    let f = Fixture::new();
+    let res = f
+        .client
+        .try_register_verifier(&Address::generate(&f.env), &f.string("nobody"));
+    assert_eq!(res, Err(Ok(Error::HandleNotBound)));
+}
+
+#[test]
+fn register_verifier_rejects_handle_owned_by_someone_else() {
+    let f = Fixture::new();
+    f.holder("alice");
+    let res = f
+        .client
+        .try_register_verifier(&Address::generate(&f.env), &f.string("alice"));
+    assert_eq!(res, Err(Ok(Error::HandleNotBound)));
+}
+
+#[test]
+fn register_verifier_rejects_long_handle() {
+    let f = Fixture::new();
+    let res = f
+        .client
+        .try_register_verifier(&Address::generate(&f.env), &f.string(&"a".repeat(33)));
+    assert_eq!(res, Err(Ok(Error::FieldTooLong)));
+}
+
+#[test]
+fn register_verifier_with_bad_identity_registry() {
+    // `setup` points at an address with no contract behind it.
+    let (env, client, _admin, _identity) = setup();
+    let res =
+        client.try_register_verifier(&Address::generate(&env), &String::from_str(&env, "alice"));
+    assert_eq!(res, Err(Ok(Error::IdentityRegistryUnavailable)));
+}
+
+#[test]
+fn reregister_updates_handle_and_keeps_count() {
+    let f = Fixture::new();
+    let wallet = f.verifier("alice");
+    f.identity.release(&f.string("alice"));
+    f.identity.claim(&f.string("alice-2"), &wallet);
+
+    f.client.register_verifier(&wallet, &f.string("alice-2"));
+
+    f.env.as_contract(&f.client.address, || {
+        let storage = f.env.storage().persistent();
+        let info: VerifierInfo = storage.get(&DataKey::Verifier(wallet.clone())).unwrap();
+        assert_eq!(info.handle, f.string("alice-2"));
+        assert_eq!(AttestationRegistry::read_verifier_count(&f.env), 1);
+        assert_eq!(storage.get(&DataKey::VerifierAt(0)), Some(wallet.clone()));
+        assert!(!storage.has(&DataKey::VerifierAt(1)));
+    });
+}
+
+#[test]
+fn register_verifier_requires_verifier_auth() {
+    let f = Fixture::new();
+    let wallet = f.verifier("alice");
+    let auths = f.env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, wallet);
 }
