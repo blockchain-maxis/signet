@@ -28,6 +28,8 @@ run signet sandbox call $REGISTRY resolve --arg handle=alice
 run signet sandbox call $REGISTRY claim --arg handle=alice --arg wallet=$WALLET
 run signet sandbox call $REGISTRY claim --arg handle=alice --arg wallet=$WALLET --set-storage "persistent:Owner(\"alice\")=\"$OTHER\""
 run signet dev init $REGISTRY --path packages/contracts/identity-registry
+# The workspace holds more than one contract crate, so name this one.
+sed -i.bak 's|^path = .*|&\npackage = "identity-registry"|' signet.dev.toml
 run signet dev --ci
 echo '# edit signet.dev.toml: the count call expects ok'
 sed -i.bak 's/^expect = "unchanged"/expect = "ok"         /' signet.dev.toml
