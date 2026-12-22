@@ -145,6 +145,7 @@ struct Fixture {
     env: Env,
     client: AttestationRegistryClient<'static>,
     identity: IdentityRegistryClient<'static>,
+    admin: Address,
 }
 
 impl Fixture {
@@ -160,6 +161,7 @@ impl Fixture {
             env,
             client,
             identity,
+            admin,
         }
     }
 
@@ -756,4 +758,135 @@ fn reads_need_no_auth() {
     assert!(env.auths().is_empty());
     assert_eq!(client.list_verifiers(&0, &1).len(), 1);
     assert!(env.auths().is_empty());
+}
+
+// ── revoke ──────────────────────────────────────────────────────────────────
+
+#[test]
+fn revoke_removes_record_and_index_entry() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.attest(&verifier);
+
+    f.client
+        .revoke(&verifier, &f.hash(1), &Method::Sep58Rebuild);
+
+    assert!(f.shown().is_empty());
+    f.env.as_contract(&f.client.address, || {
+        let storage = f.env.storage().persistent();
+        assert!(!storage.has(&DataKey::Index(f.hash(1))));
+        assert!(!storage.has(&DataKey::Record(f.hash(1), verifier, Method::Sep58Rebuild)));
+    });
+}
+
+#[test]
+fn revoke_one_method_keeps_the_verifiers_other_methods() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.client.attest(&verifier, &f.att(Method::Sep58Rebuild));
+    f.client.attest(&verifier, &f.att(Method::OutOfBand));
+
+    f.client
+        .revoke(&verifier, &f.hash(1), &Method::Sep58Rebuild);
+
+    let records = f.client.get(&f.hash(1));
+    assert_eq!(records.len(), 1);
+    assert_eq!(
+        records.get(0).unwrap().attestation.method,
+        Method::OutOfBand
+    );
+}
+
+#[test]
+fn revoke_keeps_other_verifiers_order() {
+    let f = Fixture::new();
+    let v = f.verifiers(4);
+    for verifier in &v {
+        f.attest(verifier);
+    }
+    f.client.revoke(&v[1], &f.hash(1), &Method::Sep58Rebuild);
+    assert_eq!(f.shown(), [v[0].clone(), v[2].clone(), v[3].clone()]);
+}
+
+#[test]
+fn revoke_unknown_fails() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.attest(&verifier);
+    assert_eq!(
+        f.client
+            .try_revoke(&verifier, &f.hash(1), &Method::OutOfBand),
+        Err(Ok(Error::AttestationNotFound))
+    );
+    assert_eq!(
+        f.client
+            .try_revoke(&verifier, &f.hash(9), &Method::Sep58Rebuild),
+        Err(Ok(Error::AttestationNotFound))
+    );
+}
+
+#[test]
+fn revoke_then_attest_appends_at_end() {
+    let f = Fixture::new();
+    let v = f.verifiers(3);
+    for verifier in &v {
+        f.attest(verifier);
+    }
+    f.client.revoke(&v[0], &f.hash(1), &Method::Sep58Rebuild);
+    f.attest(&v[0]);
+    assert_eq!(f.shown(), [v[1].clone(), v[2].clone(), v[0].clone()]);
+}
+
+#[test]
+fn revoke_requires_verifier_auth() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let other = f.verifier("bob");
+    f.attest(&verifier);
+    let hash = f.hash(1);
+    let method = Method::Sep58Rebuild;
+    let args: Vec<Val> = (verifier.clone(), hash.clone(), method).into_val(&f.env);
+
+    for signer in [&other, &f.admin] {
+        sign_only(&f.env, signer, &f.client.address, "revoke", args.clone());
+        assert!(matches!(
+            f.client.try_revoke(&verifier, &hash, &method),
+            Err(Err(_))
+        ));
+        assert_eq!(f.shown(), std::slice::from_ref(&verifier));
+    }
+
+    sign_only(&f.env, &verifier, &f.client.address, "revoke", args);
+    f.client.revoke(&verifier, &hash, &method);
+    assert!(f.shown().is_empty());
+}
+
+#[test]
+fn revoke_after_handle_released_works() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.attest(&verifier);
+    f.identity.release(&f.string("alice"));
+    f.client
+        .revoke(&verifier, &f.hash(1), &Method::Sep58Rebuild);
+    assert!(f.shown().is_empty());
+}
+
+#[test]
+fn revoke_emits_event() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    f.attest(&verifier);
+    f.client
+        .revoke(&verifier, &f.hash(1), &Method::Sep58Rebuild);
+    assert_single_event(
+        &f.env,
+        vec![
+            &f.env,
+            Symbol::new(&f.env, "revoked").into_val(&f.env),
+            f.hash(1).into_val(&f.env),
+            verifier.into_val(&f.env),
+        ],
+        Method::Sep58Rebuild.into_val(&f.env),
+    );
 }

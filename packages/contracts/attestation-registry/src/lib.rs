@@ -189,6 +189,17 @@ pub struct Attested {
     pub att: Attestation,
 }
 
+/// A verifier withdrew its own verdict. Topic symbol `revoked`.
+#[contractevent(topics = ["revoked"], data_format = "single-value")]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AttestationRevoked {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+    #[topic]
+    pub verifier: Address,
+    pub method: Method,
+}
+
 /// The one Identity Registry method this contract calls. Declared by hand:
 /// `contractimport!` would tie the build to a wasm file.
 #[contractclient(name = "IdentityClient")]
@@ -355,6 +366,53 @@ impl AttestationRegistry {
             wasm_hash: att.wasm_hash.clone(),
             verifier,
             att,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// Withdraw `verifier`'s own verdict. Requires the verifier's authorization;
+    /// nobody else, the admin included, can do this.
+    ///
+    /// Works whether or not the verifier's handle is still bound,
+    /// because retracting must always be possible. Attesting again for the same
+    /// hash and method appends at the end of the index.
+    ///
+    /// `get` shows current verdicts only. The event stream keeps the history.
+    pub fn revoke(
+        env: Env,
+        verifier: Address,
+        wasm_hash: BytesN<32>,
+        method: Method,
+    ) -> Result<(), Error> {
+        Self::require_initialized(&env)?;
+        verifier.require_auth();
+
+        let record_key = DataKey::Record(wasm_hash.clone(), verifier.clone(), method);
+        if !env.storage().persistent().has(&record_key) {
+            return Err(Error::AttestationNotFound);
+        }
+        env.storage().persistent().remove(&record_key);
+
+        let index_key = DataKey::Index(wasm_hash.clone());
+        let mut index = Self::read_index(&env, &wasm_hash);
+        if let Some(position) = index.first_index_of((verifier.clone(), method)) {
+            index.remove(position);
+            if index.is_empty() {
+                env.storage().persistent().remove(&index_key);
+            } else {
+                env.storage().persistent().set(&index_key, &index);
+            }
+        }
+        if !index.is_empty() {
+            Self::bump_persistent(&env, &index_key);
+        }
+        Self::bump_instance(&env);
+
+        AttestationRevoked {
+            wasm_hash,
+            verifier,
+            method,
         }
         .publish(&env);
         Ok(())
