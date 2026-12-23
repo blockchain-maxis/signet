@@ -42,6 +42,19 @@ const NEXT_METADATA_ROUTES = new Set<string>([
   'apple-icon',
 ]);
 
+/**
+ * Signet Verify's public pages: `/verify[/{address}]`, `/evidence` and
+ * `/upgrade/{bundle_hash}`. All three words match `HANDLE_PATTERN`, so without
+ * this list the single-segment rule below would rewrite them to a profile.
+ *
+ * Like the metadata routes above, they cannot go in `RESERVED_HANDLES`, which
+ * mirrors the immutable on-chain contract: someone may still claim one of
+ * these handles. Their profile stays at `/@verify`, `/p/verify` and
+ * `verify.signet.dev`; only the bare path (and anything under it) belongs to
+ * the product page.
+ */
+const PRODUCT_ROUTES = new Set<string>(['verify', 'evidence', 'upgrade']);
+
 /** The contract page's child segments (#445) — the only tabs that route. */
 const CONTRACT_TAB_SEGMENTS = new Set(
   CONTRACT_TABS.map((t) => t.segment).filter((s): s is string => s !== null),
@@ -167,7 +180,7 @@ export function resolveRewriteTarget(host: string, pathname: string): string | n
     first === 'handles' || // public handle directory
     first === 'api' ||
     first === '_next' ||
-    (first !== undefined && NEXT_METADATA_ROUTES.has(first))
+    (first !== undefined && (NEXT_METADATA_ROUTES.has(first) || PRODUCT_ROUTES.has(first)))
   ) {
     return null;
   }
