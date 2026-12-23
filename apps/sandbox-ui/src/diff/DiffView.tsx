@@ -83,64 +83,6 @@ export function ClassBadge({ value }: { value: string }) {
 const show = (v: unknown) => (v === undefined || v === null ? 'nothing' : JSON.stringify(v));
 const tagged = (v: Tagged | null) => (v ? `${v.type ?? ''} ${show(v.value)}`.trim() : 'nothing');
 
-function copyToClipboard(text: string) {
-  if (typeof window === 'undefined') return Promise.resolve();
-  const { clipboard } = navigator;
-  if (clipboard?.writeText) return clipboard.writeText(text);
-  return new Promise<void>((resolve, reject) => {
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'absolute';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try {
-      const ok = document.execCommand('copy');
-      document.body.removeChild(ta);
-      ok ? resolve() : reject(new Error('copy failed'));
-    } catch (err) {
-      document.body.removeChild(ta);
-      reject(err);
-    }
-  });
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-  const handle = async () => {
-    await copyToClipboard(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
-  return (
-    <button
-      type="button"
-      onClick={handle}
-      className="inline-flex items-center gap-1 rounded border border-line px-1 py-0.5 font-mono text-[10px] text-muted hover:text-accent active:translate-y-px"
-      aria-label="Copy to clipboard"
-    >
-      {copied ? (
-        <span className="text-ok">copied ✓</span>
-      ) : (
-        <>
-          <span className="text-faint">copy</span>
-          <svg
-            className="h-3 w-3"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-          </svg>
-        </>
-      )}
-    </button>
-  );
-}
-
 /** What an item amounts to, worst class first: `2 breaking, 4 cost`, or `same`. */
 export function summaryText(diff: CycleDiff | null | undefined): string {
   if (!diff) return 'not compared';
@@ -257,13 +199,7 @@ function Detail({ outcome }: { outcome: DiffOutcome }) {
             <span className="font-mono text-faint">at <mark className="bg-raised px-1 text-ink">{d.return_value.path || '/'}</mark></span>
           </h4>
           <div className="mt-1 grid grid-cols-2 gap-3">
-            <div className="flex flex-col items-end gap-1">
-              <CopyButton text={show(d.return_value.a)} />
-            </div>
             <Side label="Deployed (A)">{tagged(d.return_value.a)}</Side>
-            <div className="flex flex-col items-end gap-1">
-              <CopyButton text={show(d.return_value.b)} />
-            </div>
             <Side label="Build (B)">{tagged(d.return_value.b)}</Side>
           </div>
         </section>
