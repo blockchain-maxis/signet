@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -155,14 +156,36 @@ func loadBundle(path string) (*bundle.Bundle, error) {
 
 // requireLane refuses a bundle recorded on a lane this simulator lacks.
 func requireLane(ack simulator.HelloAck, lane int) error {
+	lanes := make([]int, 0, len(ack.Lanes))
 	var have []string
 	for _, l := range ack.Lanes {
 		if l.LedgerProtocol == lane {
 			return nil
 		}
+		lanes = append(lanes, l.LedgerProtocol)
 		have = append(have, fmt.Sprintf("p%d", l.LedgerProtocol))
 	}
-	return fmt.Errorf("%w: the bundle was recorded on lane p%d, which this signet-simulator does not run (it runs %s)", exitcode.ErrHostUnsupported, lane, strings.Join(have, ", "))
+	sorted := slices.Sorted(slices.Values(lanes))
+	if sorted == nil {
+		sorted = []int{}
+	}
+	dir := laneDirection(lane, sorted)
+	base := fmt.Sprintf("the bundle was recorded on lane p%d, which this signet-simulator does not run (it runs %s)", lane, strings.Join(have, ", "))
+	var hint string
+	switch dir {
+	case "ahead":
+		hint = ". Run npm install -g @signet/cli@latest, then signet sandbox doctor to check."
+	default:
+		hint = fmt.Sprintf(". Use an @signet/cli release with a p%d lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs lane p%d.", lane, lane)
+	}
+	return &laneError{
+		msg: base + hint,
+		detail: map[string]any{
+			"bundle_lane": lane,
+			"lanes":       sorted,
+			"direction":   dir,
+		},
+	}
 }
 
 // replayBundle opens the bundle's ledger with fetching denied, applies its
