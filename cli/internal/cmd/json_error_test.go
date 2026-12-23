@@ -233,6 +233,88 @@ func TestJSONErrorDetailsAndCodes(t *testing.T) {
 			t.Errorf("message carries the stderr tail: %q", msg)
 		}
 	})
+
+	t.Run("lane_mismatch_network_and_bundle", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			err  error
+			want map[string]any
+		}{
+			{
+				name: "network_ahead",
+				err:  newNetworkLaneError("testnet", 30, []int{28, 29}),
+				want: map[string]any{
+					"network":          "testnet",
+					"network_protocol": float64(30),
+					"direction":        "ahead",
+				},
+			},
+			{
+				name: "bundle_behind",
+				err: requireLane(simulator.HelloAck{
+					Lanes: []simulator.Lane{{LedgerProtocol: 28}, {LedgerProtocol: 29}},
+				}, 27),
+				want: map[string]any{
+					"bundle_lane": float64(27),
+					"direction":   "behind",
+				},
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				root := newRootCmd("dev", "none")
+				root.AddCommand(&cobra.Command{
+					Use: "fail-lane",
+					RunE: func(*cobra.Command, []string) error {
+						return tc.err
+					},
+				})
+
+				stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+				root.SetOut(stdout)
+				root.SetErr(stderr)
+				root.SetArgs([]string{"fail-lane", "--json"})
+
+				if err := Run(root); err == nil {
+					t.Fatal("expected error")
+				}
+				if stdout.Len() != 0 {
+					t.Fatalf("stdout not empty: %q", stdout.String())
+				}
+
+				var parsed map[string]any
+				if err := json.Unmarshal(bytes.TrimSpace(stderr.Bytes()), &parsed); err != nil {
+					t.Fatalf("unmarshal stderr: %v", err)
+				}
+				if errs := jsonschema.Validate(schema, schema, parsed); len(errs) > 0 {
+					t.Fatalf("schema validation failed: %v", errs)
+				}
+
+				errObj := parsed["error"].(map[string]any)
+				if errObj["kind"] != "host_unsupported" {
+					t.Errorf("kind = %v, want host_unsupported", errObj["kind"])
+				}
+				if int(errObj["exitCode"].(float64)) != exitcode.HostUnsupported {
+					t.Errorf("exitCode = %v, want %d", errObj["exitCode"], exitcode.HostUnsupported)
+				}
+				if errObj["code"] != "no_lane" {
+					t.Errorf("code = %v, want no_lane", errObj["code"])
+				}
+				detail, ok := errObj["detail"].(map[string]any)
+				if !ok {
+					t.Fatalf("missing detail object: %v", errObj)
+				}
+				for k, wantVal := range tc.want {
+					if detail[k] != wantVal {
+						t.Errorf("detail.%s = %v, want %v", k, detail[k], wantVal)
+					}
+				}
+				lanes, ok := detail["lanes"].([]any)
+				if !ok || len(lanes) != 2 {
+					t.Fatalf("detail.lanes = %v, want 2 elements", detail["lanes"])
+				}
+			})
+		}
+	})
 }
 
 func TestGolden_LinkRejectedJSONStderr(t *testing.T) {
