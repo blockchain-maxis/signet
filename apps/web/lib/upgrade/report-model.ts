@@ -7,7 +7,7 @@
  * and validate against the committed schema in tests.
  */
 
-import { createHash } from 'node:crypto';
+import { bundleHash } from './canonical-bundle.mjs';
 
 export const BUNDLE_HASH_RE = /^[0-9a-f]{64}$/;
 
@@ -18,28 +18,6 @@ export const HASH_MISMATCH_MESSAGE = "This report doesn't match its hash";
 
 export function isValidBundleHash(raw: string): boolean {
   return BUNDLE_HASH_RE.test(raw);
-}
-
-/**
- * Canonical JSON serialization for bundle hashing:
- * keys sorted by code point, no whitespace, no HTML escaping, excluding `bundleHash`.
- */
-export function canonicalJson(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map((v) => canonicalJson(v)).join(',')}]`;
-  }
-  const obj = value as Record<string, unknown>;
-  const keys = Object.keys(obj)
-    .filter((k) => k !== 'bundleHash')
-    .sort();
-  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalJson(obj[k])}`).join(',')}}`;
-}
-
-export function computeBundleHash(bundle: Record<string, unknown>): string {
-  return createHash('sha256').update(canonicalJson(bundle), 'utf8').digest('hex');
 }
 
 export interface UpgradeReportCheckResult {
@@ -70,7 +48,13 @@ export function verifyBundleForPage(urlHash: string, rawJson: string): UpgradeRe
     return { status: 'invalid', message: V1_NO_REPORT_MESSAGE };
   }
 
-  const computedHash = computeBundleHash(bundle);
+  let computedHash: string;
+  try {
+    // From the text, not the parsed object: numbers are hashed as written.
+    computedHash = bundleHash(rawJson);
+  } catch {
+    return { status: 'invalid', message: HASH_MISMATCH_MESSAGE };
+  }
   if (computedHash !== urlHash.toLowerCase()) {
     return {
       status: 'hash_mismatch',
@@ -80,4 +64,53 @@ export function verifyBundleForPage(urlHash: string, rawJson: string): UpgradeRe
   }
 
   return { status: 'ok', computedHash, bundle };
+}
+
+export const GENERIC_REPORT_HEADLINE = 'Check what an upgrade would change';
+
+export interface ReportSummary {
+  headline: string;
+  contract: string | null;
+  network: string | null;
+  ledger: number | null;
+  counts: { breaking: number; behavioural: number; cost: number };
+}
+
+/**
+ * The words the page and its social card both use (#1200), taken from a
+ * verified bundle's `report`. Null when the bundle carries none.
+ */
+export function summariseReport(bundle: Record<string, unknown>): ReportSummary | null {
+  const report = bundle.report as
+    { replays?: { group?: string; source?: string }[]; result?: string } | undefined;
+  if (!report || !Array.isArray(report.replays)) return null;
+
+  const replays = report.replays.filter((r) => r.group !== 'ignored' && r.group !== 'expected');
+  const count = (group: string) => replays.filter((r) => r.group === group).length;
+  const counts = {
+    breaking: count('breaking'),
+    behavioural: count('behavioural'),
+    cost: count('cost'),
+  };
+  const total = replays.length;
+  const calls = total > 0 && replays.every((r) => r.source === 'real') ? 'real calls' : 'calls';
+
+  let headline: string;
+  if (counts.breaking) headline = `${counts.breaking} of ${total} ${calls} would now break`;
+  else if (report.result === 'failed') headline = 'This upgrade failed its check';
+  else if (counts.behavioural)
+    headline = `${counts.behavioural} of ${total} ${calls} would behave differently`;
+  else if (counts.cost) headline = `${counts.cost} of ${total} ${calls} would cost differently`;
+  else if (total === 0) headline = 'No calls were replayed';
+  else headline = `No difference found in ${total} replayed ${calls}`;
+
+  const fork = bundle.fork as { contract?: string; ledger?: number } | undefined;
+  const network = bundle.network as { name?: string; passphrase?: string } | undefined;
+  return {
+    headline,
+    contract: fork?.contract ?? null,
+    network: network?.name ?? network?.passphrase ?? null,
+    ledger: fork?.ledger ?? null,
+    counts,
+  };
 }
