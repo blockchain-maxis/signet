@@ -1,0 +1,894 @@
+[
+  {
+    "udt_error_enum_v0": {
+      "doc": "Append-only: integrators match on the number, and a deployed wasm keeps its\\nnumbering forever.",
+      "lib": "",
+      "name": "Error",
+      "cases": [
+        {
+          "doc": "",
+          "name": "AlreadyInitialized",
+          "value": 1
+        },
+        {
+          "doc": "",
+          "name": "NotInitialized",
+          "value": 2
+        },
+        {
+          "doc": "",
+          "name": "VerifierNotRegistered",
+          "value": 3
+        },
+        {
+          "doc": "",
+          "name": "HandleNotBound",
+          "value": 4
+        },
+        {
+          "doc": "",
+          "name": "IdentityRegistryUnavailable",
+          "value": 5
+        },
+        {
+          "doc": "",
+          "name": "VerdictNotAllowed",
+          "value": 6
+        },
+        {
+          "doc": "",
+          "name": "BundleHashRequired",
+          "value": 7
+        },
+        {
+          "doc": "",
+          "name": "InvalidReason",
+          "value": 8
+        },
+        {
+          "doc": "",
+          "name": "FieldTooLong",
+          "value": 9
+        },
+        {
+          "doc": "",
+          "name": "TooManyVerifiers",
+          "value": 10
+        },
+        {
+          "doc": "",
+          "name": "PageTooLarge",
+          "value": 11
+        },
+        {
+          "doc": "",
+          "name": "AttestationNotFound",
+          "value": 12
+        },
+        {
+          "doc": "",
+          "name": "VerifierSuspended",
+          "value": 13
+        },
+        {
+          "doc": "",
+          "name": "AlreadySuspended",
+          "value": 14
+        },
+        {
+          "doc": "",
+          "name": "NotSuspended",
+          "value": 15
+        },
+        {
+          "doc": "",
+          "name": "TooManySuspended",
+          "value": 16
+        }
+      ]
+    }
+  },
+  {
+    "udt_union_v0": {
+      "doc": "How a verifier reached its verdict.",
+      "lib": "",
+      "name": "Method",
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "Rebuilt from the source named in the wasm's SEP-58 metadata.",
+            "name": "Sep58Rebuild"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "Checked the build attestation named in the wasm's SEP-55 metadata.",
+            "name": "Sep55Attestation"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "Rebuilt from source that was submitted outside the wasm.",
+            "name": "OutOfBand"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "Replayed calls against an upgrade.",
+            "name": "UpgradeCheck"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "A verifier signed a verdict.",
+      "lib": "",
+      "name": "Attested",
+      "prefix_topics": [
+        "attested"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "wasm_hash",
+          "type_": {
+            "bytes_n": {
+              "n": 32
+            }
+          },
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "att",
+          "type_": {
+            "udt": {
+              "name": "Attestation"
+            }
+          },
+          "location": "data"
+        }
+      ],
+      "data_format": "single_value"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "The statement a verifier signs.\\n\\nField names follow SEP-58 v0.6.0; `build_image` carries its `bldimg`. What\\ngoes in the source fields depends on the method:\\n\\n- `Sep58Rebuild`: the wasm's own `source_uri` (`\"\"` when content-addressed)\\nand `source_sha256`.\\n- `Sep55Attestation`: `source_uri` is `github:<owner>/<repo>@<commit>`, with\\nthe 40-hex commit from the GitHub attestation's workflow ref (`@<commit>`\\nis omitted only when the attestation has none), and `source_sha256` is\\n`None`.\\n- `OutOfBand`: the URI the verifier downloaded and the sha256 of those bytes.",
+      "lib": "",
+      "name": "Attestation",
+      "fields": [
+        {
+          "doc": "",
+          "name": "build_image",
+          "type_": "string"
+        },
+        {
+          "doc": "",
+          "name": "bundle_hash",
+          "type_": {
+            "option": {
+              "value_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "method",
+          "type_": {
+            "udt": {
+              "name": "Method"
+            }
+          }
+        },
+        {
+          "doc": "0 for `Verified` and `Passed`, a non-zero reason code otherwise.",
+          "name": "reason",
+          "type_": "u32"
+        },
+        {
+          "doc": "",
+          "name": "result",
+          "type_": {
+            "udt": {
+              "name": "Verdict"
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "source_sha256",
+          "type_": {
+            "option": {
+              "value_type": {
+                "bytes_n": {
+                  "n": 32
+                }
+              }
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "source_uri",
+          "type_": "string"
+        },
+        {
+          "doc": "",
+          "name": "wasm_hash",
+          "type_": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "The registry was initialized.",
+      "lib": "",
+      "name": "Initialized",
+      "prefix_topics": [
+        "initialized"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "admin",
+          "type_": "address",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "identity_registry",
+          "type_": "address",
+          "location": "data"
+        }
+      ],
+      "data_format": "vec"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "A registered verifier.",
+      "lib": "",
+      "name": "VerifierInfo",
+      "fields": [
+        {
+          "doc": "",
+          "name": "handle",
+          "type_": "string"
+        },
+        {
+          "doc": "",
+          "name": "registered_ledger",
+          "type_": "u32"
+        },
+        {
+          "doc": "",
+          "name": "suspended",
+          "type_": "bool"
+        },
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        }
+      ]
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "The admin key was rotated.",
+      "lib": "",
+      "name": "AdminChanged",
+      "prefix_topics": [
+        "admin_changed"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "old_admin",
+          "type_": "address",
+          "location": "data"
+        },
+        {
+          "doc": "",
+          "name": "new_admin",
+          "type_": "address",
+          "location": "data"
+        }
+      ],
+      "data_format": "vec"
+    }
+  },
+  {
+    "udt_struct_v0": {
+      "doc": "A stored attestation, with who signed it and when.",
+      "lib": "",
+      "name": "AttestationRecord",
+      "fields": [
+        {
+          "doc": "",
+          "name": "attestation",
+          "type_": {
+            "udt": {
+              "name": "Attestation"
+            }
+          }
+        },
+        {
+          "doc": "The verifier's handle at the time it signed.",
+          "name": "handle",
+          "type_": "string"
+        },
+        {
+          "doc": "",
+          "name": "ledger",
+          "type_": "u32"
+        },
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        }
+      ]
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "The admin suspended a verifier. Data void.",
+      "lib": "",
+      "name": "VerifierSuspended",
+      "prefix_topics": [
+        "verifier_suspended"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address",
+          "location": "topic_list"
+        }
+      ],
+      "data_format": "single_value"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "A verifier withdrew its own verdict. Topic symbol `revoked`.",
+      "lib": "",
+      "name": "AttestationRevoked",
+      "prefix_topics": [
+        "revoked"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "wasm_hash",
+          "type_": {
+            "bytes_n": {
+              "n": 32
+            }
+          },
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "method",
+          "type_": {
+            "udt": {
+              "name": "Method"
+            }
+          },
+          "location": "data"
+        }
+      ],
+      "data_format": "single_value"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "A verifier registered, or moved to another handle.",
+      "lib": "",
+      "name": "VerifierRegistered",
+      "prefix_topics": [
+        "verifier_registered"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address",
+          "location": "topic_list"
+        },
+        {
+          "doc": "",
+          "name": "handle",
+          "type_": "string",
+          "location": "data"
+        }
+      ],
+      "data_format": "single_value"
+    }
+  },
+  {
+    "event_v0": {
+      "doc": "The admin lifted a verifier's suspension. Data void.",
+      "lib": "",
+      "name": "VerifierUnsuspended",
+      "prefix_topics": [
+        "verifier_unsuspended"
+      ],
+      "params": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address",
+          "location": "topic_list"
+        }
+      ],
+      "data_format": "single_value"
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Every current record for a wasm hash, first attestation first. Empty for\\nan unknown hash.\\nSuspended verifiers' records are left out.",
+      "name": "get",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "wasm_hash",
+          "type_": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "vec": {
+            "element_type": {
+              "udt": {
+                "name": "AttestationRecord"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "The records at positions `start..start + limit` of a hash's index, in the\\norder of `get`. `limit` is at most `MAX_PAGE` (`PageTooLarge`); a `start`\\npast the end is an empty page.\\n\\nPositions count suspended verifiers' entries but the page leaves them\\nout, so a page can hold fewer than `limit` records, or none, without\\nbeing the last one.",
+      "name": "list",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "wasm_hash",
+          "type_": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "start",
+          "type_": "u32"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type_": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": {
+              "vec": {
+                "element_type": {
+                  "udt": {
+                    "name": "AttestationRecord"
+                  }
+                }
+              }
+            },
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "The current admin.",
+      "name": "admin",
+      "inputs": [],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "address",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Record `verifier`'s verdict on a wasm hash.\\n\\nRequires the verifier's authorization, which covers the whole `att`\\nargument. The verifier must be registered, and its handle must still\\nresolve to it on the Identity Registry (`HandleNotBound`).\\n\\nRules for `att`:\\n\\n- `Passed` and `Failed` only with `UpgradeCheck`, and `UpgradeCheck` only\\nwith those two (`VerdictNotAllowed`).\\n- `UpgradeCheck` needs a `bundle_hash` (`BundleHashRequired`). Other\\nmethods may set it to the hash of the verifier's evidence log.\\n- `reason` is 0 exactly when the verdict is `Verified` or `Passed`\\n(`InvalidReason`). Whether a non-zero code is a known one is not\\nchecked, so new codes need no redeploy.\\n- `source_uri` and `build_image` are at most 256 bytes (`FieldTooLong`).\\n- `source_sha256` is optional for every method and is not checked\\nagainst it.\\n\\nOnly the latest verdict per `(wasm_hash, verifier, method)` is kept; the\\nevent stream has the history. A hash's index holds at most\\n`MAX_VERIFIERS_PER_HASH` distinct verifiers (`TooManyVerifiers`)",
+      "name": "attest",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        },
+        {
+          "doc": "",
+          "name": "att",
+          "type_": {
+            "udt": {
+              "name": "Attestation"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "void",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "One verifier's current record for a wasm hash and method.\\n\\nUnlike `get` and `list` this does not leave out a suspended verifier: the\\ncaller named it, and `get_verifier` says whether it is suspended. A record\\nevicted from the index is `None`, as in `get`, so a verifier checking\\nwhether it needs to attest again gets the right answer.",
+      "name": "get_by",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "wasm_hash",
+          "type_": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        },
+        {
+          "doc": "",
+          "name": "method",
+          "type_": {
+            "udt": {
+              "name": "Method"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "AttestationRecord"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Withdraw `verifier`'s own verdict. Requires the verifier's authorization;\\nnobody else, the admin included, can do this.\\n\\nWorks whether or not the verifier's handle is still bound,\\nand while it is suspended,\\nbecause retracting must always be possible. Attesting again for the same\\nhash and method appends at the end of the index.\\n\\n`get` shows current verdicts only. The event stream keeps the history.",
+      "name": "revoke",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        },
+        {
+          "doc": "",
+          "name": "wasm_hash",
+          "type_": {
+            "bytes_n": {
+              "n": 32
+            }
+          }
+        },
+        {
+          "doc": "",
+          "name": "method",
+          "type_": {
+            "udt": {
+              "name": "Method"
+            }
+          }
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "void",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Hand the admin role to `new_admin`. Requires the current admin.",
+      "name": "set_admin",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "new_admin",
+          "type_": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "void",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "One-time setup. Records the admin and the Identity Registry to trust.\\n\\n`admin.require_auth()` stops the deployment being hijacked: deploying and\\ninitializing are two transactions, and without it anyone could land their\\nown `initialize` in the gap and choose both addresses for good.",
+      "name": "initialize",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "admin",
+          "type_": "address"
+        },
+        {
+          "doc": "",
+          "name": "identity_registry",
+          "type_": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "void",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "A verifier's registration, if it has one.",
+      "name": "get_verifier",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "option": {
+            "value_type": {
+              "udt": {
+                "name": "VerifierInfo"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Verifiers in registration order, positions `start..start + limit`.\\n`limit` is at most `MAX_PAGE` (`PageTooLarge`).",
+      "name": "list_verifiers",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "start",
+          "type_": "u32"
+        },
+        {
+          "doc": "",
+          "name": "limit",
+          "type_": "u32"
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": {
+              "vec": {
+                "element_type": {
+                  "udt": {
+                    "name": "VerifierInfo"
+                  }
+                }
+              }
+            },
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Number of verifiers ever registered.",
+      "name": "verifier_count",
+      "inputs": [],
+      "outputs": [
+        "u32"
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Suspend a registered verifier. Requires the admin.\\n\\nUntil it is unsuspended the verifier cannot `attest` or re-register, and\\n`get` and `list` leave its records out. It can still `revoke`. Its\\nrecords stay in storage, so `unsuspend_verifier` brings them back, except\\nwhere a full index evicted them in the meantime (see `attest`).\\n\\nAt most `MAX_SUSPENDED` verifiers can be suspended at once.",
+      "name": "suspend_verifier",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "void",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "The Identity Registry this contract resolves handles on.",
+      "name": "identity_registry",
+      "inputs": [],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "address",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Register `verifier` under the Signet handle it holds.\\n\\nRequires the verifier's authorization, and `handle` must resolve to that\\nsame address on the Identity Registry (`HandleNotBound` otherwise).\\nRegistering again moves the verifier to another handle and keeps its\\nposition and `registered_ledger`.\\nA suspended verifier cannot register again (`VerifierSuspended`).",
+      "name": "register_verifier",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        },
+        {
+          "doc": "",
+          "name": "handle",
+          "type_": "string"
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "void",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "function_v0": {
+      "doc": "Lift a verifier's suspension. Requires the admin.\\n\\nThe verifier's records show in `get` and `list` again at their old\\npositions. One that was evicted from a full index does not come back; the\\nverifier has to `attest` again.",
+      "name": "unsuspend_verifier",
+      "inputs": [
+        {
+          "doc": "",
+          "name": "verifier",
+          "type_": "address"
+        }
+      ],
+      "outputs": [
+        {
+          "result": {
+            "ok_type": "void",
+            "error_type": "error"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "udt_union_v0": {
+      "doc": "What the verifier concluded. `Passed` and `Failed` belong to\\n[`Method::UpgradeCheck`](super::Method::UpgradeCheck), the others to\\nevery other method.",
+      "lib": "",
+      "name": "Verdict",
+      "cases": [
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Verified"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Mismatch"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Unreproducible"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Error"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Passed"
+          }
+        },
+        {
+          "void_v0": {
+            "doc": "",
+            "name": "Failed"
+          }
+        }
+      ]
+    }
+  }
+]

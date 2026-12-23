@@ -446,6 +446,21 @@ jobs:
         working-directory: packages/contracts
         run: stellar contract build
 
+      # spec.json and packages/attestation-registry-client are generated from the
+      # wasm built above. A contract change that is not regenerated would leave
+      # the TypeScript side encoding against the old interface. Doc comments are
+      # part of the spec, so editing one needs a regenerate too.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Attestation registry bindings match the contract
+        run: |
+          node scripts/generate-attestation-bindings.mjs --check || {
+            echo "::error::Run \`node scripts/generate-attestation-bindings.mjs\` and commit."
+            exit 1
+          }
+
       # The simulator's goldens for the registry (#574) pin the source's
       # behaviour: count, resolve, lookup, a taken claim, a release by a
       # non-owner, an oversized batch. They run on the WASM built above; a
