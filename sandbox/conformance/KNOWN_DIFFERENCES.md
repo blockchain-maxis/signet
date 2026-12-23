@@ -22,5 +22,13 @@ Anything not listed fails CI.
   calls that change compatible, under this rule, and says so on the change.
   Every other change agrees on breaking vs compatible.
 
-No argument encoding differs: every value in the corpus encodes to the same
-bytes, and every refusal is a refusal on both sides.
+No argument encoding in the corpus differs: every value there encodes to the
+same bytes, and every refusal is a refusal on both sides.
+
+One difference is outside the corpus. On a protocol 30 ledger the host accepts
+a `W…` muxed contract address (CAP-84) for a `MuxedAddress` parameter. The
+reader cannot: `@stellar/stellar-sdk` 16.4.1 has the XDR type but no `W…`
+strkey, so it refuses the value for every spec type. No fixture has a
+`MuxedAddress` parameter, so no corpus case is skipped for this. Remove this
+note when the reader accepts `W…`. (Both refuse `W…` for `Address`, which the
+corpus does pin.)

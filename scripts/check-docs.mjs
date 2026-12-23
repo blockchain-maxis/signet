@@ -150,6 +150,8 @@ const ENV_ALLOW = new Set([
   'CI',
   'GITHUB_ACTIONS',
   'DEPLOY_ENABLED', // GitHub repo variable, not app env
+  'INDEXER_CRON_ENABLED', // GitHub repo variable, not app env — see indexer-tick.yml
+  'MAINNET_RPC_URL', // GitHub repo variable, not app env — see sandbox-fidelity.yml
   'IDENTITY_REGISTRY_ID', // GitHub repo variable, not app env — see keepalive.yml
   'PRODUCTION_URL', // GitHub repo variable, not app env — see keepalive.yml and production-check.yml
   'BUDGET_BYTES', // CI workflow env
@@ -157,10 +159,11 @@ const ENV_ALLOW = new Set([
   'SIMULATOR_DIR', // shell env for scripts/release/build-cli.sh, not app env
   'DEMO_HORIZON_URL', // GitHub repo variable, not app env
   'DEMO_WALLETS_REQUIRE_HORIZON', // GitHub repo variable, not app env
-  'NETWORK', // shell override for deploy-contract.sh
-  'STELLAR_ACCOUNT', // shell override for deploy-contract.sh
+  'NETWORK', // shell override for deploy-contract.sh / deploy-attestation-registry.sh
+  'STELLAR_ACCOUNT', // shell override for deploy-contract.sh / deploy-attestation-registry.sh
+  'ATTESTATION_DEPLOYER_SECRET', // shell env for deploy-attestation-registry.sh, not app env
   'ADMIN_ADDRESS', // shell override for deploy-contract.sh
-  'RPC_URL', // shell override for deploy-contract.sh (NETWORK_PASSPHRASE is listed below as a stellar.toml key)
+  'RPC_URL', // shell override for deploy-contract.sh / deploy-attestation-registry.sh (NETWORK_PASSPHRASE is listed below as a stellar.toml key)
   'SIGNET_URL', // shell env for the cli/ Go module, not the pnpm workspace's .env
   'STELLAR_SIGN_WITH_KEY', // shell env the stellar CLI already reads; cli/ honours it, not app env
   'SIGNET_DEPLOY_KEY', // CI secret holding the deploy key, exported as STELLAR_SIGN_WITH_KEY
@@ -587,6 +590,7 @@ function resolveAlias(p) {
  * the pages under it.
  */
 const PAGE_ROUTE_ALLOW = [
+  { prefix: '/verify', reason: 'paste box; listed once the verdict page it redirects to ships' },
   { prefix: '/app', reason: 'the signed-in dashboard, not a public page' },
   { prefix: '/profile', reason: 'legacy profile paths, kept so old links resolve' },
   {
@@ -600,7 +604,6 @@ const PAGE_ROUTE_ALLOW = [
 
 /** Site paths docs describe before they ship. Remove an entry once its route exists. */
 const PLANNED_ROUTES = [
-  { path: '/verify', reason: 'Signet Verify (P), see middleware.ts' },
   { path: '/verify/{address}', reason: 'Signet Verify (P)' },
   { path: '/evidence', reason: 'Signet Verify (P)' },
   { path: '/upgrade/{bundle_hash}', reason: 'Signet Verify (P)' },

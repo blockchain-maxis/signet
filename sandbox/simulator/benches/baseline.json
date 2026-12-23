@@ -2,12 +2,12 @@
   "runner": "GitHub ubuntu-latest",
   "unit": "ns, median",
   "benchmarks": {
-    "calibration": 44541,
-    "cold_start": 985970,
-    "swap": 80955,
-    "simulate_claim": 699422,
-    "simulate_claim_traced": 836297,
-    "replays_20": 24007337,
-    "diff": 169654
+    "calibration": 44886,
+    "cold_start": 1062445,
+    "swap": 61026,
+    "simulate_claim": 575928,
+    "simulate_claim_traced": 724749,
+    "replays_20": 19561180,
+    "diff": 164075
   }
 }
