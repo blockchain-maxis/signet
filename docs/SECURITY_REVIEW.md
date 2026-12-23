@@ -394,10 +394,9 @@ re-attest. A PR touching `src/lib.rs` keeps every property below true. Test
 names refer to
 [`src/test.rs`](../packages/contracts/attestation-registry/src/test.rs).
 
-Status: scaffolded (`initialize`, `admin`, `identity_registry`, and shared
-types). Verifier registration, attestation writes, index reads, verifier
-suspension (#1131), and the full TTL/archival policy (#1132) are not yet on
-`main`; extend each table below in the PR that adds them.
+Status: verifier registration, attestation writes, reads, verifier suspension
+(#1131) and the TTL policy (#1132) are implemented. Some tables below still
+cover only the original scaffold; extend them in the PR that changes them.
 
 ### Auth matrix
 
@@ -437,11 +436,20 @@ suspension (#1131), and the full TTL/archival policy (#1132) are not yet on
 ### Storage and TTL
 
 - [ ] `DataKey::Admin` and `DataKey::IdentityRegistry` live in **instance**
-      storage, bumped on access using `BUMP_LEDGERS = 518_400` and
-      `BUMP_THRESHOLD = 86_400`.
+      storage, and **every** entry point extends it to `INSTANCE_TTL` once it
+      is below `TTL_THRESHOLD`. Proof: `every_entry_point_keeps_the_instance_alive`.
+- [ ] `attest` extends its record, the index and the `Verifier` entry to the
+      same ledger, and `get`, `get_by` and `list` extend the index and every
+      record they return. Proof: `attest_aligns_record_and_index_ttl`,
+      `get_extends_returned_records`.
+- [ ] Every TTL constant stays below the network's `max_entry_ttl` (3,110,400
+      when they were chosen).
 - [ ] **Simulated reads extend nothing.** A deployment whose traffic is only
       view-simulations still requires an operator keep-alive transaction.
-- [ ] Archival behavior and persistent-entry TTL rules are tracked in #1132.
+- [ ] An archived record is restored on read, never dropped from the result.
+      Proof: `untouched_record_archives_after_ttl`. Values and rules are in the
+      crate README's
+      [Storage lifetime](../packages/contracts/attestation-registry/README.md#storage-lifetime).
 
 ### Events are an API
 

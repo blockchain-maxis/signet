@@ -42,10 +42,33 @@ const MAX_PAGE: u32 = 10;
 /// Maximum number of verifiers suspended at once. The set lives in instance
 /// storage, which every call loads, so it has to stay small.
 const MAX_SUSPENDED: u32 = 64;
-/// Bump entries by ~30 days (at ~5s ledgers) on access.
-const BUMP_LEDGERS: u32 = 518_400;
-/// Threshold below which an accessed entry gets bumped.
-const BUMP_THRESHOLD: u32 = 86_400;
+
+// ── storage lifetime ────────────────────────────────────────────────────────
+//
+// Every TTL is counted in ledgers, and the day figures assume ~5s ledgers. All
+// must stay below the network's `max_entry_ttl` (3_110_400, ~180 days, on
+// testnet and mainnet when these were chosen). The README's "Storage lifetime"
+// section has the policy in full.
+
+/// Ledgers in a day at ~5s each.
+const DAY_LEDGERS: u32 = 17_280;
+/// `Record` entries: ~120 days, so a verdict outlives a quiet quarter with a
+/// month to spare. Also mainnet's minimum persistent TTL when this was chosen,
+/// so a new record there costs next to no rent on top of its creation.
+const RECORD_TTL: u32 = 120 * DAY_LEDGERS;
+/// `Index` entries: the same as a record. An index that archived first would
+/// hide live records, and one that outlived them would point at archived ones.
+const INDEX_TTL: u32 = RECORD_TTL;
+/// `Verifier`, `VerifierAt` and `VerifierSlot` entries: the same as a record,
+/// so whoever signed a readable verdict can still be looked up.
+const VERIFIER_TTL: u32 = RECORD_TTL;
+/// The instance, and the wasm code extended with it: the same as a record,
+/// because every read of a record goes through the instance.
+const INSTANCE_TTL: u32 = RECORD_TTL;
+/// An access extends an entry only once it has less than this left: ~92 days,
+/// the longest quarter. Whatever a call touches therefore has a full quarter
+/// ahead of it, while a busy entry pays rent at most about once every 28 days.
+const TTL_THRESHOLD: u32 = 92 * DAY_LEDGERS;
 
 #[contracttype]
 #[derive(Clone)]
@@ -58,6 +81,9 @@ enum DataKey {
     Verifier(Address),
     /// Registration position -> verifier, so verifiers can be paged through.
     VerifierAt(u32),
+    /// verifier -> its registration position, so that registering again can
+    /// find the `VerifierAt` entry to extend.
+    VerifierSlot(Address),
     /// Number of registered verifiers, and the next free `VerifierAt` slot.
     VerifierCount,
     /// (wasm hash, verifier, method) -> `AttestationRecord`.
@@ -376,7 +402,8 @@ impl AttestationRegistry {
     /// Requires the verifier's authorization, and `handle` must resolve to that
     /// same address on the Identity Registry (`HandleNotBound` otherwise).
     /// Registering again moves the verifier to another handle and keeps its
-    /// position and `registered_ledger`.
+    /// position and `registered_ledger`. Either way the registration's entries
+    /// are extended to `VERIFIER_TTL`.
     /// A suspended verifier cannot register again (`VerifierSuspended`).
     pub fn register_verifier(env: Env, verifier: Address, handle: String) -> Result<(), Error> {
         Self::require_initialized(&env)?;
@@ -389,13 +416,15 @@ impl AttestationRegistry {
 
         let key = DataKey::Verifier(verifier.clone());
         let existing: Option<VerifierInfo> = env.storage().persistent().get(&key);
+        let slot_key = DataKey::VerifierSlot(verifier.clone());
         let registered_ledger = match existing {
             Some(info) => info.registered_ledger,
             None => {
                 let count = Self::read_verifier_count(&env);
-                let slot = DataKey::VerifierAt(count);
-                env.storage().persistent().set(&slot, &verifier);
-                Self::bump_persistent(&env, &slot);
+                env.storage()
+                    .persistent()
+                    .set(&DataKey::VerifierAt(count), &verifier);
+                env.storage().persistent().set(&slot_key, &count);
                 env.storage()
                     .instance()
                     .set(&DataKey::VerifierCount, &(count + 1));
@@ -413,7 +442,11 @@ impl AttestationRegistry {
                 suspended: false,
             },
         );
-        Self::bump_persistent(&env, &key);
+        Self::renew(&env, &key, VERIFIER_TTL);
+        if let Some(position) = env.storage().persistent().get(&slot_key) {
+            Self::renew(&env, &slot_key, VERIFIER_TTL);
+            Self::renew(&env, &DataKey::VerifierAt(position), VERIFIER_TTL);
+        }
         Self::bump_instance(&env);
 
         VerifierRegistered { verifier, handle }.publish(&env);
@@ -452,16 +485,20 @@ impl AttestationRegistry {
     /// after it is unsuspended, until it attests again. No event is published
     /// for it.
     ///
+    /// The record, the index and the verifier's `VerifierInfo` are all extended
+    /// to the same ledger, so none of them archives before the others.
+    ///
     /// The contract does not check that `wasm_hash` is installed anywhere. A
     /// registry on testnet may attest to mainnet hashes, because the hash of a
     /// wasm is the same on every network.
     pub fn attest(env: Env, verifier: Address, att: Attestation) -> Result<(), Error> {
         Self::require_initialized(&env)?;
         verifier.require_auth();
+        let verifier_key = DataKey::Verifier(verifier.clone());
         let info: VerifierInfo = env
             .storage()
             .persistent()
-            .get(&DataKey::Verifier(verifier.clone()))
+            .get(&verifier_key)
             .ok_or(Error::VerifierNotRegistered)?;
         Self::require_not_suspended(&env, &verifier)?;
         validate_attestation(&att)?;
@@ -481,7 +518,6 @@ impl AttestationRegistry {
             index.push_back(entry);
             env.storage().persistent().set(&index_key, &index);
         }
-        Self::bump_persistent(&env, &index_key);
 
         let record_key = DataKey::Record(att.wasm_hash.clone(), verifier.clone(), att.method);
         env.storage().persistent().set(
@@ -493,7 +529,9 @@ impl AttestationRegistry {
                 ledger: env.ledger().sequence(),
             },
         );
-        Self::bump_persistent(&env, &record_key);
+        Self::renew(&env, &record_key, RECORD_TTL);
+        Self::renew(&env, &index_key, INDEX_TTL);
+        Self::renew(&env, &verifier_key, VERIFIER_TTL);
         Self::bump_instance(&env);
 
         Attested {
@@ -540,7 +578,7 @@ impl AttestationRegistry {
             }
         }
         if !index.is_empty() {
-            Self::bump_persistent(&env, &index_key);
+            Self::bump_persistent(&env, &index_key, INDEX_TTL);
         }
         Self::bump_instance(&env);
 
@@ -556,9 +594,12 @@ impl AttestationRegistry {
     /// Every current record for a wasm hash, first attestation first. Empty for
     /// an unknown hash.
     /// Suspended verifiers' records are left out.
+    ///
+    /// Like `get_by` and `list`, an invoked call extends the index and every
+    /// record it returns. A simulated one extends nothing.
     pub fn get(env: Env, wasm_hash: BytesN<32>) -> Vec<AttestationRecord> {
         Self::bump_instance(&env);
-        let index = Self::read_index(&env, &wasm_hash);
+        let index = Self::read_and_bump_index(&env, &wasm_hash);
         Self::read_records(&env, &wasm_hash, &index)
     }
 
@@ -575,12 +616,10 @@ impl AttestationRegistry {
         method: Method,
     ) -> Option<AttestationRecord> {
         Self::bump_instance(&env);
-        if !Self::read_index(&env, &wasm_hash).contains((verifier.clone(), method)) {
+        if !Self::read_and_bump_index(&env, &wasm_hash).contains((verifier.clone(), method)) {
             return None;
         }
-        env.storage()
-            .persistent()
-            .get(&DataKey::Record(wasm_hash, verifier, method))
+        Self::read_and_bump_record(&env, &DataKey::Record(wasm_hash, verifier, method))
     }
 
     /// The records at positions `start..start + limit` of a hash's index, in the
@@ -600,7 +639,7 @@ impl AttestationRegistry {
         if limit > MAX_PAGE {
             return Err(Error::PageTooLarge);
         }
-        let index = Self::read_index(&env, &wasm_hash);
+        let index = Self::read_and_bump_index(&env, &wasm_hash);
         let end = start.saturating_add(limit).min(index.len());
         if start >= end {
             return Ok(Vec::new(&env));
@@ -663,13 +702,20 @@ impl AttestationRegistry {
     fn bump_instance(env: &Env) {
         env.storage()
             .instance()
-            .extend_ttl(BUMP_THRESHOLD, BUMP_LEDGERS);
+            .extend_ttl(TTL_THRESHOLD, INSTANCE_TTL);
     }
 
-    fn bump_persistent(env: &Env, key: &DataKey) {
+    /// Extend an existing entry to `ttl` if it is below [`TTL_THRESHOLD`].
+    fn bump_persistent(env: &Env, key: &DataKey, ttl: u32) {
         env.storage()
             .persistent()
-            .extend_ttl(key, BUMP_THRESHOLD, BUMP_LEDGERS);
+            .extend_ttl(key, TTL_THRESHOLD, ttl);
+    }
+
+    /// Extend an existing entry to `ttl` however much it has left, so that
+    /// entries renewed by one call end at the same ledger.
+    fn renew(env: &Env, key: &DataKey, ttl: u32) {
+        env.storage().persistent().extend_ttl(key, ttl, ttl);
     }
 
     fn require_initialized(env: &Env) -> Result<(), Error> {
@@ -734,7 +780,23 @@ impl AttestationRegistry {
             .unwrap_or_else(|| Vec::new(env))
     }
 
-    /// The records behind `entries`, in order.
+    /// [`Self::read_index`] for the read entry points. An unknown hash has no
+    /// index entry to extend.
+    fn read_and_bump_index(env: &Env, wasm_hash: &BytesN<32>) -> Vec<(Address, Method)> {
+        let index = Self::read_index(env, wasm_hash);
+        if !index.is_empty() {
+            Self::bump_persistent(env, &DataKey::Index(wasm_hash.clone()), INDEX_TTL);
+        }
+        index
+    }
+
+    fn read_and_bump_record(env: &Env, key: &DataKey) -> Option<AttestationRecord> {
+        let record = env.storage().persistent().get(key)?;
+        Self::bump_persistent(env, key, RECORD_TTL);
+        Some(record)
+    }
+
+    /// The records behind `entries`, in order, each extended as it is read.
     /// Suspended verifiers' entries are skipped before their record is read.
     fn read_records(
         env: &Env,
@@ -743,11 +805,8 @@ impl AttestationRegistry {
     ) -> Vec<AttestationRecord> {
         let mut records = Vec::new(env);
         for (verifier, method) in without_suspended(env, entries, &Self::suspended(env)).iter() {
-            let record: Option<AttestationRecord> = env
-                .storage()
-                .persistent()
-                .get(&DataKey::Record(wasm_hash.clone(), verifier, method));
-            if let Some(record) = record {
+            let key = DataKey::Record(wasm_hash.clone(), verifier, method);
+            if let Some(record) = Self::read_and_bump_record(env, &key) {
                 records.push_back(record);
             }
         }
