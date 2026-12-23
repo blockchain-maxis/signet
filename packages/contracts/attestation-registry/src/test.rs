@@ -150,7 +150,19 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let env = Env::default();
+        Self::with_env(Env::default())
+    }
+
+    /// For tests whose assertions already cover all they are about.
+    fn without_snapshots() -> Self {
+        Self::with_env(Env::new_with_config(
+            soroban_sdk::testutils::EnvTestConfig {
+                capture_snapshot_at_drop: false,
+            },
+        ))
+    }
+
+    fn with_env(env: Env) -> Self {
         env.mock_all_auths();
         let identity = IdentityRegistryClient::new(&env, &env.register(IdentityRegistry, ()));
         let client = AttestationRegistryClient::new(&env, &env.register(AttestationRegistry, ()));
@@ -1172,6 +1184,283 @@ fn unsuspend_verifier_emits_event() {
             verifier.into_val(&f.env),
         ],
         ().into_val(&f.env),
+    );
+}
+
+// ── events (#1133) ──────────────────────────────────────────────────────────
+//
+// Readers decode events by position and type. The `*_emits_event` tests and
+// `register_verifier_happy_path` pin each event's topics and data; the ones
+// here pin what those leave open. They assert everything they are about, so
+// they run without snapshots.
+
+/// A unit enum variant as it is on the wire: a one-symbol vector. Spelled out,
+/// so that renaming a variant fails here instead of renaming both sides.
+fn variant(env: &Env, name: &str) -> Val {
+    vec![env, Symbol::new(env, name)].into_val(env)
+}
+
+/// The `attested` topics for `hash(1)`.
+fn attested_topics(f: &Fixture, verifier: &Address) -> Vec<Val> {
+    vec![
+        &f.env,
+        Symbol::new(&f.env, "attested").into_val(&f.env),
+        f.hash(1).into_val(&f.env),
+        verifier.into_val(&f.env),
+    ]
+}
+
+#[test]
+fn attested_layout_without_bundle_hash() {
+    let f = Fixture::without_snapshots();
+    let alice = f.verifier("alice");
+    f.attest(&alice);
+
+    let sym = |s: &str| Symbol::new(&f.env, s);
+    let data: soroban_sdk::Map<Symbol, Val> = map![
+        &f.env,
+        (sym("wasm_hash"), f.hash(1).into_val(&f.env)),
+        (sym("method"), variant(&f.env, "Sep58Rebuild")),
+        (sym("result"), variant(&f.env, "Verified")),
+        (
+            sym("source_uri"),
+            f.string("https://example.com/source.tar.gz")
+                .into_val(&f.env)
+        ),
+        (sym("source_sha256"), f.hash(2).into_val(&f.env)),
+        (
+            sym("build_image"),
+            f.string("docker.io/stellar/stellar-cli@sha256:abc")
+                .into_val(&f.env)
+        ),
+        (sym("reason"), 0u32.into_val(&f.env)),
+        // The key is there with a void value, not left out.
+        (sym("bundle_hash"), ().into_val(&f.env)),
+    ];
+    assert_single_event(&f.env, attested_topics(&f, &alice), data.into_val(&f.env));
+}
+
+#[test]
+fn attested_layout_with_bundle_hash() {
+    let f = Fixture::without_snapshots();
+    let alice = f.verifier("alice");
+    let att = Attestation {
+        result: Verdict::Failed,
+        source_uri: f.string(""),
+        source_sha256: None,
+        build_image: f.string(""),
+        reason: 7,
+        ..f.att(Method::UpgradeCheck)
+    };
+    f.client.attest(&alice, &att);
+
+    let sym = |s: &str| Symbol::new(&f.env, s);
+    let data: soroban_sdk::Map<Symbol, Val> = map![
+        &f.env,
+        (sym("wasm_hash"), f.hash(1).into_val(&f.env)),
+        (sym("method"), variant(&f.env, "UpgradeCheck")),
+        (sym("result"), variant(&f.env, "Failed")),
+        (sym("source_uri"), f.string("").into_val(&f.env)),
+        (sym("source_sha256"), ().into_val(&f.env)),
+        (sym("build_image"), f.string("").into_val(&f.env)),
+        (sym("reason"), 7u32.into_val(&f.env)),
+        (sym("bundle_hash"), f.hash(3).into_val(&f.env)),
+    ];
+    assert_single_event(&f.env, attested_topics(&f, &alice), data.into_val(&f.env));
+}
+
+#[test]
+fn revoked_data_is_the_method() {
+    let f = Fixture::without_snapshots();
+    let alice = f.verifier("alice");
+    for (method, name) in [
+        (Method::Sep58Rebuild, "Sep58Rebuild"),
+        (Method::Sep55Attestation, "Sep55Attestation"),
+        (Method::OutOfBand, "OutOfBand"),
+        (Method::UpgradeCheck, "UpgradeCheck"),
+    ] {
+        f.client.attest(&alice, &f.att(method));
+        f.client.revoke(&alice, &f.hash(1), &method);
+        assert_single_event(
+            &f.env,
+            vec![
+                &f.env,
+                Symbol::new(&f.env, "revoked").into_val(&f.env),
+                f.hash(1).into_val(&f.env),
+                alice.into_val(&f.env),
+            ],
+            variant(&f.env, name),
+        );
+    }
+}
+
+#[test]
+fn every_write_publishes_exactly_one_event() {
+    let f = Fixture::without_snapshots();
+    let (env, c) = (&f.env, &f.client);
+    let published = |kind: &str| {
+        let events = last_events(env);
+        assert_eq!(events.len(), 1, "{kind}");
+        let topics = events.get(0).unwrap().0;
+        let expected = Symbol::new(env, kind).into_val(env);
+        assert!(val_eq(env, &topics.get(0).unwrap(), &expected), "{kind}");
+    };
+
+    published("initialized");
+    let alice = f.holder("alice");
+    c.register_verifier(&alice, &f.string("alice"));
+    published("verifier_registered");
+    c.register_verifier(&alice, &f.string("alice"));
+    published("verifier_registered");
+    f.attest(&alice);
+    published("attested");
+    // Overwriting a verdict is another `attested`, with no `revoked` before it.
+    f.attest(&alice);
+    published("attested");
+    c.revoke(&alice, &f.hash(1), &Method::Sep58Rebuild);
+    published("revoked");
+    c.suspend_verifier(&alice);
+    published("verifier_suspended");
+    c.unsuspend_verifier(&alice);
+    published("verifier_unsuspended");
+    c.set_admin(&alice);
+    published("admin_changed");
+}
+
+#[test]
+fn reads_publish_no_events() {
+    let f = Fixture::without_snapshots();
+    let (env, c, hash) = (&f.env, &f.client, f.hash(1));
+    let alice = f.verifier("alice");
+    let silent = |name: &str| assert!(last_events(env).is_empty(), "{name}");
+    f.attest(&alice);
+    assert_eq!(last_events(env).len(), 1);
+
+    c.admin();
+    silent("admin");
+    c.identity_registry();
+    silent("identity_registry");
+    assert_eq!(c.get(&hash).len(), 1);
+    silent("get");
+    c.get_by(&hash, &alice, &Method::Sep58Rebuild);
+    silent("get_by");
+    c.list(&hash, &0, &1);
+    silent("list");
+    c.get_verifier(&alice);
+    silent("get_verifier");
+    c.verifier_count();
+    silent("verifier_count");
+    c.list_verifiers(&0, &1);
+    silent("list_verifiers");
+}
+
+/// The `eventV0` entries in the wasm's spec are what a spec reader (Signet's
+/// docs view and visualiser, `stellar contract info interface`) lists. They
+/// must describe the layout the tests above pin.
+#[test]
+fn contract_spec_declares_every_event() {
+    use xdr::ReadXdr;
+    use xdr::ScSpecEventDataFormat::{SingleValue, Vec as VecFormat};
+    use xdr::ScSpecEventParamLocationV0::{Data, TopicList};
+    use xdr::ScSpecTypeDef::{Address, BytesN, String, Udt};
+    let bytes32 = || BytesN(xdr::ScSpecTypeBytesN { n: 32 });
+    let udt = |name: &str| {
+        Udt(xdr::ScSpecTypeUdt {
+            name: name.try_into().unwrap(),
+        })
+    };
+
+    type Param<'a> = (&'a str, xdr::ScSpecEventParamLocationV0, xdr::ScSpecTypeDef);
+    let check = |spec_xdr: &[u8],
+                 name: &str,
+                 topic: &str,
+                 format: xdr::ScSpecEventDataFormat,
+                 params: &[Param]| {
+        let entry = xdr::ScSpecEntry::from_xdr(spec_xdr, xdr::Limits::none()).unwrap();
+        let xdr::ScSpecEntry::EventV0(event) = entry else {
+            panic!("{name}: expected an eventV0 spec entry");
+        };
+        assert_eq!(event.name.to_utf8_string().unwrap(), name);
+        assert_eq!(event.prefix_topics.len(), 1, "{name}");
+        assert_eq!(event.prefix_topics[0].to_utf8_string().unwrap(), topic);
+        assert_eq!(event.data_format, format, "{name}");
+        let declared: std::vec::Vec<_> = event
+            .params
+            .iter()
+            .map(|p| {
+                (
+                    p.name.to_utf8_string().unwrap(),
+                    p.location,
+                    p.type_.clone(),
+                )
+            })
+            .collect();
+        let expected: std::vec::Vec<_> = params
+            .iter()
+            .map(|(name, location, ty)| (std::string::String::from(*name), *location, ty.clone()))
+            .collect();
+        assert_eq!(declared, expected, "{name}");
+    };
+
+    check(
+        &Initialized::spec_xdr(),
+        "Initialized",
+        "initialized",
+        VecFormat,
+        &[
+            ("admin", Data, Address),
+            ("identity_registry", Data, Address),
+        ],
+    );
+    check(
+        &VerifierRegistered::spec_xdr(),
+        "VerifierRegistered",
+        "verifier_registered",
+        SingleValue,
+        &[("verifier", TopicList, Address), ("handle", Data, String)],
+    );
+    check(
+        &Attested::spec_xdr(),
+        "Attested",
+        "attested",
+        SingleValue,
+        &[
+            ("wasm_hash", TopicList, bytes32()),
+            ("verifier", TopicList, Address),
+            ("att", Data, udt("Attestation")),
+        ],
+    );
+    check(
+        &AttestationRevoked::spec_xdr(),
+        "AttestationRevoked",
+        "revoked",
+        SingleValue,
+        &[
+            ("wasm_hash", TopicList, bytes32()),
+            ("verifier", TopicList, Address),
+            ("method", Data, udt("Method")),
+        ],
+    );
+    check(
+        &VerifierSuspended::spec_xdr(),
+        "VerifierSuspended",
+        "verifier_suspended",
+        SingleValue,
+        &[("verifier", TopicList, Address)],
+    );
+    check(
+        &VerifierUnsuspended::spec_xdr(),
+        "VerifierUnsuspended",
+        "verifier_unsuspended",
+        SingleValue,
+        &[("verifier", TopicList, Address)],
+    );
+    check(
+        &AdminChanged::spec_xdr(),
+        "AdminChanged",
+        "admin_changed",
+        VecFormat,
+        &[("old_admin", Data, Address), ("new_admin", Data, Address)],
     );
 }
 

@@ -99,3 +99,53 @@ re-attesting the same pair supersedes the previous record.
 Reason codes referenced by `Attestation.reason` are documented in
 [`REASONS.md`](./REASONS.md) and defined in [`reasons.json`](./reasons.json)
 (mirrored in [`packages/types/src/attestation-reasons.ts`](../../types/src/attestation-reasons.ts)).
+
+## Declared Events
+
+The contract declares typed events using `#[contractevent]`:
+
+| Event | Topics | Data | Description |
+|-------|--------|------|-------------|
+| `Initialized` | `[ symbol("initialized") ]` | `[ address(admin), address(identity_registry) ]` | Registry initialized. |
+| `VerifierRegistered` | `[ symbol("verifier_registered"), address(verifier) ]` | `string(handle)` | Verifier registered, or registered again under another handle. |
+| `Attested` | `[ symbol("attested"), bytes32(wasm_hash), address(verifier) ]` | `Attestation` map | Verdict signed. Replaces the verifier's earlier one for the same hash and method. |
+| `AttestationRevoked` | `[ symbol("revoked"), bytes32(wasm_hash), address(verifier) ]` | `Method` | Verdict withdrawn by its verifier. |
+| `VerifierSuspended` | `[ symbol("verifier_suspended"), address(verifier) ]` | void | Verifier suspended by the admin. |
+| `VerifierUnsuspended` | `[ symbol("verifier_unsuspended"), address(verifier) ]` | void | Suspension lifted. |
+| `AdminChanged` | `[ symbol("admin_changed") ]` | `[ address(old_admin), address(new_admin) ]` | Admin rotated. |
+
+Every write publishes exactly one event and every read publishes none.
+
+The `Attestation` map has all eight fields as symbol keys. A `source_sha256` or
+`bundle_hash` that is not set is there with a void value. A `Method` or
+`Verdict` is a one-symbol vector, such as `[ symbol("Sep58Rebuild") ]`.
+
+Tests in [`src/test.rs`](./src/test.rs) pin each layout, and
+`contract_spec_declares_every_event` pins what the wasm's spec says about it.
+Changing one breaks every reader of a deployed registry, so add a new event
+instead.
+
+### Rebuilding history
+
+The contract stores only the latest verdict per `(wasm_hash, verifier, method)`.
+Earlier ones exist only as events. To rebuild them:
+
+1. Read this contract's `attested` and `revoked` events in ledger order. Filter
+   by contract id: `identity-registry` also has a `revoked` event, with a
+   different layout.
+2. Key each one by the `wasm_hash` and `verifier` topics plus the method, which
+   is in the data: the `method` field of `attested`, all of `revoked`.
+3. An `attested` replaces the current verdict for its key, and a `revoked` clears
+   it. What was replaced or cleared is the history.
+
+The result can hold more than `get` returns, for two reasons:
+
+- `get` leaves out suspended verifiers. Follow `verifier_suspended` and
+  `verifier_unsuspended` to do the same.
+- A full index drops suspended verifiers' entries when a new verifier attests,
+  and **no event is published for that**. Use `get` for what is current.
+
+`attested` does not carry the handle. It is the one in the verifier's latest
+`verifier_registered` before it. An RPC node keeps events only for a limited
+time, so a full history needs an indexer that has followed the contract since
+it was deployed.
