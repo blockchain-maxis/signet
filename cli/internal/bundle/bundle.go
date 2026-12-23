@@ -134,6 +134,9 @@ type Cycle struct {
 	Expected  []Expected `json:"expected"`
 	// Keys are every key a footprint read this cycle, base64 XDR.
 	Keys []string `json:"keys"`
+	// Report is the cycle's upgrade report, kept as written so that an export can carry it.
+	// Absent in logs from before it was recorded.
+	Report json.RawMessage `json:"report,omitempty"`
 }
 
 // Log appends a session's records.
