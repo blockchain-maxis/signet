@@ -2,7 +2,8 @@
 // Compares the reload-cycle benchmarks (#638) with the committed baseline:
 // any benchmark whose median is more than 30% slower fails the check.
 //
-//   cargo bench -p signet-simulator --bench cycle --no-default-features --features lane-p28
+//   cargo bench -p signet-simulator --bench cycle --no-default-features --features lane-p30
+//                                           (the newest lane in sandbox/simulator/lanes.toml)
 //   node scripts/check-bench.mjs            # compare
 //   node scripts/check-bench.mjs --write    # make these numbers the baseline
 //

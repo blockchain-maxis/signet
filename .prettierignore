@@ -7,3 +7,6 @@ docs/api/openapi-v1.json
 sandbox/simulator/tests/fixtures/*.json
 cli/internal/visualise/bundle/
 sandbox/conformance/corpus.json
+
+# Byte-exact hash vectors (#1194): their escapes and number spellings are the test.
+sandbox/protocol/testdata/bundle-hash/
