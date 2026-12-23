@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/blockchain-maxis/signet/cli/internal/rpc"
@@ -19,6 +20,7 @@ const contract = "CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN"
 
 // fakeRPC is an RPC with a retention window of ledgers 1000–1100.
 type fakeRPC struct {
+	mu     sync.Mutex // prefetch calls GetTransaction concurrently
 	events []rpc.Event
 	txs    map[string]rpc.Transaction // what getTransaction finds
 	ledger []rpc.Transaction          // what getTransactions pages through
@@ -76,6 +78,8 @@ func (f *fakeRPC) GetTransactions(_ context.Context, start uint32, cursor string
 }
 
 func (f *fakeRPC) GetTransaction(_ context.Context, hash string) (rpc.Transaction, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.gets++
 	if t, ok := f.txs[hash]; ok {
 		return t, nil
