@@ -121,7 +121,12 @@ export async function checkContract(entry, fetchImpl) {
   const rpcUrl = entry.network === 'testnet'
     ? 'https://soroban-testnet.stellar.org'
     : 'https://soroban-mainnet.stellar.org';
-  const { Contract, xdr } = await import('@stellar/stellar-sdk');
+  // pnpm does not hoist the SDK to the root, so resolve it through a workspace
+  // package that depends on it.
+  const { createRequire } = await import('node:module');
+  const { Contract, xdr } = createRequire(new URL('../apps/web/package.json', import.meta.url))(
+    '@stellar/stellar-sdk',
+  );
   const keyXdr = xdr.LedgerKey.contractData(
     new xdr.LedgerKeyContractData({
       contract: new Contract(entry.contractId).address().toScAddress(),
@@ -143,7 +148,12 @@ export async function checkContract(entry, fetchImpl) {
     return { ok: false, reason: 'instance entry is not live' };
   }
   if (entry.wasmHash) {
-    const exe = e.xdr?.executable?.();
+    // The RPC answers with base64 XDR.
+    const instance =
+      typeof e.xdr === 'string'
+        ? xdr.LedgerEntryData.fromXDR(e.xdr, 'base64').contractData().val().instance()
+        : e.xdr;
+    const exe = instance?.executable?.();
     const hash = exe ? exe.wasmHash()?.toString('hex') : undefined;
     if (hash !== entry.wasmHash.toLowerCase()) {
       return { ok: false, reason: `wasm hash drift: on-chain ${hash}, docs ${entry.wasmHash}` };

@@ -112,7 +112,7 @@ export async function getV1ProfileOperations(
   const paginationArg =
     cursor?.type === 'keyset'
       ? { cursor: { createdAt: cursor.createdAt, id: cursor.id }, limit }
-      : cursor?.offset ?? 0;
+      : (cursor?.offset ?? 0);
 
   const paged = await pagedFetcher(handle, paginationArg as any, limit);
 
@@ -125,14 +125,10 @@ export async function getV1ProfileOperations(
       nextCursor = hasMore ? encodeCursor({ offset: currentOffset + data.length }, 1) : null;
     } else {
       const hasMore =
-        (paged as any).hasMore !== undefined
-          ? (paged as any).hasMore
-          : data.length === limit;
+        (paged as any).hasMore !== undefined ? (paged as any).hasMore : data.length === limit;
       const last = data[data.length - 1];
       nextCursor =
-        hasMore && last
-          ? encodeCursor({ createdAt: last.createdAt, id: last.id }, 2)
-          : null;
+        hasMore && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }, 2) : null;
     }
 
     return {
@@ -171,9 +167,7 @@ export async function getV1ProfileOperations(
     const hasMore = matching.length > limit;
     const last = data[data.length - 1];
     const nextCursor =
-      hasMore && last
-        ? encodeCursor({ createdAt: last.createdAt, id: last.id }, 2)
-        : null;
+      hasMore && last ? encodeCursor({ createdAt: last.createdAt, id: last.id }, 2) : null;
 
     return {
       data,

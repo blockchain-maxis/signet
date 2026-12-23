@@ -25,6 +25,17 @@ on:
       - '.github/workflows/release-cli.yml'
       - '.github/workflows/build-simulator.yml'
       - '.github/workflows/release-cli-dry-run.yml'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to rehearse (e.g. cli-v0.1.0)'
+        required: true
+        type: string
+      require_live_lanes:
+        description: 'Fail install-clean if simulator lacks a lane for live testnet'
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -71,7 +82,13 @@ jobs:
             .github/workflows/release-cli-dry-run.yml
 
       - name: Test the release scripts
-        run: node --test scripts/release/stage-platform-package.test.mjs
+        run: node --test scripts/release/stage-platform-package.test.mjs scripts/release/preflight.test.mjs
+
+      - name: Run release preflight (dispatch only)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ inputs.tag }}
+        run: node scripts/release/preflight.mjs "$TAG"
 
       - uses: actions/setup-go@v7
         with:
@@ -89,8 +106,15 @@ jobs:
       - name: Resolve dry-run version
         id: version
         env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: echo "version=0.0.0-dryrun.${HEAD_SHA::12}" >> "$GITHUB_OUTPUT"
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "version=${DISPATCH_TAG#cli-v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=0.0.0-dryrun.${HEAD_SHA::12}" >> "$GITHUB_OUTPUT"
+          fi
 
       # The local UI (#579) is embedded into the binary: build it before the
       # cross-compile, or every artifact would serve the placeholder page.
@@ -132,11 +156,60 @@ jobs:
           # Every tarball must carry the dry-run version.
           test "$(find cli/dist/tarballs -name "*-${VERSION}.tgz" | wc -l)" -eq "$count"
 
-      - uses: actions/upload-artifact@v7
+      - name: Upload tarballs
+        uses: actions/upload-artifact@v7
         with:
           name: cli-tarballs
           path: cli/dist/tarballs/*.tgz
           if-no-files-found: error
+
+  install-clean:
+    name: install in clean container (node:22-bookworm-slim)
+    needs: build
+    runs-on: ubuntu-latest
+    container: node:22-bookworm-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: cli-tarballs
+          path: tarballs
+
+      - name: Install linux-x64 shim and platform tarballs offline
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          cd "$tmp"
+          npm init -y >/dev/null
+          npm install --offline "$GITHUB_WORKSPACE/tarballs/signet-cli-${VERSION}.tgz" "$GITHUB_WORKSPACE/tarballs/signet-cli-linux-x64-${VERSION}.tgz"
+          echo "SIGNET_DIR=$tmp" >> "$GITHUB_ENV"
+
+      - name: Verify CLI and live testnet lanes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REQUIRE_LIVE_LANES: ${{ inputs.require_live_lanes }}
+        run: |
+          set -euo pipefail
+          cd "$SIGNET_DIR"
+          npx --no-install signet --version
+          npx --no-install signet --help >/dev/null
+          set +e
+          npx --no-install signet sandbox doctor --json --network testnet > doctor.json
+          rc=$?
+          set -e
+          cat doctor.json
+          node -e "const d=require('./doctor.json'); if(!d.simulator || !Array.isArray(d.simulator.lanes) || d.simulator.lanes.length===0){ console.error('simulator.lanes is empty'); process.exit(1); }"
+          if [ "$rc" -eq 11 ]; then
+            if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$REQUIRE_LIVE_LANES" != "false" ]; then
+              echo "::error::the release would ship a simulator that refuses today's network"
+              exit 11
+            fi
+            echo "::warning::the release would ship a simulator that refuses today's network"
+          elif [ "$rc" -ne 0 ]; then
+            exit "$rc"
+          fi
 
   install:
     name: install on ${{ matrix.os }}

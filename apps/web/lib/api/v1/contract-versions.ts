@@ -1,12 +1,6 @@
 import { attributeContract, type Attribution } from '../../contract-attribution.ts';
 import { describeUpgrades, type WasmVersionRow } from '../../contract-upgrades.ts';
-import {
-  ok,
-  parseAddress,
-  parseHandle,
-  V1Error,
-  withV1,
-} from './http.ts';
+import { ok, parseAddress, parseHandle, V1Error, withV1 } from './http.ts';
 import { NOT_ATTRIBUTED_MESSAGE } from './profile-contract.ts';
 
 export const VERSIONS_CACHE_CONTROL = 'public, s-maxage=60, stale-while-revalidate=300';
@@ -73,7 +67,10 @@ export async function getV1ContractVersions(
 
     const wasmRows: WasmVersionRow[] = rows.map((r: any) => ({
       wasmHash: r.wasmHash,
-      observedAt: r.observedAt instanceof Date ? r.observedAt.toISOString() : new Date(r.observedAt).toISOString(),
+      observedAt:
+        r.observedAt instanceof Date
+          ? r.observedAt.toISOString()
+          : new Date(r.observedAt).toISOString(),
       observedLedger: r.observedLedger,
     }));
 

@@ -27,75 +27,13 @@
 //! and per-call cost stay constant regardless of how many handles exist.
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, Address, BytesN, Env,
-    String, Vec,
+    contract, contracterror, contractevent, contractimpl, contracttype, Address, Env, String, Vec,
 };
 
 /// Maximum handle length in bytes. Handles are short, URL-safe identifiers.
 const MAX_HANDLE_LEN: u32 = 32;
 /// Maximum number of handles in a single batch resolve call.
 const MAX_BATCH_SIZE: u32 = 100;
-/// Maximum number of distinct verifiers indexed per wasm hash.
-/// A 17th verifier beyond this cap is refused even if adding a new method for
-/// one of the existing 16; however an existing verifier may still add its
-/// other methods up to the per-hash limit.
-#[allow(dead_code)]
-const MAX_VERIFIERS_PER_HASH: u32 = 4;
-
-/// Maximum page size for `list` and `list_verifiers`. Returns
-/// `PageTooLarge` if `limit > MAX_PAGE`.
-const MAX_PAGE: u32 = 10;
-
-/// A verifier registered in the contract: an accountable `Address`
-/// bound to a Signet `handle`.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct VerifierInfo {
-    /// The verifier address.
-    pub verifier: Address,
-    /// The Signet handle the verifier vouches for.
-    pub handle: String,
-}
-
-/// The known verdict codes for an `AttestationRecord` verdict.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Verdict {
-    Verified = 0,
-    Passed = 1,
-    Failed = 2,
-    NotAllowed = 3,
-}
-
-/// A record of one verifier's attestation for a given wasm hash and method.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AttestationRecord {
-    /// The verifier that attested.
-    pub verifier: Address,
-    /// The method the attestation covers.
-    pub method: Method,
-    /// The verdict: `Verdict::Verified`, `Passed`, `Failed`, or `NotAllowed`.
-    pub verdict: Verdict,
-    /// A human-readable reason code (non-zero when verdict is `Failed` or
-    /// `NotAllowed`). Zero exactly when verdict is `Verified` or `Passed`.
-    pub reason: u32,
-    /// Optional source URI of the evidence (at most 256 bytes). Empty if none.
-    pub source_uri: String,
-    /// Optional build image hash (at most 256 bytes). Empty if none.
-    pub build_image: String,
-    /// The ledger sequence when this attestation was recorded.
-    pub ledger: u32,
-}
-
-/// A method that a verifier can attest for.
-#[contracttype]
-#[derive(Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
-pub enum Method {
-    Deploy,
-    Check,
-    Rebuild,
-}
 /// Bump persistent entries by ~30 days (at ~5s ledgers) on access.
 const BUMP_LEDGERS: u32 = 518_400;
 /// Threshold below which an accessed entry gets bumped.
@@ -143,16 +81,6 @@ enum DataKey {
     Reservation(String),
     /// Registry migration sealed flag.
     Sealed,
-    /// Index of `(verifier, method)` pairs for a given wasm hash.
-    Index(BytesN<32>),
-    /// Attestation record keyed by `(wasm_hash, verifier, method)`.
-    Record(BytesN<32>, Address, Method),
-    /// Registered verifier, keyed by the verifier address.
-    Verifier(Address),
-    /// `VerifierAt` slot `i` holds the i-th registered verifier address.
-    VerifierAt(u32),
-    /// The count of registered verifiers (mirrors the VerifierAt slots).
-    VerifierCount,
 }
 
 #[contracterror]
@@ -170,8 +98,6 @@ pub enum Error {
     BatchTooLarge = 9,
     HandleReservedForOther = 10,
     RegistrySealed = 11,
-    PageTooLarge = 12,
-    TooManyVerifiers = 13,
 }
 
 /// A handle was claimed and bound to a wallet.
@@ -540,126 +466,6 @@ impl IdentityRegistry {
             results.push_back(addr);
         }
         Ok(results)
-    }
-
-    /// Read entry point: every attestation record for `wasm_hash`, one per
-    /// `(verifier, method)` entry in its index, in index order.
-    ///
-    /// Unknown hashes return an empty `Vec` rather than an error.
-    /// #1131: suspension filtering is applied here — see the marker at the end
-    /// of this function.
-    pub fn get(env: Env, wasm_hash: BytesN<32>) -> Vec<AttestationRecord> {
-        Self::bump_instance(&env);
-        let mut records: Vec<AttestationRecord> = Vec::new(&env);
-        // #1131 suspension-filtering marker — filtered records are excluded
-        // from `records` once #1131 is implemented.
-        if let Some(index) = env.storage().persistent().get::<_, Vec<(Address, Method)>>(&DataKey::Index(wasm_hash.clone())) {
-            for (verifier, method) in index.iter() {
-                let rec: Option<AttestationRecord> = env.storage().persistent().get(&DataKey::Record(
-                    wasm_hash.clone(),
-                    verifier.clone(),
-                    method.clone(),
-                ));
-                if let Some(rec) = rec {
-                    records.push_back(rec);
-                }
-            }
-        }
-        records
-    }
-
-    /// Read entry point: the attestation record for `wasm_hash` attested by
-    /// `verifier` for `method`, if any.
-    ///
-    /// Returns `None` when no such attestation exists. The worker uses this to
-    /// skip re-attesting an unchanged verdict.
-    pub fn get_by(env: Env, wasm_hash: BytesN<32>, verifier: Address, method: Method) -> Option<AttestationRecord> {
-        Self::bump_instance(&env);
-        env.storage().persistent().get(&DataKey::Record(wasm_hash, verifier, method))
-    }
-
-    /// Read entry point: a page of attestation records for `wasm_hash`,
-    /// positions `start..start+limit` of the index.
-    ///
-    /// `limit` over [`MAX_PAGE`] gives `PageTooLarge`. A `start` past the end
-    /// of the index returns an empty `Vec`.
-    pub fn list(
-        env: Env,
-        wasm_hash: BytesN<32>,
-        start: u32,
-        limit: u32,
-    ) -> Result<Vec<AttestationRecord>, Error> {
-        Self::bump_instance(&env);
-        if limit > MAX_PAGE {
-            return Err(Error::PageTooLarge);
-        }
-        let mut records: Vec<AttestationRecord> = Vec::new(&env);
-        if let Some(index) = env.storage().persistent().get::<_, Vec<(Address, Method)>>(&DataKey::Index(wasm_hash.clone())) {
-            let len = index.len();
-            if start < len {
-                let end = core::cmp::min(start + limit, len);
-                let mut i = start;
-                while i < end {
-                    let (verifier, method) = index.get(i).unwrap();
-                    let rec: Option<AttestationRecord> =
-                        env.storage().persistent().get(&DataKey::Record(
-                            wasm_hash.clone(),
-                            verifier.clone(),
-                            method.clone(),
-                        ));
-                    if let Some(rec) = rec {
-                        records.push_back(rec);
-                    }
-                    i += 1;
-                }
-            }
-        }
-        Ok(records)
-    }
-
-    /// Read entry point: the verifier info for `verifier`, if registered.
-    pub fn get_verifier(env: Env, verifier: Address) -> Option<VerifierInfo> {
-        Self::bump_instance(&env);
-        env.storage().persistent().get(&DataKey::Verifier(verifier))
-    }
-
-    /// Read entry point: the number of registered verifiers.
-    pub fn verifier_count(env: Env) -> u32 {
-        Self::bump_instance(&env);
-        env.storage().instance().get(&DataKey::VerifierCount).unwrap_or(0)
-    }
-
-    /// Read entry point: a page of registered verifiers, positions
-    /// `start..start+limit` of the `VerifierAt` slots.
-    ///
-    /// `limit` over [`MAX_PAGE`] gives `PageTooLarge`. A `start` past the end
-    /// returns an empty `Vec`.
-    pub fn list_verifiers(
-        env: Env,
-        start: u32,
-        limit: u32,
-    ) -> Result<Vec<VerifierInfo>, Error> {
-        Self::bump_instance(&env);
-        if limit > MAX_PAGE {
-            return Err(Error::PageTooLarge);
-        }
-        let mut infos: Vec<VerifierInfo> = Vec::new(&env);
-        let mut i = start;
-        while i < start + limit {
-            let addr: Option<Address> = env.storage().persistent().get(&DataKey::VerifierAt(i));
-            match addr {
-                Some(addr) => {
-                    if let Some(info) =
-                        env.storage().persistent().get::<_, VerifierInfo>(&DataKey::Verifier(addr.clone()))
-                    {
-                        infos.push_back(info);
-                    }
-                    i += 1;
-                }
-                None => break,
-            }
-        }
-        Ok(infos)
     }
 
     // ── internal ────────────────────────────────────────────────────────────
