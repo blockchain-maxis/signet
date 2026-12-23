@@ -17,6 +17,7 @@ import {
   nextDataCache,
   type DataCache,
 } from './contract-cache.ts';
+import { timed } from './timing.ts';
 
 /** The header sits above every tab, so a slow RPC must not hold the page for long. */
 const LIVE_READ_TIMEOUT_MS = 3_000;
@@ -89,7 +90,10 @@ export function createLiveInstanceLoader(
 }
 
 /** One read per render (React `cache`), and at most one per minute per contract across renders. */
-export const loadLiveInstance = cache(createLiveInstanceLoader());
+const liveInstanceLoader = createLiveInstanceLoader();
+export const loadLiveInstance = cache((...args: Parameters<typeof liveInstanceLoader>) =>
+  timed('contract.instance', () => liveInstanceLoader(...args)),
+);
 
 /** When the indexer last checked the indexed hash, or `null` without a database or row. */
 export const loadIndexedAsOf = cache(async (address: string): Promise<string | null> => {

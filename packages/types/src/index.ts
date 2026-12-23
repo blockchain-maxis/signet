@@ -92,7 +92,10 @@ export interface SignetProfile {
 export interface ProfileStats {
   invocations: number;
   uniqueFunctions: number;
-  /** 0–100 heuristic reputation score from observed activity. */
+  /**
+   * @deprecated No longer shown anywhere: a score Signet cannot explain or
+   * defend (#1120). Removing the field is a follow-up.
+   */
   reputation: number;
 }
 
