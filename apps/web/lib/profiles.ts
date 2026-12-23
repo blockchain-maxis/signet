@@ -249,9 +249,7 @@ export async function getOperationsResultWithDeps(
   if (fromDb === null) {
     // DB is unavailable (no DATABASE_URL or connection failed) — try Horizon.
     const profile =
-      deps.profile !== undefined
-        ? deps.profile
-        : await (deps.getProfile ?? getProfile)(handle);
+      deps.profile !== undefined ? deps.profile : await (deps.getProfile ?? getProfile)(handle);
     if (profile?.wallet) {
       let fetchHorizon = deps.fetchHorizonOperations;
       if (!fetchHorizon) {
