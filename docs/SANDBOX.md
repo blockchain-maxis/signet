@@ -598,6 +598,48 @@ Fork data is public chain state, but overrides and saved-call arguments are
 whatever you typed; export says so, and the bundle is worth reading before it
 is shared.
 
+### Bundle versions and the canonical form
+
+A bundle's `version` is 1 or 2 (#1194). Version 2 is version 1 plus:
+
+- `report`, required: what the session found, following `ci-report.json`'s
+  `summary`, `replays[]` (with each replay's ledger, function, diff classes,
+  verdict and, for a real transaction, whether the replay was high- or
+  low-fidelity and why), the interface (`spec`) and storage-layout (`layout`)
+  findings, `fail_on` and `result` (`passed` or `failed`). There is no timing
+  and no build log, so the same session always gives the same bytes;
+- `source`, optional: `{ repo, commit, path }` for the local build;
+- `network.name`, when known.
+
+`signet sandbox replay` reads both versions. Writing `report` from `signet dev`
+is #1210 and from the upgrade check #1195; until then export writes version 1.
+A bundle with a field the format does not allow is refused as edited, because
+a field the reader drops is a field the hash would not cover.
+
+A version 2 `bundleHash` is the sha256 of the bundle's canonical form. It is
+computed over the parsed document without its top-level `bundleHash`, never
+over a re-encoding of some typed struct, so any language can reproduce it:
+
+- The input is UTF-8 JSON. Duplicate keys and unpaired surrogate escapes are
+  refused.
+- Object keys are sorted by code point. For UTF-8 that is byte order; it is
+  not JavaScript's default UTF-16 sort.
+- No insignificant whitespace.
+- Strings escape only `"`, `\` and the controls below U+0020: `\b`, `\f`, `\n`,
+  `\r` and `\t`, else `\u00xx` in lowercase hex. There is no HTML escaping,
+  and U+2028 and U+2029 are written as they are.
+- Numbers are written exactly as they appear in the input. A `u64` such as
+  `18446744073709551615` is never rounded through a float, and `1.0` stays
+  `1.0`.
+
+[`sandbox/protocol/check-bundle-hash.mjs`](../sandbox/protocol/check-bundle-hash.mjs)
+implements this in Node, independently of the Go code, and CI runs it over the
+vectors in
+[`sandbox/protocol/testdata/bundle-hash/`](../sandbox/protocol/testdata/bundle-hash/).
+Version 1 hashes came from Go's `encoding/json` re-encoding the typed bundle,
+which turns integer arguments into floats and escapes `<`, `>` and `&`. They are
+kept only so existing version 1 bundles keep verifying.
+
 ## Localnet
 
 A fork answers questions about one contract, in process. A frontend or a wallet
