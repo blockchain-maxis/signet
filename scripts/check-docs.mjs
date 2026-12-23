@@ -609,6 +609,7 @@ function resolveAlias(p) {
  * the pages under it.
  */
 const PAGE_ROUTE_ALLOW = [
+  { prefix: '/upgrade', reason: 'one page per bundle hash, reached from a report link' },
   { prefix: '/evidence', reason: 'listed once its evidence loader lands' },
   { prefix: '/verify', reason: 'paste box; listed once the verdict page it redirects to ships' },
   { prefix: '/app', reason: 'the signed-in dashboard, not a public page' },
@@ -632,7 +633,6 @@ const PLANNED_ROUTES = [
     reason: 'planned, marked so in API_V1.md (#1162)',
   },
   { path: '/api/v1/evidence', reason: 'planned, marked so in API_V1.md (#1172)' },
-  { path: '/upgrade/{bundle_hash}', reason: 'Signet Verify (P)' },
   {
     path: '/api/v2',
     reason: 'the next major API version, named by the versioning policy in docs/API_V1.md',
