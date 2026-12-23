@@ -19,9 +19,15 @@ export function SiteNav() {
         className="flex gap-8 whitespace-nowrap text-[11px] uppercase tracking-[0.1em] text-[#8a8779] md:tracking-[0.22em]"
         style={{ fontFamily: 'var(--font-mono)' }}
       >
-        <a href="/" className="hidden transition-colors hover:text-[#f5f4ee] md:inline">Home</a>
-        <a href="/how-it-works" className="hidden transition-colors hover:text-[#f5f4ee] md:inline">How it works</a>
-        <a href="/verify" className="transition-colors hover:text-[#f5f4ee]">Check a contract</a>
+        <a href="/" className="hidden transition-colors hover:text-[#f5f4ee] md:inline">
+          Home
+        </a>
+        <a href="/how-it-works" className="hidden transition-colors hover:text-[#f5f4ee] md:inline">
+          How it works
+        </a>
+        <a href="/verify" className="transition-colors hover:text-[#f5f4ee]">
+          Check a contract
+        </a>
       </div>
       <a
         href="/#claim"
@@ -29,7 +35,9 @@ export function SiteNav() {
         style={{ fontFamily: 'var(--font-mono)' }}
       >
         <span className="border-b border-[#8b1a1a] pb-1">Claim yours</span>
-        <span className="ml-1.5 text-[#e05a4b]" aria-hidden="true">→</span>
+        <span className="ml-1.5 text-[#e05a4b]" aria-hidden="true">
+          →
+        </span>
       </a>
     </nav>
   );

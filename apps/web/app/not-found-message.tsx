@@ -20,7 +20,10 @@ export function NotFoundMessage() {
 
   return (
     <>
-      <h1 className="text-4xl font-bold tracking-[-0.025em]" style={{ fontFamily: 'var(--font-display)' }}>
+      <h1
+        className="text-4xl font-bold tracking-[-0.025em]"
+        style={{ fontFamily: 'var(--font-display)' }}
+      >
         {reserved
           ? `@${handle} is reserved`
           : claimable
