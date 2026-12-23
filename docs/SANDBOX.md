@@ -705,10 +705,37 @@ exits `10`; `--summary` appends a Markdown table.
 
 The `Sandbox fidelity` workflow runs it nightly against the registry on
 testnet (`count`, `resolve`, and `claim` of a fresh handle as a preview) and
-can be dispatched by hand. Its `ledger_protocol` input runs the local side on
-another lane; on these calls the p28 and p29 hosts agree exactly, so a lane
-the network is not on does not show as a difference here, and a lane the
-simulator lacks fails the run instead.
+can be dispatched by hand. `resolve` of a handle nobody holds returns nothing,
+which is still a valid comparison: the default `aquawolf` is in that state. When
+the repository variable `MAINNET_RPC_URL` is set, the run also compares
+`decimals`, `resolution` and `base` on the Reflector price oracle
+(`CAFJZQWS…34DLN`) on mainnet, and otherwise prints a notice.
+
+Measured on protocol 30 (21 December 2026), local and RPC agree on return
+value, auth and footprint, and the resource fees match to the stroop:
+
+| network | call | local fee | RPC fee | delta |
+| --- | --- | ---: | ---: | ---: |
+| testnet | `count` | 6300 | 6300 | 0 |
+| testnet | `resolve` | 6521 | 6521 | 0 |
+| testnet | `claim` | 1323941 | 1323941 | 0 |
+| mainnet | `decimals` | 6383 | 6383 | 0 |
+| mainnet | `resolution` | 6391 | 6391 | 0 |
+| mainnet | `base` | 6467 | 6467 | 0 |
+
+A fee such as `claim`'s depends on the ledger's state at the time, so compare
+the two columns of one run, not runs with each other.
+
+The `ledger_protocol` input runs the local side on another lane, and a lane the
+simulator lacks fails the run. On this testnet registry, lane 29 no longer
+runs at all: the host cannot build a budget from protocol 30's network
+configuration (`cannot create budget from network configuration`), so the run
+exits `2` before comparing anything. The CLI words that refusal as "has no
+function", which is misleading.
+
+The local side forks once and then reuses its cache. Run against a fresh fork
+(as CI does) before reading a difference as a disagreement: a stale fork shows
+old values, such as a lower `count`.
 
 ## Registry goldens
 
