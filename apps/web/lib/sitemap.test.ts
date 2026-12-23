@@ -8,7 +8,14 @@ const base = 'https://signet.test';
 test('the static routes cover every public surface, including /handles', () => {
   const urls = staticRoutes(now, base).map((r) => r.url);
 
-  assert.deepEqual(urls, [`${base}/`, `${base}/handles`, `${base}/how-it-works`, `${base}/docs`]);
+  assert.deepEqual(urls, [
+    `${base}/`,
+    `${base}/handles`,
+    `${base}/verify`,
+    `${base}/evidence`,
+    `${base}/how-it-works`,
+    `${base}/docs`,
+  ]);
 });
 
 test('/handles is listed above the secondary pages', () => {

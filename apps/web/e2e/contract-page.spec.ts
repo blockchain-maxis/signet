@@ -101,6 +101,32 @@ test.describe('contract page @db', () => {
     ).toHaveAttribute('href', new RegExp(`/contract/${CONTRACT_A}$`));
   });
 
+  test('the header links to the verdict page for its address (#1169)', async ({ page }) => {
+    await page.goto(base(FIXTURE_HANDLE, CONTRACT_A));
+    await expect(
+      page
+        .getByTestId('contract-header')
+        .getByRole('link', { name: 'See who verified this code →' }),
+    ).toHaveAttribute('href', `/verify/${CONTRACT_A}`);
+  });
+
+  test('each profile contract row has two sibling links and no nested anchors (#1169)', async ({
+    page,
+  }) => {
+    await page.goto(`/p/${FIXTURE_HANDLE}`);
+    const rows = page.getByTestId('profile-contract-row');
+    await expect(rows.first()).toBeVisible();
+    for (const row of await rows.all()) {
+      const links = row.getByRole('link');
+      await expect(links).toHaveCount(2);
+      const contract = await links.nth(0).getAttribute('href');
+      const address = contract?.split('/contract/')[1];
+      expect(contract).toBe(`/p/${FIXTURE_HANDLE}/contract/${address}`);
+      await expect(links.nth(1)).toHaveAttribute('href', `/verify/${address}`);
+    }
+    await expect(page.locator('a a')).toHaveCount(0);
+  });
+
   test('the header says where the WASM hash came from, and never leaves it blank (#448)', async ({
     page,
   }) => {

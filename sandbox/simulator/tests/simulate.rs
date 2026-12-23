@@ -1179,7 +1179,7 @@ fn a_stored_struct_the_new_build_cannot_read_is_found(lane: u32) {
     );
 }
 
-#[cfg(feature = "lane-p29")]
+#[cfg(any(feature = "lane-p29", feature = "lane-p30"))]
 /// The registry built from packages/contracts (#574): `SIGNET_REGISTRY_WASM`,
 /// or a `stellar contract build` when the stellar CLI is on PATH. `None`
 /// skips the golden test, which pins the source's behaviour, not the
@@ -1208,7 +1208,7 @@ fn registry_source_wasm() -> Option<Vec<u8>> {
     }
 }
 
-#[cfg(feature = "lane-p29")]
+#[cfg(any(feature = "lane-p29", feature = "lane-p30"))]
 /// A call's golden record: what it returned, emitted, wrote and needs
 /// signed. Cost and fees are left out (they belong to the host version),
 /// and the executable's hash inside written entries is zeroed, so the
@@ -1246,7 +1246,7 @@ fn golden_record(r: &Value, wasm_hash: &[u8]) -> Value {
     })
 }
 
-#[cfg(feature = "lane-p29")]
+#[cfg(any(feature = "lane-p29", feature = "lane-p30"))]
 /// Compares `got` with tests/golden/registry/<name>.json, or writes it with
 /// UPDATE_GOLDEN=1. A difference shows both documents and the first line
 /// where they part.
@@ -1279,11 +1279,11 @@ fn golden(name: &str, got: &Value) {
     }
 }
 
-#[cfg(feature = "lane-p29")]
+#[cfg(any(feature = "lane-p29", feature = "lane-p30"))]
 const ALICE_WALLET: &str = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
-#[cfg(feature = "lane-p29")]
+#[cfg(any(feature = "lane-p29", feature = "lane-p30"))]
 const BOB_WALLET: &str = "GCRRSYF5JBFPXHN5DCG65A4J3MUYE53QMQ4XMXZ3CNKWFJIJJTGMH6MZ";
-#[cfg(feature = "lane-p29")]
+#[cfg(any(feature = "lane-p29", feature = "lane-p30"))]
 const OTHER_WALLET: &str = "GC6YINA5FD5MLUI4LKC4JYI5AKAW7BRFJRKNEU3TVRZWYNYN3KKZJR3G";
 
 /// #574: the registry built from source, initialized with two handles
@@ -1291,10 +1291,24 @@ const OTHER_WALLET: &str = "GC6YINA5FD5MLUI4LKC4JYI5AKAW7BRFJRKNEU3TVRZWYNYN3KKZ
 /// on the lane the source targets (soroban-sdk 29: protocol 29).
 #[cfg(feature = "lane-p29")]
 #[test]
-fn golden_registry() {
-    let lane = 29;
+fn golden_registry_p29() {
+    golden_registry(29);
+}
+
+/// The same goldens on the newest lane (#1191): the networks run protocol
+/// 30, and a p30 host runs this soroban-sdk 29 build there. Both lanes are
+/// held to the same files, so a call that behaves differently on p30 fails
+/// here instead of being re-recorded.
+#[cfg(feature = "lane-p30")]
+#[test]
+fn golden_registry_p30() {
+    golden_registry(30);
+}
+
+#[cfg(any(feature = "lane-p29", feature = "lane-p30"))]
+fn golden_registry(lane: u32) {
     let Some(wasm) = registry_source_wasm() else {
-        eprintln!("golden_registry skipped: set SIGNET_REGISTRY_WASM, or put the stellar CLI on PATH to build packages/contracts");
+        eprintln!("golden_registry_p{lane} skipped: set SIGNET_REGISTRY_WASM, or put the stellar CLI on PATH to build packages/contracts");
         return;
     };
     let mut sim = config_only(lane);

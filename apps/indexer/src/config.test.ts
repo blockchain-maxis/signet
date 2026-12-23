@@ -66,7 +66,38 @@ const numericVariables = [
     min: 0,
     key: 'invocationsMaxPerContract',
   },
+  {
+    name: 'INDEXER_LIVENESS_MAX_AGE_MS',
+    defaultValue: 120_000,
+    min: 1_000,
+    key: 'livenessMaxAgeMs',
+  },
 ] as const;
+
+test('the metrics endpoint is off unless INDEXER_METRICS_PORT is set, and binds to localhost', () => {
+  delete process.env.INDEXER_METRICS_PORT;
+  delete process.env.INDEXER_METRICS_HOST;
+  assert.equal(loadConfig().metricsPort, null);
+  assert.equal(loadConfig().metricsHost, '127.0.0.1');
+
+  process.env.INDEXER_METRICS_PORT = '';
+  assert.equal(loadConfig().metricsPort, null, 'empty is off, not port 0');
+
+  process.env.INDEXER_METRICS_PORT = '0';
+  assert.equal(loadConfig().metricsPort, 0, '0 picks a free port');
+
+  process.env.INDEXER_METRICS_PORT = '9464';
+  process.env.INDEXER_METRICS_HOST = '0.0.0.0';
+  assert.equal(loadConfig().metricsPort, 9464);
+  assert.equal(loadConfig().metricsHost, '0.0.0.0');
+});
+
+for (const bad of ['-1', '65536', 'metrics', '1.5']) {
+  test(`loadConfig rejects INDEXER_METRICS_PORT=${bad}`, () => {
+    process.env.INDEXER_METRICS_PORT = bad;
+    assert.throws(() => loadConfig(), /INDEXER_METRICS_PORT/);
+  });
+}
 
 test('loadConfig uses defaults when validated numeric variables are unset', () => {
   for (const { name } of numericVariables) delete process.env[name];

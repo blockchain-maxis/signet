@@ -36,6 +36,26 @@ const utf8 = new TextDecoder('utf-8', { fatal: true });
 export type MetaResult<T> = { readonly value: T } | { readonly warning: string };
 
 /**
+ * Decode `contractmetav0` into ordered `[key, value]` pairs.
+ *
+ * Unlike {@link decodeBuildMeta}, repeated keys are preserved in on-wasm order
+ * (required for SEP-58 `bldopt` / `bldarg` replay). Uses the same
+ * {@link MAX_META_ENTRIES} cap and fatal UTF-8 decoding.
+ */
+export function readMetaEntries(section: Uint8Array): MetaResult<Array<[string, string]>> {
+  try {
+    const entries: Array<[string, string]> = [];
+    for (const entry of readStream(section, xdr.ScMetaEntry)) {
+      const meta = entry.v0();
+      entries.push([text(meta.key()), text(meta.val())]);
+    }
+    return { value: entries };
+  } catch (cause) {
+    return { warning: `${CONTRACT_META_SECTION} could not be decoded: ${describe(cause)}` };
+  }
+}
+
+/**
  * Decode `contractmetav0` into `ContractBuild`.
  *
  * Every entry lands in `entries` keyed by its name, including keys this
@@ -45,25 +65,22 @@ export type MetaResult<T> = { readonly value: T } | { readonly warning: string }
  * contracts built by recent SDKs.
  */
 export function decodeBuildMeta(section: Uint8Array): MetaResult<ContractBuild> {
-  try {
-    const pairs = new Map<string, string>();
-    for (const entry of readStream(section, xdr.ScMetaEntry)) {
-      const meta = entry.v0();
-      pairs.set(text(meta.key()), text(meta.val()));
-    }
-    const rustVersion = pairs.get(RUST_VERSION_KEY);
-    const sdkVersion = pairs.get(SDK_VERSION_KEY);
-    return {
-      value: {
-        ...(rustVersion !== undefined ? { rustVersion } : {}),
-        ...(sdkVersion !== undefined ? { sdkVersion } : {}),
-        // `fromEntries` defines own properties, so a key like `__proto__` stays data.
-        entries: Object.fromEntries(pairs),
-      },
-    };
-  } catch (cause) {
-    return { warning: `${CONTRACT_META_SECTION} could not be decoded: ${describe(cause)}` };
+  const result = readMetaEntries(section);
+  if ('warning' in result) return result;
+  const pairs = new Map<string, string>();
+  for (const [key, value] of result.value) {
+    pairs.set(key, value);
   }
+  const rustVersion = pairs.get(RUST_VERSION_KEY);
+  const sdkVersion = pairs.get(SDK_VERSION_KEY);
+  return {
+    value: {
+      ...(rustVersion !== undefined ? { rustVersion } : {}),
+      ...(sdkVersion !== undefined ? { sdkVersion } : {}),
+      // `fromEntries` defines own properties, so a key like `__proto__` stays data.
+      entries: Object.fromEntries(pairs),
+    },
+  };
 }
 
 /**

@@ -28,6 +28,23 @@ test.describe('profile metadata @db', () => {
     expect(new URL(canonical!, page.url()).pathname).toBe(`/p/${FIXTURE_HANDLE}`);
   });
 
+  test('a profile shows no reputation score and does not call itself verified', async ({
+    page,
+  }) => {
+    await page.goto(`/p/${FIXTURE_HANDLE}`);
+    await expect(page.getByText('Soroban invocations', { exact: true })).toBeVisible();
+    await expect(page.getByText(/reputation/i)).toHaveCount(0);
+
+    const description = await page.locator('meta[name="description"]').getAttribute('content');
+    expect(description).not.toContain('Verified');
+  });
+
+  test('the profile social card renders as an image', async ({ request }) => {
+    const res = await request.get(`/p/${FIXTURE_HANDLE}/opengraph-image`);
+    expect(res.status()).toBe(200);
+    expect(res.headers()['content-type']).toContain('image/png');
+  });
+
   test('a mixed-case handle in a contract URL redirects permanently to the lowercase one', async ({
     request,
   }) => {
