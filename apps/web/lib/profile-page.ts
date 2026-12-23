@@ -44,32 +44,62 @@ export interface ProfilePageDeps {
   db?: ProfileContractsDb;
 }
 
+/** The operations part of `/p/{handle}`: the first page and how complete it is. */
+export type ProfileOperationsData = Pick<
+  ProfilePageData,
+  'operations' | 'total' | 'truncated' | 'cap' | 'source'
+>;
+
+/** The deployed-contracts part of `/p/{handle}`. */
+export type ProfileContractsData = Pick<
+  ProfilePageData,
+  'contracts' | 'contractsTruncated' | 'contractsCap' | 'multiWallet'
+>;
+
+/**
+ * The slow parts of `/p/{handle}`, each its own promise, so the page can send
+ * the header and wallet first and stream each section as it lands (#1119).
+ */
+export interface ProfileSections {
+  operations: Promise<ProfileOperationsData>;
+  contracts: Promise<ProfileContractsData>;
+  stats: Promise<ProfileStatsResult>;
+}
+
 /**
  * Loads all data needed to render `/p/{handle}`.
  *
- * Resolves the profile first, then fetches the first operations page and the
- * contracts in parallel via `Promise.all`, and computes stats over everything
- * the operations layer returned rather than over the rendered page (#899).
+ * Resolves the profile first, then the sections of `loadProfileSections`.
  * Returns `null` when the profile cannot be found.
  */
 export async function loadProfilePageData(
   handle: string,
   deps: ProfilePageDeps = {},
 ): Promise<ProfilePageData | null> {
-  const rawGetProfile = deps.getProfile ?? getProfile;
-  const profileMemo = new Map<string, Promise<Profile | null>>();
-  const getProfileFn = (h: string) => {
-    let p = profileMemo.get(h);
-    if (!p) {
-      p = rawGetProfile(h);
-      profileMemo.set(h, p);
-    }
-    return p;
-  };
-
-  const profile = await getProfileFn(handle);
+  const profile = await (deps.getProfile ?? getProfile)(handle);
   if (!profile) return null;
 
+  const sections = loadProfileSections(handle, profile, deps);
+  const [operations, contracts, stats] = await Promise.all([
+    sections.operations,
+    sections.contracts,
+    sections.stats,
+  ]);
+  return { profile, ...operations, ...contracts, stats };
+}
+
+/**
+ * Starts the reads behind a resolved profile's sections and returns at once.
+ *
+ * The first operations page and the contracts start together; the stats wait
+ * for the operations and aggregate everything that layer returned rather than
+ * the rendered page (#899). One Horizon walk serves both reads.
+ */
+export function loadProfileSections(
+  handle: string,
+  profile: Profile,
+  deps: Omit<ProfilePageDeps, 'getProfile'> = {},
+): ProfileSections {
   const rawFetcher = deps.fetchHorizonOperations ?? fetchHorizonOperations;
   const horizonMemo = new Map<string, Promise<HorizonOperationsResult | null>>();
   const horizonFetcher = (w: string) => {
@@ -119,30 +149,31 @@ export async function loadProfilePageData(
     deps.getProfileOperationsView ??
     ((h: string) => getProfileOperationsView(h, { getOperationsResult: getOpsFn }));
 
-  const [operationsView, contractsResult] = await Promise.all([
-    getOperationsViewFn(handle),
-    timed('contracts', () => getContractsFn(handle)),
-  ]);
+  const operationsView = getOperationsViewFn(handle);
+  const contractsResult = timed('contracts', () => getContractsFn(handle));
 
   // Stats aggregate the whole result the operations layer returned, not just
   // the page rendered below: without a database they are computed from these
   // operations, so a 25-row page would undercount invocations and functions
   // and show the sample as an exact total (#899).
-  const stats = await timed('stats', () =>
-    getStatsFn(handle, operationsView.statsOperations),
+  const stats = operationsView.then((view) =>
+    timed('stats', () => getStatsFn(handle, view.statsOperations)),
   );
 
   return {
-    profile,
-    operations: operationsView.operations,
-    total: operationsView.total,
-    truncated: operationsView.truncated,
-    cap: operationsView.cap,
-    source: operationsView.source,
-    contracts: contractsResult.contracts,
-    contractsTruncated: contractsResult.truncated,
-    contractsCap: contractsResult.cap,
-    multiWallet: contractsResult.multiWallet,
+    operations: operationsView.then((view) => ({
+      operations: view.operations,
+      total: view.total,
+      truncated: view.truncated,
+      cap: view.cap,
+      source: view.source,
+    })),
+    contracts: contractsResult.then((result) => ({
+      contracts: result.contracts,
+      contractsTruncated: result.truncated,
+      contractsCap: result.cap,
+      multiWallet: result.multiWallet,
+    })),
     stats,
   };
 }

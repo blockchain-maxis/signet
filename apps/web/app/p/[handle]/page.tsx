@@ -1,20 +1,22 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { SectionLabel } from './_components/section-label';
+import {
+  DeployedContracts,
+  DeployedContractsSkeleton,
+  OnChainActivity,
+  OnChainActivitySkeleton,
+  PartialRecordNote,
+  truncate,
+} from './_components/profile-sections';
 import { SiteFooter } from './_components/site-footer';
 import { SiteNav } from './_components/site-nav';
-import {
-  formatCount,
-  formatStatsWindow,
-  getProfile,
-  isValidHandle,
-} from '@/lib/profiles';
-import { loadProfilePageData } from '@/lib/profile-page';
+import { isValidHandle } from '@/lib/profiles';
+import { getCachedProfile } from '@/lib/profile-cache';
+import { loadProfileSections } from '@/lib/profile-page';
 import { getProfileState } from '@/lib/profile-state';
 import { STELLAR_EXPLORER, STELLAR_NETWORK_NAME } from '@/lib/network';
-import { formatDate } from '@/lib/format-date';
-import { CLI_LINK_COMMAND } from '@/lib/cli-command';
-import OperationsList from './operations-list';
 import { CopyAddress } from './copy-address';
 import { RestoreBinding } from '@/components/restore-binding';
 import { REGISTRY_CONTRACT_ID } from '@/lib/chain';
@@ -29,11 +31,6 @@ import { after } from 'next/server';
 // of a page (or a clean 404 for an unknown handle).
 export const dynamic = 'force-dynamic';
 
-function truncate(str: string, head: number, tail: number): string {
-  if (str.length <= head + tail + 3) return str;
-  return `${str.slice(0, head)}...${str.slice(-tail)}`;
-}
-
 export async function generateMetadata({
   params,
 }: {
@@ -44,7 +41,7 @@ export async function generateMetadata({
     permanentRedirect(`/p/${handle.toLowerCase()}`);
   }
 
-  const profile = await getProfile(handle);
+  const profile = await getCachedProfile(handle);
   if (!profile) {
     return {
       title: 'Profile not found · Signet',
@@ -94,33 +91,16 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
   }
 
   after(renderTimingReport('/p/[handle]'));
-  const data = await loadProfilePageData(handle);
-  if (!data) notFound();
+  // Resolve the handle before any boundary: `notFound()` must run before the
+  // first byte is sent, or an unknown handle would stream as a soft 404.
+  const profile = await getCachedProfile(handle);
+  if (!profile) notFound();
 
-  const {
-    profile,
-    operations,
-    total,
-    truncated,
-    cap,
-    source,
-    stats,
-    contracts,
-    contractsTruncated,
-    contractsCap,
-    multiWallet,
-  } = data;
   // Live, archived or no wallet: shared with the social card (#896).
   const state = getProfileState(profile);
-
-  // The stats can outrun the capped operation list: database aggregates are
-  // exact for their represented scope even when the list below stops at a cap.
-  // When that scope is retention-bounded, the UI labels the window explicitly.
-  const statsTruncated = truncated && !stats.exact;
-  const statsWindow = formatStatsWindow(stats.retentionWindowDays);
-  const historyWindowed = statsWindow !== null;
-  const oldest = operations[operations.length - 1];
-  const newest = operations[0];
+  // An archived binding has no wallet, so nothing below it is read (#896).
+  // Otherwise the reads start now and each section streams in as it lands.
+  const sections = state === 'archived' ? null : loadProfileSections(handle, profile);
 
   return (
     <div
@@ -198,7 +178,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
 
         {/* An archived binding has no wallet to show, so its wallet, contracts
             and activity are hidden rather than rendered empty (#896). */}
-        {state !== 'archived' && (
+        {sections && (
         <>
         {/* Wallet */}
         <section className="mb-16">
@@ -224,201 +204,18 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
           </div>
         </section>
 
-        {/* Deployed contracts — summary list only, no interface detail (#455) */}
-        <section className="mb-16">
-          <SectionLabel>
-            Deployed contracts
-            <span className="ml-1 text-[var(--text-muted)]">
-              {contracts.length === 0
-                ? '· none found'
-                : contractsTruncated
-                  ? `· ${contracts.length} shown · partial record`
-                  : `· ${contracts.length} indexed`}
-            </span>
-          </SectionLabel>
+        <Suspense fallback={<DeployedContractsSkeleton />}>
+          <DeployedContracts handle={handle} data={sections.contracts} />
+        </Suspense>
 
-          {contracts.length === 0 ? (
-            <div className="mt-6 border border-[#1f1d19] bg-[#0e0d0b] px-5 py-6">
-              <p
-                className="text-[13px] leading-[1.7] text-[#b8b5a8]"
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                No contracts are recorded for this profile&apos;s wallets yet.
-              </p>
-              <p
-                className="mt-2 text-[12px] leading-[1.6] text-[var(--text-muted)]"
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                The wallet that claimed this handle is rarely the key used with{' '}
-                <code className="text-[#8a8779]">stellar contract deploy</code>. Link your deploy
-                wallet from the CLI to attribute its contracts:
-              </p>
-              <code
-                className="mt-4 block max-w-fit bg-[#0a0908] px-4 py-2.5 text-[12px] text-[#f5f4ee] border border-[#1f1d19]"
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                {CLI_LINK_COMMAND}
-              </code>
-            </div>
-          ) : (
-            <div className="mt-6 border border-[#1f1d19]">
-              <div
-                className="grid grid-cols-[1fr_auto] gap-4 border-b border-[#1f1d19] px-5 py-3 text-[9px] uppercase tracking-[0.22em] text-[var(--text-muted)]"
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                <span>Contract</span>
-                <span>Deployed</span>
-              </div>
-              {contracts.map((c, i) => (
-                <a
-                  key={c.address}
-                  href={`/p/${handle}/contract/${c.address}`}
-                  className={`group grid grid-cols-[1fr_auto] items-start gap-4 px-5 py-4 transition-colors hover:bg-[#0e0d0b] ${
-                    i < contracts.length - 1 ? 'border-b border-[#1f1d19]' : ''
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <span
-                      className="block font-medium text-[13px] text-[#b8b5a8] transition-colors group-hover:text-[#f5f4ee]"
-                      style={{ fontFamily: 'var(--font-mono)' }}
-                    >
-                      {truncate(c.address, 8, 6)}
-                    </span>
-                    {multiWallet && (
-                      <span
-                        className="block text-[11px] text-[var(--text-muted)] mt-1"
-                        style={{ fontFamily: 'var(--font-mono)' }}
-                      >
-                        by {truncate(c.deployerPubkey, 8, 6)}
-                      </span>
-                    )}
-                  </div>
-                  <span
-                    className="text-[11px] text-[var(--text-muted)] whitespace-nowrap"
-                    style={{ fontFamily: 'var(--font-mono)' }}
-                  >
-                    {formatDate(c.deployedAt)}
-                  </span>
-                </a>
-              ))}
-            </div>
-          )}
-
-          {contractsTruncated && (
-            <div className="mt-6 border border-amber-900/60 bg-amber-950/20 px-5 py-4">
-              <p
-                className="text-[12px] leading-[1.7] text-amber-300"
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                Partial record — this profile may have deployed more contracts than shown.{' '}
-                Without an indexer, deployments are read straight from Horizon, which we page
-                through only as far as the {contractsCap} most recent operations.
-              </p>
-            </div>
-          )}
-        </section>
-
-        {/* Stats */}
-        <section className="mb-16">
-
-          <SectionLabel>
-            On-chain activity
-            {statsWindow ? <span className="text-[var(--text-muted)]">· {statsWindow}</span> : null}
-          </SectionLabel>
-          <div className="mt-6 grid grid-cols-2 gap-px border border-[#1f1d19] bg-[#1f1d19] md:grid-cols-4">
-            {[
-              {
-                label: 'Soroban invocations',
-                value: formatCount(stats.invocations, statsTruncated),
-              },
-              {
-                label: 'Unique functions called',
-                value: formatCount(stats.uniqueFunctions, statsTruncated),
-              },
-              {
-                // Without the full history the earliest record we hold is not
-                // the developer's first activity, so the label stops claiming it.
-                // The first page alone (`total > operations.length`) is not the
-                // full history either, even when the record behind it is complete.
-                label:
-                  truncated || historyWindowed || total > operations.length
-                    ? 'Earliest shown'
-                    : 'First activity',
-                value: oldest ? formatDate(oldest.created_at, { day: undefined }) : '—',
-              },
-              { label: 'Latest activity', value: newest ? formatDate(newest.created_at) : '—' },
-            ].map(({ label, value }) => (
-              <div key={label} className="flex flex-col justify-center bg-[#0a0908] px-6 py-6">
-                <span
-                  className="text-[32px] font-bold leading-none tracking-[-0.025em] text-[#f5f4ee]"
-                  style={{ fontFamily: 'var(--font-display)' }}
-                >
-                  {value}
-                </span>
-                <span
-                  className="mt-2 text-[9px] uppercase tracking-[0.22em] text-[var(--text-muted)]"
-                  style={{ fontFamily: 'var(--font-mono)' }}
-                >
-                  {label}
-                </span>
-              </div>
-            ))}
-          </div>
-          {statsWindow && (
-            <p
-              className="mt-3 text-[11px] leading-[1.7] text-[var(--text-muted)]"
-              style={{ fontFamily: 'var(--font-mono)' }}
-            >
-              Statistics above cover the {statsWindow} retained by the indexer. Older operations
-              age out of these totals as they are pruned.
-            </p>
-          )}
-        </section>
-
-        {/* Operations — paginated: first 25 rendered server-side */}
-        <section className="mb-16">
-          <SectionLabel>
-            Soroban invocations
-            <span className="ml-1 text-[var(--text-muted)]">
-              {truncated ? `· ${total} shown · partial record` : `· ${total} indexed`}
-            </span>
-          </SectionLabel>
-
-          {truncated && (
-            <div className="mt-6 border border-amber-900/60 bg-amber-950/20 px-5 py-4">
-              <p
-                className="text-[12px] leading-[1.7] text-amber-300"
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                Partial record — this account has more history than is shown. Without an indexer,
-                activity is read straight from Horizon, which we page through only as far as the{' '}
-                {cap} most recent operations.{' '}
-                {statsTruncated
-                  ? 'Counts above are lower bounds, and older invocations are not listed.'
-                  : statsWindow
-                    ? `The counts above are exact for the ${statsWindow} retention window, but older invocations are not listed.`
-                    : 'The counts above are still exact — aggregated over the full indexed history — but older invocations are not listed.'}
-              </p>
-              <a
-                href={`https://stellar.expert/explorer/${STELLAR_EXPLORER}/account/${profile.wallet}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-3 inline-block text-[10px] uppercase tracking-[0.2em] text-amber-400 transition-colors hover:text-amber-200"
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                Full history on Stellar Expert ↗
-              </a>
-            </div>
-          )}
-
-          <OperationsList
+        <Suspense fallback={<OnChainActivitySkeleton />}>
+          <OnChainActivity
             handle={handle}
-            initialOperations={operations}
-            total={total}
-            truncated={truncated}
-            cap={cap}
+            wallet={profile.wallet}
+            operations={sections.operations}
+            stats={sections.stats}
           />
-        </section>
+        </Suspense>
         </>
         )}
 
@@ -446,19 +243,11 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
               binding above was read live from the Identity Registry contract on Stellar{' '}
               {STELLAR_NETWORK_NAME}, not curated. Any Soroban invocations listed come from the
               indexed ledger and are independently verifiable on Stellar Expert.
-              {truncated ? (
-                <>
-                  {' '}
-                  This particular record is{' '}
-                  <strong className="text-[#8a8779]">partial</strong>: it stops at the{' '}
-                  {cap} most recent operations
-                  {statsTruncated
-                    ? ', so the counts above are lower bounds rather than totals.'
-                    : statsWindow
-                      ? `. The counts above are exact for the ${statsWindow} retention window.`
-                      : '. The counts above are aggregated over the whole indexed history, so they stay exact totals.'}
-                </>
-              ) : null}
+              {sections && (
+                <Suspense fallback={null}>
+                  <PartialRecordNote operations={sections.operations} stats={sections.stats} />
+                </Suspense>
+              )}
             </p>
             )}
             {state === 'archived' && (
