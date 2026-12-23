@@ -69,8 +69,8 @@ func TestSandboxDoctorGivesAVerdictPerNetwork(t *testing.T) {
 		message  string
 	}{
 		{29, "ok", 0, ""},
-		{30, "ahead", exitcode.HostUnsupported, "testnet is on protocol 30; this signet-simulator supports 28–29. Upgrade @signet/cli"},
-		{27, "behind", exitcode.HostUnsupported, "an older @signet/cli release that has a protocol 27 lane"},
+		{30, "ahead", exitcode.HostUnsupported, "testnet is on protocol 30; this signet-simulator supports 28–29. Run npm install -g @signet/cli@latest, then signet sandbox doctor to check"},
+		{27, "behind", exitcode.HostUnsupported, "an older @signet/cli release with a protocol 27 lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs protocol 27"},
 	} {
 		stdout, _, err := runSandboxDoctor(t, tc.protocol)
 		if code := ExitCode(err); code != tc.code {
