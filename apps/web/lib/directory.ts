@@ -9,7 +9,7 @@ import { isValidHandle } from './profiles.ts';
 import {
   boundCount,
   isRegistryConfigured as registryConfiguredNow,
-  resolveHandle,
+  resolveHandleDetailed,
   type RegistryReadOptions,
 } from './server/registry-read.ts';
 
@@ -43,14 +43,16 @@ import {
  *      can honestly say about a listing shorter than the registry's `count()`.
  *
  *   2. **Confirmation** — `listDirectory` then asks the contract directly,
- *      via `resolveHandle`, whether each candidate is *actually* bound right
- *      now, and reads the registry's own `count()` as an upper bound on the
+ *      via `resolveHandleDetailed`, whether each candidate is *actually* bound
+ *      right now, and reads the registry's own `count()` as an upper bound on the
  *      total (see `boundTotal` for why it is a bound, not a truth).
  *
  * The second step is what keeps the page honest, whichever source discovered
  * a candidate. Discovery alone can be stale — a database row or an event can
  * describe a binding that no longer resolves — so candidates that do not
- * resolve carry `bound: false` and are never presented as bindings.
+ * resolve carry `bound: false` and are never presented as live bindings. One
+ * whose on-chain entry expired carries `archived: true` as well: it can be
+ * restored, so the page lists it, labelled, instead of hiding it.
  *
  * No database is *required*: with none configured the page still works off
  * the event stream. No registry, on the other hand, means there is nothing
@@ -259,11 +261,13 @@ async function loadPrismaStore(): Promise<DirectoryStore> {
 }
 
 /**
- * One row of `/handles`. `bound` is the only field the UI may treat as a
- * claim about on-chain state: it is true only when `resolve(handle)` came
- * back with a wallet just now.
+ * One row of `/handles`. `bound` is the only field the UI may treat as a live
+ * binding: it is true only when `resolve(handle)` came back with a wallet just
+ * now. `archived` means the entry expired from live storage and can be
+ * restored; such a row is never `bound` and carries no wallet. Both are false
+ * for a candidate that is unbound or could not be read.
  */
-export type DirectoryListing = DirectoryEntry & { bound: boolean };
+export type DirectoryListing = DirectoryEntry & { bound: boolean; archived: boolean };
 
 /**
  * Which discovery source answered — the fact the page needs to explain a
@@ -289,8 +293,9 @@ export interface Directory {
    */
   registryConfigured: boolean;
   /**
-   * Bound entries first, then discovered-but-unconfirmed candidates;
-   * alphabetical within each. Only `bound` entries may be shown as bindings.
+   * Bound entries first, then archived ones, then discovered-but-unconfirmed
+   * candidates; alphabetical within each. Only `bound` entries may be shown or
+   * counted as live bindings.
    */
   entries: DirectoryListing[];
   /**
@@ -313,7 +318,10 @@ export interface Directory {
   source: DirectorySource;
   /** Total matching candidates before pagination. */
   totalCandidates: number;
-  /** Number of candidates on this page that could not be confirmed on-chain. */
+  /**
+   * Number of candidates on this page that could not be confirmed on-chain.
+   * Archived ones are not counted: the chain did answer for them.
+   */
   unconfirmedOnPage: number;
   /** Current 1-based page. */
   page: number;
@@ -422,14 +430,24 @@ export async function listDirectory(options: DirectoryReadOptions = {}): Promise
 
   const boundTotal = await boundCount(options);
   const confirmed = await mapConcurrent(pageCandidates, concurrency, async (handle) => {
-    const wallet = await resolveHandle(handle, options);
-    return { handle, wallet: wallet ?? '', bound: wallet !== null };
+    const res = await resolveHandleDetailed(handle, options);
+    return {
+      handle,
+      wallet: res.status === 'bound' ? res.wallet : '',
+      bound: res.status === 'bound',
+      archived: res.status === 'archived',
+    };
   });
 
-  // Bound handles lead; unconfirmed candidates follow. `candidates` is already sorted, and
-  // a stable partition preserves that order inside each group.
-  const entries = [...confirmed.filter((e) => e.bound), ...confirmed.filter((e) => !e.bound)];
-  const unconfirmedOnPage = confirmed.filter((e) => !e.bound).length;
+  // Bound handles lead, then archived ones, then unconfirmed candidates. `candidates` is
+  // already sorted, and a stable partition preserves that order inside each group.
+  const unconfirmed = confirmed.filter((e) => !e.bound && !e.archived);
+  const entries = [
+    ...confirmed.filter((e) => e.bound),
+    ...confirmed.filter((e) => e.archived),
+    ...unconfirmed,
+  ];
+  const unconfirmedOnPage = unconfirmed.length;
 
   return {
     registryConfigured: true,
