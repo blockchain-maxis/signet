@@ -17,6 +17,7 @@ import { cache } from 'react';
 import { logger } from '../logger.ts';
 import { STELLAR_NETWORK } from '../chain.ts';
 import { assertNetworkUrls } from '../network-guard.ts';
+import { timed } from './timing.ts';
 
 /**
  * Horizon base URL. Prefers the explicit env var, then falls back to the
@@ -131,9 +132,11 @@ export interface HorizonOperationsResult {
  *
  * @param wallet - The Stellar account ID (G…) to query.
  */
-export const fetchHorizonOperations = cache(async function fetchHorizonOperations(
-  wallet: string,
-): Promise<HorizonOperationsResult | null> {
+export const fetchHorizonOperations = cache((wallet: string) =>
+  timed('horizon.paging', () => pageHorizonOperations(wallet)),
+);
+
+async function pageHorizonOperations(wallet: string): Promise<HorizonOperationsResult | null> {
   // Basic sanity-check: Stellar account IDs start with G and are 56 chars.
   if (!wallet || !/^G[A-Z0-9]{55}$/.test(wallet)) return null;
 
@@ -195,4 +198,4 @@ export const fetchHorizonOperations = cache(async function fetchHorizonOperation
     );
     return null;
   }
-});
+}

@@ -17,6 +17,7 @@ import {
 } from './profile-contracts.ts';
 import { fetchHorizonOperations, type HorizonOperationsResult } from './server/horizon.ts';
 import { getProfileOperationsView, type ProfileOperationsView } from './profile-operations.ts';
+import { timed } from './server/timing.ts';
 
 export interface ProfilePageData {
   profile: Profile;
@@ -120,14 +121,16 @@ export async function loadProfilePageData(
 
   const [operationsView, contractsResult] = await Promise.all([
     getOperationsViewFn(handle),
-    getContractsFn(handle),
+    timed('contracts', () => getContractsFn(handle)),
   ]);
 
   // Stats aggregate the whole result the operations layer returned, not just
   // the page rendered below: without a database they are computed from these
   // operations, so a 25-row page would undercount invocations and functions
   // and show the sample as an exact total (#899).
-  const stats = await getStatsFn(handle, operationsView.statsOperations);
+  const stats = await timed('stats', () =>
+    getStatsFn(handle, operationsView.statsOperations),
+  );
 
   return {
     profile,
