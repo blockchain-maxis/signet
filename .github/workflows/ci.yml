@@ -186,6 +186,11 @@ jobs:
       - name: Test the keep-alive script
         run: node --test scripts/keepalive-contract.test.mjs
 
+      # check-production.mjs against a local node:http stub: v1 health, indexer
+      # lag, slow responses, REQUIRE_INDEXER. No network.
+      - name: Test the production check script
+        run: node --test scripts/check-production.test.mjs
+
       - name: Smoke check generated TypeScript client stub
         run: pnpm --filter @signet/spec smoke:client
 
