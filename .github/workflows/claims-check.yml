@@ -11,6 +11,7 @@ on:
       - ARCHITECTURE.md
       - CHANGELOG.md
       - docs/claims.json
+      - docs/status.json
 
 jobs:
   claims-check:
@@ -18,6 +19,8 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6.1.1
 
       - uses: actions/setup-node@v7
         with:
@@ -28,3 +31,9 @@ jobs:
 
       - name: Live claims check
         run: node scripts/check-claims.mjs
+
+      # Compares README.md's generated Status block, if it has one, with a
+      # fresh run of the live checks. Without the markers it does nothing.
+      - name: Status table check
+        if: ${{ !cancelled() }}
+        run: node scripts/status-table.mjs --check README.md

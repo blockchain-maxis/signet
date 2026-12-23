@@ -97,7 +97,8 @@ function copyToClipboard(text: string) {
     try {
       const ok = document.execCommand('copy');
       document.body.removeChild(ta);
-      ok ? resolve() : reject(new Error('copy failed'));
+      if (ok) resolve();
+      else reject(new Error('copy failed'));
     } catch (err) {
       document.body.removeChild(ta);
       reject(err);
@@ -257,14 +258,18 @@ function Detail({ outcome }: { outcome: DiffOutcome }) {
             <span className="font-mono text-faint">at <mark className="bg-raised px-1 text-ink">{d.return_value.path || '/'}</mark></span>
           </h4>
           <div className="mt-1 grid grid-cols-2 gap-3">
-            <div className="flex flex-col items-end gap-1">
-              <CopyButton text={show(d.return_value.a)} />
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="self-end">
+                <CopyButton text={show(d.return_value.a)} />
+              </div>
+              <Side label="Deployed (A)">{tagged(d.return_value.a)}</Side>
             </div>
-            <Side label="Deployed (A)">{tagged(d.return_value.a)}</Side>
-            <div className="flex flex-col items-end gap-1">
-              <CopyButton text={show(d.return_value.b)} />
+            <div className="flex min-w-0 flex-col gap-1">
+              <div className="self-end">
+                <CopyButton text={show(d.return_value.b)} />
+              </div>
+              <Side label="Build (B)">{tagged(d.return_value.b)}</Side>
             </div>
-            <Side label="Build (B)">{tagged(d.return_value.b)}</Side>
           </div>
         </section>
       )}
