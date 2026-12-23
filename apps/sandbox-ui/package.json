@@ -15,7 +15,7 @@
   "dependencies": {
     "@signet/spec": "workspace:*",
     "@signet/visualiser": "workspace:*",
-    "@stellar/stellar-sdk": "^16.4.1",
+    "@stellar/stellar-sdk": "^17.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
