@@ -179,4 +179,15 @@ When a network announces protocol N:
 6. Update the protocol numbers in this file and in `docs/SANDBOX.md`,
    "Protocol support", and check the size budget.
 
+### Retiring lane p28
+
+No public network has run protocol 28 since October 2026. Remove together: the pins in
+`sandbox/Cargo.toml`, the `lane-p28` feature, `simulator/src/lanes/p28/`, its `BUILTIN` entry and
+its `lanes.toml` entry. These still depend on the lane and must move to a newer one first:
+
+- the `lane-p28` gates in `simulator/src/simulate.rs` and `simulator/tests/simulate.rs`;
+- the fuzzing that alternates protocols 28 and 29;
+- the committed bundle `sandbox/fixtures/bundles/registry-count.json`;
+- the `lane p28` text in `docs/SANDBOX.md` and the tutorial.
+
 - `sandbox/Cargo.lock` is committed and CI builds with `--locked`.
