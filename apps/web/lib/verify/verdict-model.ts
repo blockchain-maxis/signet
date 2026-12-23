@@ -8,7 +8,8 @@ export const VERDICT_FIXED_DISCLAIMER =
   'Matching source shows where the code came from, not that it is safe.';
 
 export type VerdictMethod = 'Sep58Rebuild' | 'Sep55Attestation' | 'OutOfBand' | 'UpgradeCheck';
-export type VerdictResult = 'Verified' | 'Mismatch' | 'Unreproducible' | 'Error' | 'Passed' | 'Failed';
+export type VerdictResult =
+  'Verified' | 'Mismatch' | 'Unreproducible' | 'Error' | 'Passed' | 'Failed';
 
 export interface VerdictAttestation {
   signed: boolean;

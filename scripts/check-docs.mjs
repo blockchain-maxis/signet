@@ -104,7 +104,12 @@ for (const file of mdFiles) {
       // strip optional title: url "title"
       const sp = href.match(/^<?([^\s>]+)>?(?:\s+["'].*)?$/);
       if (sp) href = sp[1];
-      if (!href || href.startsWith('http://') || href.startsWith('https://') || href.startsWith('mailto:')) {
+      if (
+        !href ||
+        href.startsWith('http://') ||
+        href.startsWith('https://') ||
+        href.startsWith('mailto:')
+      ) {
         continue;
       }
 
@@ -250,7 +255,11 @@ for (const [name, refs] of docsVars) {
 
 for (const name of exampleVars) {
   if (!docsVars.has(name)) {
-    err(ENV_EXAMPLE, null, `env var \`${name}\` in .env.example is not referenced in any tracked *.md`);
+    err(
+      ENV_EXAMPLE,
+      null,
+      `env var \`${name}\` in .env.example is not referenced in any tracked *.md`,
+    );
   }
 }
 
@@ -498,7 +507,10 @@ const SPECIAL_ROUTE_FILES = new Map([
 /** `[x]` → `{x}`, `[...x]` / `[[...x]]` → `{...x}`; null for a route group. */
 function routeSegment(dirName) {
   if (/^\(.*\)$/.test(dirName)) return null;
-  return dirName.replace(/^\[\[?(\.\.\.)?([^\]]+)\]\]?$/, (_, dots, name) => `{${dots ?? ''}${name}}`);
+  return dirName.replace(
+    /^\[\[?(\.\.\.)?([^\]]+)\]\]?$/,
+    (_, dots, name) => `{${dots ?? ''}${name}}`,
+  );
 }
 
 function collectRoutes(dir = APP_DIR, segs = [], out = []) {
@@ -580,7 +592,8 @@ const segsOf = (p) => p.split('/').filter(Boolean);
  */
 function resolveAlias(p) {
   const segs = segsOf(p);
-  if (segs[0]?.startsWith('@')) return `/p/${segs[0].slice(1) || '{handle}'}/${segs.slice(1).join('/')}`.replace(/\/$/, '');
+  if (segs[0]?.startsWith('@'))
+    return `/p/${segs[0].slice(1) || '{handle}'}/${segs.slice(1).join('/')}`.replace(/\/$/, '');
   if (segs[0] && /^\{[^}]+\}$/.test(segs[0])) return `/p/${segs.join('/')}`;
   return p;
 }
@@ -599,15 +612,24 @@ const PAGE_ROUTE_ALLOW = [
   },
   { prefix: '/docs/api/{operationId}', reason: 'one page per operation of /docs/api' },
   { prefix: '/docs', reason: 'decision for P: the docs index is not in the Live site table' },
-  { prefix: '/link', reason: 'decision for P: reached from the CLI link flow (docs/CLI.md), not browsed to' },
+  {
+    prefix: '/link',
+    reason: 'decision for P: reached from the CLI link flow (docs/CLI.md), not browsed to',
+  },
 ];
 
 /** Site paths docs describe before they ship. Remove an entry once its route exists. */
 const PLANNED_ROUTES = [
   { path: '/evidence', reason: 'Signet Verify (P)' },
   { path: '/upgrade/{bundle_hash}', reason: 'Signet Verify (P)' },
-  { path: '/api/v2', reason: 'the next major API version, named by the versioning policy in docs/API_V1.md' },
-  { path: '/contract/{address}', reason: 'a handle-less contract page, proposed and not built (CONTRACT_VISUALISER_DESIGN.md)' },
+  {
+    path: '/api/v2',
+    reason: 'the next major API version, named by the versioning policy in docs/API_V1.md',
+  },
+  {
+    path: '/contract/{address}',
+    reason: 'a handle-less contract page, proposed and not built (CONTRACT_VISUALISER_DESIGN.md)',
+  },
 ];
 
 /**
@@ -623,7 +645,11 @@ const NOT_SITE_PATHS = [
   { prefix: '/tmp/', reason: 'a file path' },
   { prefix: '/user', file: 'docs/GITHUB_IDENTITY_DESIGN.md', reason: 'GitHub REST API' },
   { prefix: '/api/events', file: 'docs/SANDBOX.md', reason: 'the local `signet dev` server' },
-  { prefix: '/fetch', file: 'packages/spec/README.md', reason: 'the `@signet/spec/fetch` entry point' },
+  {
+    prefix: '/fetch',
+    file: 'packages/spec/README.md',
+    reason: 'the `@signet/spec/fetch` entry point',
+  },
 ];
 
 /** v1 routes docs/API_V1.md does not name yet. #1185 writes the entries; remove each as it lands. */
@@ -641,7 +667,9 @@ const V1_UNDOCUMENTED = [
 const HISTORICAL_DOCS = new Set(['CHANGELOG.md', 'BUILD_REPORT.md']);
 
 const startsWithSeg = (p, prefix) =>
-  prefix.endsWith('/') ? p.startsWith(prefix) || `${p}/` === prefix : p === prefix || p.startsWith(`${prefix}/`);
+  prefix.endsWith('/')
+    ? p.startsWith(prefix) || `${p}/` === prefix
+    : p === prefix || p.startsWith(`${prefix}/`);
 
 function siteRouteFor(p) {
   const segs = segsOf(resolveAlias(p));
@@ -673,21 +701,35 @@ if (routes.length) {
   for (const file of mdFiles) {
     if (isPlanningDoc(file) || HISTORICAL_DOCS.has(rel(file))) continue;
     for (const { raw, path: p, line } of inlinePaths(fs.readFileSync(file, 'utf8'))) {
-      if (NOT_SITE_PATHS.some((a) => (!a.file || a.file === rel(file)) && startsWithSeg(p, a.prefix))) continue;
+      if (
+        NOT_SITE_PATHS.some((a) => (!a.file || a.file === rel(file)) && startsWithSeg(p, a.prefix))
+      )
+        continue;
       if (siteRouteFor(p)) continue;
       if (PLANNED_ROUTES.some((a) => pathMatches(segsOf(p), { segs: segsOf(a.path) }))) continue;
-      err(file, line, `\`${raw}\` is not a route of apps/web/app (fix the path, or add it to PLANNED_ROUTES or NOT_SITE_PATHS)`);
+      err(
+        file,
+        line,
+        `\`${raw}\` is not a route of apps/web/app (fix the path, or add it to PLANNED_ROUTES or NOT_SITE_PATHS)`,
+      );
     }
   }
 
   // A planned path that now has a route is no longer planned.
   for (const planned of PLANNED_ROUTES) {
     const r = routes.find((route) => pathMatches(segsOf(planned.path), route, { exact: true }));
-    if (r) err(path.join(ROOT, 'scripts', 'check-docs.mjs'), 0, `PLANNED_ROUTES lists ${planned.path}, which ${rel(r.file)} now serves: remove it`);
+    if (r)
+      err(
+        path.join(ROOT, 'scripts', 'check-docs.mjs'),
+        0,
+        `PLANNED_ROUTES lists ${planned.path}, which ${rel(r.file)} now serves: remove it`,
+      );
   }
 
   // Every public page is in the README "Live site" table.
-  const readme = fs.existsSync(LIVE_SITE_DOC) ? fs.readFileSync(LIVE_SITE_DOC, 'utf8').split(/\r?\n/) : [];
+  const readme = fs.existsSync(LIVE_SITE_DOC)
+    ? fs.readFileSync(LIVE_SITE_DOC, 'utf8').split(/\r?\n/)
+    : [];
   const liveStart = readme.findIndex((l) => /^##\s+Live site\s*$/.test(l));
   const liveRows = [];
   if (liveStart >= 0) {
@@ -710,11 +752,17 @@ if (routes.length) {
   const v1Named = fs.existsSync(API_V1_DOC)
     ? inlinePaths(fs.readFileSync(API_V1_DOC, 'utf8')).map((p) => segsOf(p.path))
     : [];
-  for (const r of routes.filter((route) => route.kind === 'route' && route.path.startsWith('/api/v1/'))) {
+  for (const r of routes.filter(
+    (route) => route.kind === 'route' && route.path.startsWith('/api/v1/'),
+  )) {
     const named = v1Named.some((segs) => pathMatches(segs, r, { exact: true }));
     const pending = V1_UNDOCUMENTED.includes(r.path);
     if (named && pending) {
-      err(API_V1_DOC, 0, `v1 route ${r.path} is named now: remove it from V1_UNDOCUMENTED in scripts/check-docs.mjs`);
+      err(
+        API_V1_DOC,
+        0,
+        `v1 route ${r.path} is named now: remove it from V1_UNDOCUMENTED in scripts/check-docs.mjs`,
+      );
     } else if (!named && !pending) {
       err(API_V1_DOC, 0, `v1 route ${r.path} (${rel(r.file)}) is not named in this file`);
     }

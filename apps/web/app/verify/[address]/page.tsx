@@ -17,9 +17,7 @@ const WASM_HASH_RE = /^[0-9a-fA-F]{64}$/;
  * needs the provenance loader (#1162) first. Where nothing could be checked,
  * the page says so instead of reading as "nobody has checked this".
  */
-export default async function VerifyVerdictPage(props: {
-  params: Promise<{ address: string }>;
-}) {
+export default async function VerifyVerdictPage(props: { params: Promise<{ address: string }> }) {
   const { address } = await props.params;
   const isContract = CONTRACT_ID_RE.test(address);
   const isHash = WASM_HASH_RE.test(address);

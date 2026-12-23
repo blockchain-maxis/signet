@@ -53,10 +53,7 @@ test('signed Mismatch uses the mismatch headline', () => {
     wasmHash: HASH,
     attestations: [{ signed: true, method: 'Sep58Rebuild', result: 'Mismatch', sourceRepo: null }],
   });
-  assert.equal(
-    m.headline,
-    'Rebuilt from the claimed source, but it does not match the live code',
-  );
+  assert.equal(m.headline, 'Rebuilt from the claimed source, but it does not match the live code');
   assertNoForbiddenCopy(m);
 });
 
