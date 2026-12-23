@@ -189,6 +189,8 @@ const (
 )
 
 type candidate struct {
+	// fetched is set when this run got tx from RPC or the cache.
+	fetched bool
 	ledger  uint32
 	sources []Source
 	tx      *rpc.Transaction
@@ -303,19 +305,16 @@ func Collect(ctx context.Context, client RPC, opts Options) (Report, error) {
 		hashes = append(hashes, h)
 	}
 	slices.Sort(hashes)
+	if err := prefetch(ctx, client, opts.Cache, found, concurrency()); err != nil {
+		return Report{}, err
+	}
 	for _, hash := range hashes {
 		c := found[hash]
+		if c.fetched && c.tx.Ledger > 0 {
+			c.ledger = c.tx.Ledger
+		}
 		left := Left{Hash: hash, Ledger: c.ledger, Sources: c.sources}
-		if c.tx == nil {
-			t, err := fetch(ctx, client, opts.Cache, hash)
-			if err != nil {
-				return Report{}, fmt.Errorf("getTransaction %s: %w", short(hash), err)
-			}
-			c.tx = &t
-			if t.Ledger > 0 {
-				c.ledger, left.Ledger = t.Ledger, t.Ledger
-			}
-		} else if opts.Cache != nil {
+		if opts.Cache != nil && !c.fetched {
 			if raw, err := json.Marshal(c.tx); err == nil {
 				_ = opts.Cache.PutTx(hash, raw)
 			}
