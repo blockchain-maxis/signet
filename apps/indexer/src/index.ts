@@ -12,12 +12,19 @@ import { runAttestationWorker } from './workers/attestation.js';
 import { runOperationsWorker } from './workers/operations.js';
 import { runInvocationsWorker } from './workers/invocations.js';
 import { runPruningWorker } from './workers/prune.js';
+import { rollUpContractUsage } from './workers/usage.js';
 import { runExecutableRefreshWorker } from './workers/executable-refresh.js';
 import { idleUntilNextTick, recordHeartbeatFailure, runTick, type TickSummary } from './tick.js';
+import { IndexerMetrics, refreshCursorLag, startMetricsServer } from './metrics.js';
 
 let shuttingDown = false;
 let shuttingDownPrisma = false;
 let lastPrunedAt = 0;
+
+// Set only when INDEXER_METRICS_PORT is: with the endpoint off, nothing is
+// counted and no extra RPC call is made.
+let metrics: IndexerMetrics | undefined;
+let closeMetricsServer: (() => Promise<void>) | undefined;
 
 /** Max time (ms) to wait for a graceful shutdown before force-exiting. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -63,7 +70,7 @@ async function tick(
 ): Promise<TickSummary> {
   // The order the workers run in, what each is for, and the isolation between
   // them are in `runTick`. This only binds each one to its clients and store.
-  return runTick({
+  const summary = await runTick({
     attestation: () => runAttestationWorker(soroban, config),
     deployment: () =>
       runDeploymentWorker(horizon, config, prisma, createContractExecutableReader(soroban)),
@@ -76,7 +83,10 @@ async function tick(
     prune:
       Date.now() - lastPrunedAt >= config.pruneIntervalMs
         ? async () => {
-            const res = await runPruningWorker(prisma, config);
+            // Each contract is rolled up just before its rows over the cap go (#1235).
+            const res = await runPruningWorker(prisma, config, new Date(), {
+              rollUpUsage: (contractId, at) => rollUpContractUsage(prisma, contractId, at),
+            });
             lastPrunedAt = Date.now();
             return res;
           }
@@ -89,7 +99,15 @@ async function tick(
       });
     },
     heartbeat: prisma.indexerHeartbeat,
+    metrics,
   });
+  if (metrics) {
+    await refreshCursorLag(metrics, {
+      latestLedger: async () => (await soroban.getLatestLedger()).sequence,
+      cursors: () => prisma.indexerCursor.findMany({ select: { id: true, lastLedger: true } }),
+    });
+  }
+  return summary;
 }
 
 async function main(): Promise<void> {
@@ -108,6 +126,17 @@ async function main(): Promise<void> {
   );
 
   await connectDb();
+
+  if (config.metricsPort !== null) {
+    metrics = new IndexerMetrics();
+    const server = await startMetricsServer({
+      metrics,
+      port: config.metricsPort,
+      host: config.metricsHost,
+      livenessMaxAgeMs: config.livenessMaxAgeMs,
+    });
+    closeMetricsServer = server.close;
+  }
 
   const horizon = createHorizonServer(config.horizonUrl);
   const soroban = createSorobanRpcServer(config.rpcUrl);
@@ -187,6 +216,12 @@ async function gracefulShutdown(): Promise<void> {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS);
   forceExit.unref();
+
+  try {
+    await closeMetricsServer?.();
+  } catch (err) {
+    logger.warn({ error: String(err) }, 'metrics.closeFailed');
+  }
 
   try {
     await disconnectDb();

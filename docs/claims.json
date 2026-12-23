@@ -31,5 +31,12 @@
     "kind": "npm",
     "package": "@signet/cli",
     "present": false
+  },
+  {
+    "id": "sdk-not-on-npm",
+    "doc": "README.md",
+    "kind": "npm",
+    "package": "@signet/sdk",
+    "present": false
   }
 ]
