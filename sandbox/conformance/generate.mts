@@ -69,6 +69,7 @@ function fixtures(): string[] {
 
 const G_ADDRESS = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
 const C_ADDRESS = 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN';
+const W_ADDRESS = 'WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U';
 
 /**
  * A valid JSON value for a type, in `functionArgsSchema`'s shape: 64-bit and
@@ -233,6 +234,17 @@ function casesFor(spec: ContractSpec): Case[] {
       const args = { ...base, [input.name]: wrongValueOf(input.type) };
       cases.push({
         name: `${fn.name} wrong ${input.name}`,
+        function: fn.name,
+        args,
+        expected: encode(sdkSpec, fn.name, args),
+      });
+    }
+    // A W… muxed contract address (CAP-84) is not an `Address`: both refuse it.
+    for (const input of fn.inputs) {
+      if (input.type !== 'address') continue;
+      const args = { ...base, [input.name]: W_ADDRESS };
+      cases.push({
+        name: `${fn.name} muxed contract ${input.name}`,
         function: fn.name,
         args,
         expected: encode(sdkSpec, fn.name, args),
