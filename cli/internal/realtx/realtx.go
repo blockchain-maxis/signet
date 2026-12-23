@@ -153,6 +153,13 @@ type Report struct {
 	PerSource map[Source]int
 	// From and To are the ledgers the RPC still had: the window covered.
 	From, To uint32
+	// EventsFrom is the oldest ledger whose events were read. Events are read
+	// newest first and only until there are enough to replay, so on a busy
+	// contract it is above From; To+1 when none were read.
+	EventsFrom uint32
+	// EventsInPart is set when ledger EventsFrom alone held more events than
+	// could be read, and only its first ones were.
+	EventsInPart bool
 }
 
 // Summary is the report in one line: counts per source and the window.
@@ -167,11 +174,27 @@ func (r Report) Summary() string {
 	if len(parts) > 0 {
 		line += ": found " + strings.Join(parts, ", ")
 	}
+	if _, ok := r.PerSource[SourceEvents]; ok && r.EventsFrom > r.From {
+		line += "; " + r.eventsRead()
+	}
 	if n := len(r.NotRetrievable); n > 0 {
 		line += fmt.Sprintf("; %d no longer retrievable", n)
 	}
 	if n := len(r.Skipped); n > 0 {
 		line += fmt.Sprintf("; %d skipped", n)
+	}
+	return line
+}
+
+// eventsRead says how much of the window's events were read, when not all.
+func (r Report) eventsRead() string {
+	window := r.To - r.From + 1
+	if r.EventsFrom > r.To {
+		return fmt.Sprintf("events read for none of the window's %d ledgers", window)
+	}
+	line := fmt.Sprintf("events read for the newest %d of the window's %d ledgers (%d–%d)", r.To-r.EventsFrom+1, window, r.EventsFrom, r.To)
+	if r.EventsInPart {
+		line += fmt.Sprintf(", ledger %d only in part", r.EventsFrom)
 	}
 	return line
 }
@@ -184,17 +207,28 @@ func plural(n int) string {
 }
 
 const (
+	// eventPages bounds the getEvents pages one collection reads.
 	eventPages = 50
 	pageSize   = 200
+	// firstSpan is how many of the newest ledgers the first search for
+	// events covers. Each search after it covers twice as many, up to
+	// maxSpan.
+	firstSpan = 16
+	// maxSpan keeps a search under the public RPC's real getEvents span
+	// limit, found at about 10,700 ledgers, past which it answers with no
+	// events rather than an error (docs/ENVIRONMENT.md,
+	// INDEXER_EVENT_WINDOW_LEDGERS, which keeps the same margin).
+	maxSpan = 8000
 )
 
 type candidate struct {
-	// fetched is set when this run got tx from RPC or the cache.
-	fetched bool
 	ledger  uint32
 	sources []Source
 	tx      *rpc.Transaction
 	decoded *Decoded
+	// fetched is set when tx came from getTransaction, which caches what it
+	// should and nothing else.
+	fetched bool
 }
 
 // Collect finds the contract's recent real transactions.
@@ -225,33 +259,67 @@ func Collect(ctx context.Context, client RPC, opts Options) (Report, error) {
 		return c
 	}
 
-	// Source 1: the contract's events.
+	// Source 1: the contract's events, newest first.
+	//
+	// getEvents pages forward only: it has a startLedger and an endLedger and
+	// no order to read in. So the newest ledgers are searched first, in spans
+	// that double, and the search stops once it has found enough
+	// transactions to replay: any found further back would be older than all
+	// of them. A span with more events than the pages left is searched again
+	// at half the size, so what has been read is always every event of the
+	// newest ledgers and never a stretch of older ones with a gap above it.
+	// A search gets at most half the pages left, so that one too dense to
+	// finish leaves pages for the narrower one; a single ledger too dense for
+	// every page left is read in part, and the report says so.
 	report.PerSource[SourceEvents] = 0
-	cursor := ""
-	for page := 0; page < eventPages; page++ {
-		req := rpc.EventsRequest{Filters: []rpc.EventFilter{{Type: "contract", ContractIDs: []string{opts.Contract}}}, Limit: pageSize}
-		if cursor == "" {
-			req.StartLedger = report.From
-		} else {
-			req.Cursor = cursor
+	report.EventsFrom = report.To + 1
+	pages, span, replayable := eventPages, uint32(firstSpan), 0
+	for report.EventsFrom > report.From && pages > 0 && (opts.Limit < 0 || replayable < opts.Limit) {
+		hi := report.EventsFrom
+		lo := report.From
+		if hi-lo > span {
+			lo = hi - span
 		}
-		events, err := client.GetEvents(ctx, req)
-		if oldest, ok := outOfRange(err); ok && cursor == "" && oldest > report.From {
-			// The window moved between getHealth and getEvents: start
-			// where the RPC says it now starts.
-			report.From, req.StartLedger = oldest, oldest
-			events, err = client.GetEvents(ctx, req)
+		budget := max(1, (pages+1)/2)
+		if hi-lo == 1 {
+			budget = pages
 		}
+		events, used, complete, err := readEvents(ctx, client, opts.Contract, &report, lo, hi, budget)
+		pages -= used
 		if err != nil {
-			return Report{}, fmt.Errorf("getEvents: %w", err)
+			return Report{}, err
 		}
-		for _, e := range events.Events {
-			add(e.TxHash, e.Ledger, SourceEvents)
+		if !complete && hi-lo > 1 {
+			span = max(1, (hi-lo)/2)
+			continue
 		}
-		if len(events.Events) < pageSize || events.Cursor == "" || events.Cursor == cursor {
+		slices.SortStableFunc(events, func(a, b rpc.Event) int { return int(b.Ledger) - int(a.Ledger) })
+		for _, e := range events {
+			if opts.Limit >= 0 && replayable >= opts.Limit {
+				break
+			}
+			if _, seen := found[e.TxHash]; seen {
+				add(e.TxHash, e.Ledger, SourceEvents)
+				continue
+			}
+			c := add(e.TxHash, e.Ledger, SourceEvents)
+			if opts.Limit < 0 {
+				continue
+			}
+			ok, err := willReplay(ctx, client, opts, e.TxHash, c)
+			if err != nil {
+				return Report{}, err
+			}
+			if ok {
+				replayable++
+			}
+		}
+		report.EventsFrom = max(lo, report.From)
+		if !complete {
+			report.EventsInPart = true
 			break
 		}
-		cursor = events.Cursor
+		span = min(span*2, maxSpan)
 	}
 
 	// Source 2: a bounded scan of the newest ledgers, for transactions that
@@ -314,7 +382,14 @@ func Collect(ctx context.Context, client RPC, opts Options) (Report, error) {
 			c.ledger = c.tx.Ledger
 		}
 		left := Left{Hash: hash, Ledger: c.ledger, Sources: c.sources}
-		if opts.Cache != nil && !c.fetched {
+		if c.tx == nil {
+			if err := fetchInto(ctx, client, opts.Cache, hash, c); err != nil {
+				return Report{}, err
+			}
+		}
+		if c.fetched {
+			left.Ledger = c.ledger
+		} else if opts.Cache != nil {
 			if raw, err := json.Marshal(c.tx); err == nil {
 				_ = opts.Cache.PutTx(hash, raw)
 			}
@@ -387,6 +462,87 @@ func outOfRange(err error) (uint32, bool) {
 	}
 	n, perr := strconv.ParseUint(m[1], 10, 32)
 	return uint32(n), perr == nil
+}
+
+// readEvents reads the contract's events in ledgers lo to hi-1, in at most
+// pages pages. complete is false when the pages ran out first.
+func readEvents(ctx context.Context, client RPC, contract string, report *Report, lo, hi uint32, pages int) (events []rpc.Event, used int, complete bool, err error) {
+	cursor := ""
+	for used < pages {
+		req := rpc.EventsRequest{Filters: []rpc.EventFilter{{Type: "contract", ContractIDs: []string{contract}}}, Limit: pageSize}
+		if cursor == "" {
+			// endLedger is exclusive, and a request with a cursor carries
+			// neither ledger (Stellar RPC getEvents).
+			req.StartLedger, req.EndLedger = lo, hi
+		} else {
+			req.Cursor = cursor
+		}
+		page, err := client.GetEvents(ctx, req)
+		used++
+		if oldest, ok := outOfRange(err); ok && cursor == "" && oldest > lo {
+			// The window moved between getHealth and getEvents: start
+			// where the RPC says it now starts.
+			report.From = max(report.From, oldest)
+			if oldest >= hi {
+				return events, used, true, nil
+			}
+			lo, req.StartLedger = oldest, oldest
+			page, err = client.GetEvents(ctx, req)
+			used++
+		}
+		if err != nil {
+			return nil, used, false, fmt.Errorf("getEvents: %w", err)
+		}
+		for _, e := range page.Events {
+			if e.Ledger >= hi {
+				// A page read on from a cursor runs past the span, into
+				// ledgers already read.
+				return events, used, true, nil
+			}
+			events = append(events, e)
+		}
+		if len(page.Events) < pageSize || page.Cursor == "" || page.Cursor == cursor {
+			return events, used, true, nil
+		}
+		cursor = page.Cursor
+	}
+	return events, used, false, nil
+}
+
+// willReplay fetches and decodes a transaction its events found, and reports
+// whether Collect will replay it. What it cannot decode is decoded again, and
+// reported, with the rest.
+func willReplay(ctx context.Context, client RPC, opts Options, hash string, c *candidate) (bool, error) {
+	if c.tx == nil {
+		if err := fetchInto(ctx, client, opts.Cache, hash, c); err != nil {
+			return false, err
+		}
+	}
+	if c.tx.Status != "SUCCESS" && (c.tx.Status != "FAILED" || !opts.IncludeFailed) {
+		return false, nil
+	}
+	if c.decoded == nil {
+		decoded, err := opts.Decode(ctx, c.tx.EnvelopeXDR, c.tx.ResultMetaXDR)
+		if err != nil {
+			return false, nil
+		}
+		c.decoded = &decoded
+	}
+	hf := c.decoded.HostFunction
+	return hf.Replayable && hf.ContractID == opts.Contract, nil
+}
+
+// fetchInto reads a candidate's transaction with fetch.
+func fetchInto(ctx context.Context, client RPC, cache Cache, hash string, c *candidate) error {
+	t, err := fetch(ctx, client, cache, hash)
+	if err != nil {
+		return fmt.Errorf("getTransaction %s: %w", short(hash), err)
+	}
+	c.tx, c.fetched = &t, true
+	if t.Ledger > 0 {
+		c.ledger = t.Ledger
+	}
+	return nil
 }
 
 // fetch reads a transaction from the cache, or from RPC into the cache. A

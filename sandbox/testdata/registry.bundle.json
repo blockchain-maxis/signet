@@ -3,7 +3,7 @@
   "createdBy": "signet 0.0.0-test",
   "network": {
     "passphrase": "Test SDF Network ; September 2015",
-    "protocol": 29
+    "protocol": 30
   },
   "fork": {
     "contract": "CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN",
@@ -207,7 +207,7 @@
   ],
   "simulator": {
     "version": "0.1.0",
-    "lane": 29
+    "lane": 30
   },
-  "bundleHash": "577fdd595ea89ca1086b69e0312e2508c3984254667f1cc76c70101fe3e1b220"
+  "bundleHash": "8fee4bd2f5c3b26875b52a74310d6309751727378ffe89d05fe0b07b589ffe2a"
 }

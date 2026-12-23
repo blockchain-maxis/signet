@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -24,6 +25,8 @@ type fakeRPC struct {
 	txs    map[string]rpc.Transaction // what getTransaction finds
 	ledger []rpc.Transaction          // what getTransactions pages through
 	gets   int
+	// eventPages counts the getEvents pages read.
+	eventPages int
 	// oldest is where the RPC's window really starts, when getHealth's
 	// answer is already stale.
 	oldest uint32
@@ -33,20 +36,32 @@ func (f *fakeRPC) GetHealth(context.Context) (rpc.Health, error) {
 	return rpc.Health{Status: "healthy", LatestLedger: 1100, OldestLedger: 1000, LedgerRetentionWindow: 101}, nil
 }
 
+// GetEvents pages through f.events, which are in ledger order, as Stellar RPC
+// does: from startLedger up to the exclusive endLedger, or on from a cursor
+// with no ledgers, at most limit at a time.
 func (f *fakeRPC) GetEvents(_ context.Context, req rpc.EventsRequest) (rpc.Events, error) {
+	if req.Cursor != "" && (req.StartLedger != 0 || req.EndLedger != 0) {
+		return rpc.Events{}, fmt.Errorf("RPC getEvents failed: startLedger and endLedger must be omitted with a cursor (code -32602)")
+	}
 	if f.oldest > 0 && req.Cursor == "" && req.StartLedger < f.oldest {
 		return rpc.Events{}, fmt.Errorf("RPC getEvents failed: startLedger must be within the ledger range: %d - 1100 (code -32600)", f.oldest)
 	}
+	f.eventPages++
+	at := 0
 	if req.Cursor != "" {
-		return rpc.Events{}, nil
+		at, _ = strconv.Atoi(req.Cursor)
 	}
 	var out []rpc.Event
-	for _, e := range f.events {
-		if e.Ledger >= req.StartLedger && e.ContractID == req.Filters[0].ContractIDs[0] {
+	for ; at < len(f.events) && len(out) < req.Limit; at++ {
+		e := f.events[at]
+		if req.Cursor == "" && (e.Ledger < req.StartLedger || req.EndLedger > 0 && e.Ledger >= req.EndLedger) {
+			continue
+		}
+		if e.ContractID == req.Filters[0].ContractIDs[0] {
 			out = append(out, e)
 		}
 	}
-	return rpc.Events{Events: out, LatestLedger: 1100}, nil
+	return rpc.Events{Events: out, Cursor: strconv.Itoa(at), LatestLedger: 1100}, nil
 }
 
 func (f *fakeRPC) GetTransactions(_ context.Context, start uint32, cursor string, _ int) (rpc.Transactions, error) {
@@ -281,5 +296,118 @@ func TestAWindowThatMovedIsRetriedFromWhereTheRPCSaysItStarts(t *testing.T) {
 	}
 	if report.From != 1003 || len(report.Transactions) != 1 {
 		t.Fatalf("report: %+v", report)
+	}
+}
+
+// busy is a contract's events, one transaction each: old ones in ledgers
+// 1000–1050, perLedger to a ledger, then one in each ledger of newest.
+func busy(old, perLedger int, newest []uint32) *fakeRPC {
+	f := &fakeRPC{txs: map[string]rpc.Transaction{}}
+	for i := range old {
+		ledger := 1000 + uint32(i/perLedger)
+		h := fmt.Sprintf("old%05d", i)
+		f.events = append(f.events, rpc.Event{TxHash: h, Ledger: ledger, ContractID: contract})
+		f.txs[h] = tx(h, ledger, contract+"|count")
+	}
+	for _, ledger := range newest {
+		h := fmt.Sprintf("new%d", ledger)
+		f.events = append(f.events, rpc.Event{TxHash: h, Ledger: ledger, ContractID: contract})
+		f.txs[h] = tx(h, ledger, contract+"|count")
+	}
+	return f
+}
+
+func TestABusyContractReplaysItsNewestCallsNotTheOldestInTheWindow(t *testing.T) {
+	// 12,000 events: 11,980 in ledgers 1000–1050, and the newest 20 in the
+	// last 50 ledgers. Read forward, the first 10,000 events are all old.
+	var newest []uint32
+	for l := uint32(1081); l <= 1100; l++ {
+		newest = append(newest, l)
+	}
+	f := busy(11980, 235, newest)
+	if len(f.events) != 12000 {
+		t.Fatalf("%d events", len(f.events))
+	}
+	report, err := Collect(context.Background(), f, Options{Contract: contract, Limit: 20, Decode: decode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for l := uint32(1100); l >= 1081; l-- {
+		want = append(want, fmt.Sprintf("new%d:count", l))
+	}
+	if got := names(report.Transactions); strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("replayed %v", got)
+	}
+	// Only what it needed: two searches (1085–1100, then 1053–1084), and
+	// one getTransaction for each of the 20.
+	if report.EventsFrom != 1053 || f.gets != 20 || f.eventPages != 2 {
+		t.Fatalf("events from %d, %d getTransaction, %d getEvents pages", report.EventsFrom, f.gets, f.eventPages)
+	}
+	const scanned = "events read for the newest 48 of the window's 101 ledgers (1053–1100)"
+	if s := report.Summary(); !strings.Contains(s, scanned) {
+		t.Fatalf("summary %q does not say %q", s, scanned)
+	}
+}
+
+func TestEventsSpanningManyPagesAreReadAcrossThemWithoutALedgerRange(t *testing.T) {
+	// 1,000 events in ledgers 1095–1100 take five pages to read: the pages
+	// after the first go on from a cursor, which the RPC refuses with a
+	// ledger range, and stop where the span ends.
+	f := busy(0, 1, nil)
+	for i := range 1000 {
+		ledger := 1095 + uint32(i/200)
+		h := fmt.Sprintf("hot%04d", i)
+		f.events = append(f.events, rpc.Event{TxHash: h, Ledger: ledger, ContractID: contract})
+		f.txs[h] = tx(h, ledger, contract+"|count")
+	}
+	report, err := Collect(context.Background(), f, Options{Contract: contract, Limit: 500, Decode: decode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Transactions) != 500 || report.Transactions[0].Ledger != 1099 || report.Transactions[499].Ledger != 1097 {
+		t.Fatalf("%d replayed, from %d to %d", len(report.Transactions), report.Transactions[0].Ledger, report.Transactions[len(report.Transactions)-1].Ledger)
+	}
+}
+
+func TestASpanTooDenseForThePagesLeftIsNarrowedToPartOfOneLedger(t *testing.T) {
+	// 3,000 events in every one of ledgers 1096–1100: more than all 50 pages
+	// in any span but a single ledger, and more than the pages left by then
+	// even in one.
+	f := busy(0, 1, nil)
+	for l := uint32(1096); l <= 1100; l++ {
+		for i := range 3000 {
+			h := fmt.Sprintf("hot%d-%04d", l, i)
+			f.events = append(f.events, rpc.Event{TxHash: h, Ledger: l, ContractID: contract})
+			f.txs[h] = tx(h, l, contract+"|count")
+		}
+	}
+	report, err := Collect(context.Background(), f, Options{Contract: contract, Limit: 20, Decode: decode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Transactions) != 20 || report.Transactions[19].Ledger != 1100 {
+		t.Fatalf("report: %d replayed", len(report.Transactions))
+	}
+	if f.eventPages > eventPages {
+		t.Fatalf("%d getEvents pages, over the bound of %d", f.eventPages, eventPages)
+	}
+	const scanned = "events read for the newest 1 of the window's 101 ledgers (1100–1100), ledger 1100 only in part"
+	if s := report.Summary(); !strings.Contains(s, scanned) {
+		t.Fatalf("summary %q does not say %q", s, scanned)
+	}
+}
+
+func TestAQuietContractReadsTheWholeWindowAndSaysNothingMore(t *testing.T) {
+	f := busy(3, 1, []uint32{1099})
+	report, err := Collect(context.Background(), f, Options{Contract: contract, Limit: 20, Decode: decode})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Transactions) != 4 || report.EventsFrom != report.From {
+		t.Fatalf("%d replayed, events from %d", len(report.Transactions), report.EventsFrom)
+	}
+	if s := report.Summary(); strings.Contains(s, "events read for") {
+		t.Fatalf("summary %q", s)
 	}
 }
