@@ -3,11 +3,14 @@ package cmd
 import (
 	"encoding/json"
 	"encoding/xml"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/blockchain-maxis/signet/cli/internal/bundle"
 	"github.com/blockchain-maxis/signet/cli/internal/exitcode"
 	"github.com/blockchain-maxis/signet/cli/internal/jsonschema"
 )
@@ -180,18 +183,50 @@ func TestDevCIRunsABundleOffline(t *testing.T) {
 
 // e2eBundle is the registry bundle the sandbox e2e job (#641) runs signet
 // dev --ci on, built from packages/contracts/identity-registry, with no
-// network: a p29 fork, as the source builds for protocol 29. SIGNET_UPDATE_BUNDLES=1 rewrites it from a fresh fixture session.
+// network: a p30 fork (#1191). SIGNET_UPDATE_BUNDLES=1 rewrites it from a fresh fixture session.
 var e2eBundle = filepath.Join("..", "..", "..", "sandbox", "testdata", "registry.bundle.json")
+
+// e2eReservation is the registry's persistent DataKey::Reservation("e2e-ci")
+// as a base64 LedgerKey. The session below replays the fixture wasm, which
+// predates reservations (#982), so its claim never reads that key. The e2e
+// job's source build does, and offline it fails with fetch_failed on any key
+// the bundle doesn't hold. So the bundle records it as absent too, as #982
+// added it by hand.
+const e2eReservation = "AAAABgAAAAEkVJ0dfCUbS+muuiL8rmRUioX7jeL9k0Y+hV4EQDfLRAAAABAAAAABAAAAAgAAAA8AAAALUmVzZXJ2YXRpb24AAAAADgAAAAZlMmUtY2kAAAAAAAE="
+
+// withAbsent is the bundle raw with key added to its absent keys, rehashed.
+func withAbsent(t *testing.T, raw []byte, key string) []byte {
+	t.Helper()
+	var b bundle.Bundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(b.Absent, key) {
+		b.Absent = append(b.Absent, key)
+		slices.Sort(b.Absent)
+	}
+	hash, err := bundle.Hash(&b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.BundleHash = hash
+	out, err := bundle.Encode(&b, math.MaxInt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
 
 func TestTheE2EBundleRunsOfflineOnTheRegistry(t *testing.T) {
 	e := newCallEnv(t)
 	committed, _ := filepath.Abs(e2eBundle)
 	if os.Getenv("SIGNET_UPDATE_BUNDLES") == "1" {
-		// The registry's source builds for protocol 29 (soroban-sdk 29), so
-		// the fork is a p29 ledger; and a source build costs more than the
-		// deployed one, so the calls expect ok rather than unchanged.
+		// The fork is a p30 ledger, the protocol the networks run (#1191):
+		// a p30 host runs the registry's soroban-sdk 29 build. A source build
+		// costs more than the deployed one, so the calls expect ok rather
+		// than unchanged.
 		e.rpc.mu.Lock()
-		e.rpc.override["getLatestLedger"] = map[string]any{"id": "x", "protocolVersion": 29, "sequence": 4887004, "closeTime": "1790458607"}
+		e.rpc.override["getLatestLedger"] = map[string]any{"id": "x", "protocolVersion": 30, "sequence": 4887004, "closeTime": "1790458607"}
 		e.rpc.mu.Unlock()
 		fresh := exportRegistrySessionWith(t, e, ""+
 			"\n[[call]]\nname = \"count\"\nfunction = \"count\"\nargs = {}\nexpect = \"ok\"\n"+
@@ -202,6 +237,7 @@ func TestTheE2EBundleRunsOfflineOnTheRegistry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		raw = withAbsent(t, raw, e2eReservation)
 		if err := os.MkdirAll(filepath.Dir(committed), 0o755); err != nil {
 			t.Fatal(err)
 		}

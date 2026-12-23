@@ -379,7 +379,7 @@ pub fn type_name(def: &ScSpecTypeDef) -> String {
         ScSpecTypeDef::String => "String".into(),
         ScSpecTypeDef::Symbol => "Symbol".into(),
         ScSpecTypeDef::Address => "Address (G… or C…)".into(),
-        ScSpecTypeDef::MuxedAddress => "MuxedAddress (G…, M… or C…)".into(),
+        ScSpecTypeDef::MuxedAddress => super::MUXED_ADDRESS_FORMS.into(),
     }
 }
 
@@ -612,21 +612,27 @@ impl Spec {
                 _ => return Err(mismatch(path, "Address (G… or C…)", v)),
             },
             ScSpecTypeDef::MuxedAddress => match v {
-                Value::String(s) => match ScAddress::from_str(s) {
-                    Ok(
-                        a @ (ScAddress::Account(_)
-                        | ScAddress::MuxedAccount(_)
-                        | ScAddress::Contract(_)),
-                    ) => ScVal::Address(a),
-                    _ => {
-                        return Err(arg_error(
-                            path,
-                            "MuxedAddress (G…, M… or C…)",
-                            format!("{s:?}"),
-                        ))
+                Value::String(s) => match super::muxed_contract(s) {
+                    Ok(Some(a)) => ScVal::Address(a),
+                    Err(why) => {
+                        return Err(arg_error(path, super::MUXED_ADDRESS_FORMS, why.to_string()))
                     }
+                    Ok(None) => match ScAddress::from_str(s) {
+                        Ok(
+                            a @ (ScAddress::Account(_)
+                            | ScAddress::MuxedAccount(_)
+                            | ScAddress::Contract(_)),
+                        ) => ScVal::Address(a),
+                        _ => {
+                            return Err(arg_error(
+                                path,
+                                super::MUXED_ADDRESS_FORMS,
+                                format!("{s:?}"),
+                            ))
+                        }
+                    },
                 },
-                _ => return Err(mismatch(path, "MuxedAddress (G…, M… or C…)", v)),
+                _ => return Err(mismatch(path, super::MUXED_ADDRESS_FORMS, v)),
             },
             ScSpecTypeDef::Option(o) => match v {
                 Value::Null => ScVal::Void,
@@ -1605,7 +1611,16 @@ impl Spec {
                     quoted(text)?
                 }
             }
-            ScVal::Address(a) => format!("address:{}", quoted(a.to_string())?),
+            // A W… only reads back as a MuxedAddress (protocol 30).
+            ScVal::Address(a) => {
+                let text = a.to_string();
+                let kind = if text.starts_with('W') {
+                    "muxedAddress"
+                } else {
+                    "address"
+                };
+                format!("{kind}:{}", quoted(text)?)
+            }
             ScVal::U32(n) => format!("u32:{n}"),
             ScVal::I32(n) => format!("i32:{n}"),
             ScVal::U64(n) => format!("u64:\"{n}\""),
@@ -1686,6 +1701,7 @@ fn primitive(name: &str) -> Option<ScSpecTypeDef> {
         "symbol" => ScSpecTypeDef::Symbol,
         "bytes" => ScSpecTypeDef::Bytes,
         "address" => ScSpecTypeDef::Address,
+        "muxedAddress" => ScSpecTypeDef::MuxedAddress,
         _ => return None,
     })
 }
@@ -2097,6 +2113,46 @@ mod tests {
             json!({ "who": "CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN" }),
         );
         round_trip(&spec, "when", json!({ "at": "1790000000", "lasts": "60" }));
+    }
+
+    /// The contract of 32 zero bytes, muxed with id 1.
+    const W_ADDRESS: &str = "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U";
+
+    fn takes_muxed_address() -> Spec {
+        Spec {
+            entries: vec![ScSpecEntry::FunctionV0(ScSpecFunctionV0 {
+                doc: "".try_into().unwrap(),
+                name: "send".try_into().unwrap(),
+                inputs: vec![soroban_env_host::xdr::ScSpecFunctionInputV0 {
+                    doc: "".try_into().unwrap(),
+                    name: "to".try_into().unwrap(),
+                    type_: ScSpecTypeDef::MuxedAddress,
+                }]
+                .try_into()
+                .unwrap(),
+                outputs: vec![].try_into().unwrap(),
+            })],
+        }
+    }
+
+    #[test]
+    fn muxed_contract_addresses_need_protocol_30() {
+        let spec = takes_muxed_address();
+        let args = json!({ "to": W_ADDRESS });
+        if super::super::LEDGER_PROTOCOL >= 30 {
+            round_trip(&spec, "send", args);
+            let val = spec
+                .encode_args("send", &json!({ "to": W_ADDRESS }))
+                .unwrap();
+            let key = spec.key_expression(&val[0]).unwrap();
+            assert_eq!(key, format!("muxedAddress:\"{W_ADDRESS}\""));
+            assert_eq!(spec.storage_val(&key, "key").unwrap(), val[0]);
+        } else {
+            let Err(err) = spec.encode_args("send", &args) else {
+                panic!("a W… address encoded before protocol 30");
+            };
+            assert!(format!("{err:?}").contains("protocol 30"), "{err:?}");
+        }
     }
 
     const BASE64_32: &str = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=";
