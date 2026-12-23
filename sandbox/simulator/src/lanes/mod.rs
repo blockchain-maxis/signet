@@ -46,13 +46,6 @@ pub struct SnapshotEntryBytes {
 }
 #[cfg(feature = "lane-p29")]
 pub mod p29;
-
-/// Deliberately broken, to show the sandbox-lanes matrix catches it (#1193):
-/// gated on one lane, it needs a second, so it builds with every lane and
-/// with lane-p28 alone it does not. Reverted in the next commit.
-#[cfg(feature = "lane-p28")]
-#[allow(dead_code)]
-pub const BROKEN_NEEDS_TWO_LANES: u32 = p29::LEDGER_PROTOCOL;
 #[cfg(feature = "lane-p30")]
 pub mod p30;
 
