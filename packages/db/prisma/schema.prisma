@@ -373,3 +373,19 @@ model ApiKey {
   @@index([prefix])
 }
 
+
+// One row per `attested` event of the attestation registry. The contract forgets revoked and
+// evicted records and RPC keeps events only briefly, so this is where a verdict keeps its
+// signing transaction.
+model AttestationEvent {
+  id        String   @id // RPC event id
+  network   String
+  wasmHash  String
+  verifier  String
+  method    String
+  txHash    String
+  ledger    Int
+  createdAt DateTime @default(now())
+
+  @@index([network, wasmHash])
+}
