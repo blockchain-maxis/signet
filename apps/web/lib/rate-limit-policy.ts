@@ -63,6 +63,10 @@ export const LIMITS = {
   read: 60,
   /** Public v1 REST API read-only endpoints (anonymous per-IP budget). */
   v1Read: 60,
+  /** Verify and provenance: a simulation, an event query and third-party fetches per call. */
+  v1Verify: 30,
+  /** Evidence: one call can do that for up to 20 contracts. */
+  v1Evidence: 6,
   /**
    * Public v1 REST API read-only endpoints (keyed tier, higher budget).
    * Configurable via API_KEY_RATE_LIMIT_PER_MIN env var (default: 300).
