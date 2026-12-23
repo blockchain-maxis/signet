@@ -548,6 +548,19 @@ reconcile sweep (see §Cold start) already rebuilds the bindings from contract s
 next tick, and its `count()` cross-check tells you whether an archival backfill is worth
 the trouble.
 
+### Backfill verifier attestations
+
+*(Draft — finalized once `#1219` and `#1126` merge.)*
+
+```bash
+pnpm --filter @signet/indexer backfill:attestations --from-state --hashes-from-db
+pnpm --filter @signet/indexer backfill:attestations --from-state --hashes-file hashes.txt
+pnpm --filter @signet/indexer backfill:attestations --from-ledger <N>
+```
+
+- **`--from-state`**: reads `list_verifiers` and `list(wasm_hash)` directly from the attestation registry. Rows inserted from contract state use the id `state:{wasmHash}:{verifier}:{method}:{ledger}` and carry no transaction hash. Existing event-sourced rows at the same `(verifier, method, ledger)` are left untouched; rows no longer present on-chain are marked with `revokedAt` (`reconcile.removed`).
+- **`--from-ledger N`**: checks RPC `getHealth().oldestLedger` before replaying events. If `N` is older than the RPC's retained window, exits `1` naming both numbers and advising pointing `INDEXER_RPC_URL` at an archival provider.
+
 **Backfill operations** — make the operations worker read a wallet's history again, for
 example after raising `INDEXER_OPERATIONS_RETENTION_DAYS`:
 
