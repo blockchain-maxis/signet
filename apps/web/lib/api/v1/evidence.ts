@@ -21,14 +21,12 @@ export type EvidenceFlag =
 export const FLAG_TEXT: Readonly<Record<EvidenceFlag, string>> = {
   factory_created:
     'This contract was created by another contract (a factory), so the deployer wallet cannot be proven directly.',
-  creator_unknown:
-    'Signet could not determine which account or contract created this contract.',
+  creator_unknown: 'Signet could not determine which account or contract created this contract.',
   not_indexed:
     'This contract is not indexed in the database, so 30-day activity counts are unavailable.',
   activity_window_partial:
     '30-day activity counts cover only a partial window or represent a lower bound.',
-  testnet_only:
-    'This evidence was read from a non-mainnet network.',
+  testnet_only: 'This evidence was read from a non-mainnet network.',
   not_deployed_by_applicant:
     'The contract creator does not match any wallet bound to the applicant handle.',
 };
@@ -151,7 +149,13 @@ async function mapWithConcurrency<T, R>(
 
 export type EvidenceResult =
   | { ok: true; data: EvidenceResponse }
-  | { ok: false; status: 400 | 404 | 503; code: string; message: string; details?: Record<string, unknown> };
+  | {
+      ok: false;
+      status: 400 | 404 | 503;
+      code: string;
+      message: string;
+      details?: Record<string, unknown>;
+    };
 
 const NO_ACTIVITY: EvidenceActivity = {
   invocations30d: null,

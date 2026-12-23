@@ -125,11 +125,7 @@ test('duplicate IDs collapse into one entry', async () => {
 });
 
 test('unbound handle returns 404', async () => {
-  const res = await getEvidence(
-    'nobody',
-    C1,
-    baseDeps({ resolveHandle: async () => null }),
-  );
+  const res = await getEvidence('nobody', C1, baseDeps({ resolveHandle: async () => null }));
   assert.equal(res.ok, false);
   if (!res.ok) assert.equal(res.status, 404);
 });
