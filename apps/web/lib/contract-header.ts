@@ -17,7 +17,11 @@
 
 import type { AttributedContract } from './contract-attribution.ts';
 import { formatDate } from './format-date.ts';
-import { stellarExpertAccountUrl, stellarExpertContractUrl, stellarExpertTxUrl } from './network.ts';
+import {
+  stellarExpertAccountUrl,
+  stellarExpertContractUrl,
+  stellarExpertTxUrl,
+} from './network.ts';
 
 export type WasmHashState = 'live' | 'archived' | 'indexed' | 'unavailable';
 
@@ -73,7 +77,9 @@ export function explorerFor(network: string): string {
 }
 
 export function truncateMiddle(value: string, head: number, tail: number): string {
-  return value.length <= head + tail + 3 ? value : `${value.slice(0, head)}...${value.slice(-tail)}`;
+  return value.length <= head + tail + 3
+    ? value
+    : `${value.slice(0, head)}...${value.slice(-tail)}`;
 }
 
 function wasmField(
@@ -86,7 +92,12 @@ function wasmField(
   if (live && archived) {
     // The entry still holds a hash, but it is the last one recorded, not a
     // current reading: nothing can have changed it while the instance is expired.
-    return { state: 'archived', hash: live, label: 'last recorded on the ledger (archived)', note: null };
+    return {
+      state: 'archived',
+      hash: live,
+      label: 'last recorded on the ledger (archived)',
+      note: null,
+    };
   }
   if (live) {
     const upgraded = indexed !== null && indexed.toLowerCase() !== live.toLowerCase();
@@ -142,7 +153,12 @@ export function buildHeaderModel(
         }
       : null,
     wasm: {
-      ...wasmField(attributed.wasmHash, liveWasmHash, opts.indexedAsOf ?? null, opts.archived === true),
+      ...wasmField(
+        attributed.wasmHash,
+        liveWasmHash,
+        opts.indexedAsOf ?? null,
+        opts.archived === true,
+      ),
       ...(opts.upgradedNote !== undefined ? { upgradedNote: opts.upgradedNote } : {}),
     },
     deployTx: {

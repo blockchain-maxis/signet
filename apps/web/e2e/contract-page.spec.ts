@@ -104,7 +104,9 @@ test.describe('contract page @db', () => {
   test('the header links to the verdict page for its address (#1169)', async ({ page }) => {
     await page.goto(base(FIXTURE_HANDLE, CONTRACT_A));
     await expect(
-      page.getByTestId('contract-header').getByRole('link', { name: 'See who verified this code →' }),
+      page
+        .getByTestId('contract-header')
+        .getByRole('link', { name: 'See who verified this code →' }),
     ).toHaveAttribute('href', `/verify/${CONTRACT_A}`);
   });
 

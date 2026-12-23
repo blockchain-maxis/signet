@@ -15,11 +15,20 @@ const contract = (wasmHash: string | null, network = 'testnet'): AttributedContr
   wasmHash,
 });
 
-const opts = { handle: 'aquawolf', configuredNetwork: 'testnet', indexedAsOf: '2026-03-10T12:00:00.000Z' };
+const opts = {
+  handle: 'aquawolf',
+  configuredNetwork: 'testnet',
+  indexedAsOf: '2026-03-10T12:00:00.000Z',
+};
 
 test('live only: shows the live hash, labelled as read from the ledger', () => {
   const { wasm } = buildHeaderModel(contract(null), NEW, opts);
-  assert.deepEqual(wasm, { state: 'live', hash: NEW, label: 'current, read from ledger', note: null });
+  assert.deepEqual(wasm, {
+    state: 'live',
+    hash: NEW,
+    label: 'current, read from ledger',
+    note: null,
+  });
 });
 
 test('indexed only: shows the indexed hash with its date', () => {
@@ -31,7 +40,10 @@ test('indexed only: shows the indexed hash with its date', () => {
 });
 
 test('indexed only without a check date: says "as last indexed", never a made-up date', () => {
-  const { wasm } = buildHeaderModel(contract(OLD), null, { handle: 'a', configuredNetwork: 'testnet' });
+  const { wasm } = buildHeaderModel(contract(OLD), null, {
+    handle: 'a',
+    configuredNetwork: 'testnet',
+  });
   assert.equal(wasm.label, 'as last indexed');
 });
 
@@ -101,7 +113,7 @@ test('archived: the header says "archived on {network}" and the hash is labelled
   assert.equal(m.wasm.note, null, 'no "upgraded" claim from an expired entry');
 });
 
-test('archived: names the contract\'s own network, not the one this deployment serves', () => {
+test("archived: names the contract's own network, not the one this deployment serves", () => {
   const m = buildHeaderModel(contract(OLD, 'mainnet'), OLD, { ...opts, archived: true });
   assert.equal(m.archived?.label, 'archived on mainnet');
 });
@@ -126,7 +138,6 @@ test('upgradedNote: included on wasm field when provided', () => {
   });
   assert.equal(m.wasm.upgradedNote, 'upgraded 1 time since 1 Mar 2026');
 });
-
 
 test('verify: the header links to the verdict page for the contract address', () => {
   const m = buildHeaderModel(contract(OLD), null, opts);

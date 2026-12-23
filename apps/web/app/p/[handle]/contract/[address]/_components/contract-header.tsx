@@ -50,10 +50,7 @@ export async function ContractHeader({
 
   return (
     <section aria-label="Contract details" data-testid="contract-header">
-      <dl
-        className="divide-y divide-[#1f1d19] border-y border-[#1f1d19]"
-        style={MONO}
-      >
+      <dl className="divide-y divide-[#1f1d19] border-y border-[#1f1d19]" style={MONO}>
         <Row label="Address">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="break-all">
@@ -113,7 +110,10 @@ export async function ContractHeader({
               />
             </div>
           ) : null}
-          <p className={m.wasm.hash ? 'text-[#8a8779]' : 'text-[#f5f4ee]'} data-testid="contract-wasm-source">
+          <p
+            className={m.wasm.hash ? 'text-[#8a8779]' : 'text-[#f5f4ee]'}
+            data-testid="contract-wasm-source"
+          >
             {m.wasm.label}
           </p>
           {m.wasm.note && <p className="mt-1 text-[#b8b5a8]">{m.wasm.note}</p>}
