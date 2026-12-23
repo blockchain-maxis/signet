@@ -289,10 +289,45 @@ requires a restart.
 | `INDEXER_PRUNE_INTERVAL_MS`         | `3600000`                                              | Interval between background pruning passes in milliseconds (default: 1h). Must be an integer of at least `60000` (1 min).                                                                         |
 | `INDEXER_EXECUTABLE_REFRESH_MS`     | `21600000`                                             | Interval between executable refresh passes in milliseconds (default: 6h). Must be an integer of at least `60000` (1 min).                                                                         |
 | `INDEXER_LIVENESS_FILE`             | `/tmp/indexer-alive`                                   | File path written at the end of every tick, whose mtime is read by Docker `HEALTHCHECK`.                                                                                                           |
+| `INDEXER_LIVENESS_MAX_AGE_MS`       | `120000`                                               | How long without a finished tick before the indexer counts as unhealthy, for the Docker `HEALTHCHECK` and `GET /healthz`. Must be an integer of at least `1000`.                                |
+| `INDEXER_METRICS_PORT`              | unset (off)                                            | Port for the opt-in [metrics endpoint](#metrics): `GET /metrics` and `GET /healthz`. `0` picks a free port. Must be an integer from `0` to `65535`.                                             |
+| `INDEXER_METRICS_HOST`              | `127.0.0.1`                                            | Address the metrics endpoint binds to. Set `0.0.0.0` only where a scraper on another host needs it and the port is not public.                                                                |
 
 > The indexer reads `INDEXER_HORIZON_URL` / `INDEXER_RPC_URL`, **not** the
 > `STELLAR_HORIZON_URL` / `SOROBAN_RPC_URL` pair used by the web app and the deploy
 > script. Setting only the latter leaves the indexer silently pointed at testnet.
+
+### Metrics
+
+The `tick.summary` line ([§5](#5-reading-the-logs)) needs a log pipeline before it can be
+graphed or alerted on. Where there is none, set `INDEXER_METRICS_PORT` and the indexer serves
+the same numbers from `node:http` (no extra dependency), bound to `INDEXER_METRICS_HOST`:
+
+- `GET /metrics`: the Prometheus text format (`text/plain; version=0.0.4`).
+- `GET /healthz`: `200` when the last tick finished within `INDEXER_LIVENESS_MAX_AGE_MS`,
+  `503` before the first tick and once one is overdue. The body is
+  `{"ok","lastTickAgeMs","maxAgeMs"}`. Like the liveness file, it says the loop is turning,
+  not that the workers succeeded.
+
+Everything is in memory and starts from zero on a restart. With the endpoint off nothing is
+counted, and the extra cursor-lag read below is not made.
+
+| Metric                                                     | Type    | Meaning                                                                                                             |
+| ---------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| `signet_indexer_ticks_total`                               | counter | Ticks finished.                                                                                                     |
+| `signet_indexer_tick_duration_seconds`                     | gauge   | How long the last tick took (`durationMs` of `tick.summary`).                                                       |
+| `signet_indexer_last_tick_timestamp_seconds`               | gauge   | Unix time the last tick finished. `time() - this` is the staleness `/healthz` checks.                              |
+| `signet_indexer_<count>_total`                             | counter | One per `tick.summary` count, summed over ticks: `wallets_scanned`, `events_decoded`, `contracts_found`, `wallets_stopped`, `ops_upserted`, `invocations_upserted`, `gaps_recorded`, `snapshots_written`, `wasm_changed`, `ops_pruned`, `snapshots_pruned`, `invocations_pruned`, `pairings_pruned`, `gaps_pruned`. |
+| `signet_indexer_worker_failures_total{worker}`             | counter | Calls of each worker that threw (`worker.failed`), `0` for every worker that ran. `worker="cursor"` is the save of the `main` cursor. |
+| `signet_indexer_worker_last_success_timestamp_seconds{worker}` | gauge | Unix time each worker last finished without throwing.                                                             |
+| `signet_indexer_cursor_lag_ledgers{cursor}`                | gauge   | Soroban RPC's latest ledger minus each `IndexerCursor.lastLedger`, read after every tick. A failed read logs `metrics.cursorLagFailed` and keeps the last values. |
+
+Good first alerts: `time() - signet_indexer_last_tick_timestamp_seconds > 120`,
+`increase(signet_indexer_worker_failures_total[15m]) > 0`, and a
+`signet_indexer_cursor_lag_ledgers` that keeps growing.
+
+The endpoint has no authentication. Keep it on `127.0.0.1`, or on a private network that
+only the scraper can reach. The Dockerfile leaves `EXPOSE` commented out for that reason.
 
 ---
 
@@ -464,6 +499,9 @@ worker deleted.
 | `prune.pairings_failed`                            | **error**                     | Deleting expired unlinked pairings failed.                                                                                                                                     | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.gaps_failed`                                | **error**                     | Deleting `ContractInvocationGap` rows detected before the operations retention cutoff failed.                                                                                  | Check database connectivity and permissions. Retries next tick.                                                         |
 | `liveness.writeFailed`                             | **warn**                      | Writing liveness heartbeat file (`INDEXER_LIVENESS_FILE`) failed. Indexing continues unaffected.                                                                                | Check write permissions and available disk space at the configured path.                                                |
+| `metrics.listening`                                | info                          | The [metrics endpoint](#metrics) is serving; fields `host`, `port`.                                                                                                             | —                                                                                                                       |
+| `metrics.cursorLagFailed`                          | **warn**                      | Reading the latest ledger or the cursors for `signet_indexer_cursor_lag_ledgers` failed. The previous values stay.                                                             | Same causes as a failing attestation worker: Soroban RPC or the database.                                              |
+| `metrics.closeFailed`                              | **warn**                      | Closing the metrics endpoint at shutdown failed. Shutdown continues.                                                                                                            | —                                                                                                                       |
 | `activity.storeFailed` | **warn** | Reading invocations or writing the snapshot failed for one contract; **nothing is written** for it this tick. | Self-heals next tick; persistent means a database problem. |
 | `worker.failed`                                    | **error**                     | A worker threw. Carries `worker` and `error`. It counts as zero this tick and is named in `failedWorkers`; the workers after it still run.                                     | Read `error`. It clears when the cause does; a repeat with no outage behind it is a bug.                                |
 | `tick.pendingCheckFailed`                          | **warn**                      | The check for a just-linked wallet, made every 2 s between ticks, could not query the database. The sleep carries on.                                                          | Isolated → ignore. Repeating → the database is unreachable; the next tick says so too.                                  |

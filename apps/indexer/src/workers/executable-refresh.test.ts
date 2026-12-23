@@ -25,6 +25,9 @@ const CONFIG: IndexerConfig = {
   invocationsMaxPerContract: 1000,
   pruneIntervalMs: 3_600_000,
   executableRefreshIntervalMs: 21_600_000, // 6h
+  metricsPort: null,
+  metricsHost: '127.0.0.1',
+  livenessMaxAgeMs: 120_000,
 };
 
 interface VersionRecord {
