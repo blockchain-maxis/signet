@@ -1,7 +1,8 @@
-import { Contract, xdr, type rpc } from '@stellar/stellar-sdk';
+import { Contract, rpc, xdr } from '@stellar/stellar-sdk';
 import { logger } from '../logger.js';
 import type { IndexerConfig } from '../config.js';
 import { decodeInstanceExecutable, type LedgerEntryLike } from '../contract-executable.js';
+import { ledgerEntryToLedgerKey } from './invocations.js';
 
 export interface ExecutableRefreshContract {
   id: string;
@@ -47,9 +48,37 @@ export interface ExecutableRefreshStore {
         contractId: string;
         wasmHash: string;
         observedLedger: number;
-      };
+      } & Partial<WasmVersionAttribution>;
     }) => Promise<unknown>;
   };
+  contractInvocation: {
+    findMany: (args: {
+      where: {
+        contractId: string;
+        successful: true;
+        createdAt?: { gt: Date };
+        changed: { array_contains: string[] };
+      };
+      orderBy: [{ ledger: 'desc' }, { createdAt: 'desc' }];
+      take: number;
+      select: { txHash: true; ledger: true; sourceAccount: true };
+    }) => Promise<UpgradeCandidate[]>;
+  };
+}
+
+/** A captured transaction that wrote the contract's instance entry. */
+export interface UpgradeCandidate {
+  txHash: string;
+  ledger: number;
+  sourceAccount: string;
+}
+
+/** Who put a wasm version there, as stored on `ContractWasmVersion`. */
+export interface WasmVersionAttribution {
+  upgradeTxHash: string;
+  upgradeLedger: number;
+  upgradedBy: string;
+  attribution: 'deploy' | 'invocation';
 }
 
 export interface ExecutableRefreshResult {
@@ -58,9 +87,16 @@ export interface ExecutableRefreshResult {
   missingEntries: number;
 }
 
-export type SorobanRpcLike = Pick<rpc.Server, 'getLedgerEntries'>;
+export type SorobanRpcLike = Pick<rpc.Server, 'getLedgerEntries' | 'getTransaction'>;
 
 const BATCH_SIZE = 100;
+
+/**
+ * The most captured transactions fetched to attribute one upgrade. Each costs a
+ * `getTransaction`; an upgrade sits among the newest writes to the instance
+ * entry, so a handful is enough, and more only delays the tick.
+ */
+export const MAX_UPGRADE_CANDIDATES = 10;
 
 /**
  * Decode a WASM hash hex string from a Soroban LedgerEntryData if it is a WASM contract instance.
@@ -77,6 +113,159 @@ export function extractWasmHash(entryData: xdr.LedgerEntryData): string | null {
   } catch {
     // Non-instance or unexpected shape
   }
+  return null;
+}
+
+/**
+ * The instance entry's wasm hash before and after one transaction, read from
+ * its result meta: the `ledgerEntryState` that precedes a change is the entry
+ * before it, and the last created, updated or restored entry is the entry
+ * after. Null when the transaction did not change the entry, or the meta does
+ * not decode.
+ */
+export function instanceWasmChange(
+  metaXdr: string | xdr.TransactionMeta,
+  instanceKeyB64: string,
+): { before: string | null; after: string | null } | null {
+  try {
+    const meta =
+      typeof metaXdr === 'string' ? xdr.TransactionMeta.fromXDR(metaXdr, 'base64') : metaXdr;
+    let body: xdr.TransactionMetaV3 | xdr.TransactionMetaV4;
+    switch (meta.switch()) {
+      case 3:
+        body = meta.v3();
+        break;
+      case 4:
+        body = meta.v4();
+        break;
+      default:
+        return null;
+    }
+    const changes = [
+      ...body.txChangesBefore(),
+      ...body.operations().flatMap((op) => op.changes()),
+      ...body.txChangesAfter(),
+    ];
+
+    let before: string | null | undefined;
+    let after: string | null | undefined;
+    const isInstance = (entry: xdr.LedgerEntry) =>
+      ledgerEntryToLedgerKey(entry).toXDR('base64') === instanceKeyB64;
+
+    for (const ch of changes) {
+      switch (ch.switch().name) {
+        case 'ledgerEntryState': {
+          const entry = ch.state();
+          // The first state seen is the entry as the transaction found it.
+          if (before === undefined && isInstance(entry)) before = extractWasmHash(entry.data());
+          break;
+        }
+        case 'ledgerEntryCreated':
+        case 'ledgerEntryUpdated':
+        case 'ledgerEntryRestored': {
+          const name = ch.switch().name;
+          const entry =
+            name === 'ledgerEntryCreated'
+              ? ch.created()
+              : name === 'ledgerEntryUpdated'
+                ? ch.updated()
+                : ch.restored();
+          if (isInstance(entry)) {
+            after = extractWasmHash(entry.data());
+            if (name !== 'ledgerEntryUpdated' && before === undefined) before = null;
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+
+    if (after === undefined) return null;
+    return { before: before ?? null, after };
+  } catch (err) {
+    logger.debug({ error: String(err) }, 'executableRefresh.metaUndecodable');
+    return null;
+  }
+}
+
+/**
+ * Finds the captured transaction that changed the contract to `newHash`.
+ *
+ * Candidates are the contract's successful invocations since the last check
+ * whose changed keys include the instance entry, newest first. A match on the
+ * key alone is not enough: instance-storage writes touch the same entry. A
+ * candidate is confirmed only when its result meta shows the executable was not
+ * `newHash` before the transaction and is `newHash` after it. Checking the
+ * "after" side alone would credit any storage write made after the upgrade.
+ *
+ * Returns null when nothing confirms, and on any RPC failure: an attribution
+ * is never guessed.
+ */
+export async function attributeUpgrade(
+  rpcClient: Pick<SorobanRpcLike, 'getTransaction'>,
+  store: Pick<ExecutableRefreshStore, 'contractInvocation'>,
+  contract: ExecutableRefreshContract,
+  instanceKeyB64: string,
+  newHash: string,
+): Promise<WasmVersionAttribution | null> {
+  let candidates: UpgradeCandidate[];
+  try {
+    candidates = await store.contractInvocation.findMany({
+      where: {
+        contractId: contract.id,
+        successful: true,
+        ...(contract.wasmHashCheckedAt ? { createdAt: { gt: contract.wasmHashCheckedAt } } : {}),
+        changed: { array_contains: [instanceKeyB64] },
+      },
+      orderBy: [{ ledger: 'desc' }, { createdAt: 'desc' }],
+      take: MAX_UPGRADE_CANDIDATES,
+      select: { txHash: true, ledger: true, sourceAccount: true },
+    });
+  } catch (err) {
+    logger.warn(
+      { contract: contract.address, error: String(err) },
+      'executableRefresh.attributionFailed',
+    );
+    return null;
+  }
+
+  for (const candidate of candidates) {
+    let tx: Awaited<ReturnType<SorobanRpcLike['getTransaction']>>;
+    try {
+      tx = await rpcClient.getTransaction(candidate.txHash);
+    } catch (err) {
+      logger.warn(
+        { contract: contract.address, txHash: candidate.txHash, error: String(err) },
+        'executableRefresh.attributionFailed',
+      );
+      return null;
+    }
+    // A newer candidate that cannot be read could be the upgrade, so an older
+    // match would be a guess.
+    if (tx.status !== rpc.Api.GetTransactionStatus.SUCCESS || !tx.resultMetaXdr) {
+      logger.warn(
+        { contract: contract.address, txHash: candidate.txHash, status: tx.status },
+        'executableRefresh.attributionFailed',
+      );
+      return null;
+    }
+
+    const change = instanceWasmChange(tx.resultMetaXdr, instanceKeyB64);
+    if (change && change.after === newHash && change.before !== newHash) {
+      return {
+        upgradeTxHash: candidate.txHash,
+        upgradeLedger: candidate.ledger,
+        upgradedBy: candidate.sourceAccount,
+        attribution: 'invocation',
+      };
+    }
+  }
+
+  logger.info(
+    { contract: contract.address, to: newHash, candidates: candidates.length },
+    'executableRefresh.upgradeUnattributed',
+  );
   return null;
 }
 
@@ -189,6 +378,8 @@ export async function runExecutableRefreshWorker(
               'deployments.wasmChanged',
             );
 
+            const attribution = await attributeUpgrade(rpcClient, store, contract, keyB64, newHash);
+
             // Version row first (idempotent upsert on the unique key, so a
             // rollback to an earlier hash adds no row), then the Contract row.
             // If the second write fails, the next tick still sees the old hash,
@@ -206,6 +397,7 @@ export async function runExecutableRefreshWorker(
                 contractId: contract.id,
                 wasmHash: newHash,
                 observedLedger: latestLedger,
+                ...attribution,
               },
             });
 
