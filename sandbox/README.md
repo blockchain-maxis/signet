@@ -16,7 +16,7 @@ killing the process.
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `simulator/` | The `signet-simulator` binary, over a library (`src/lib.rs`) the fuzz targets also drive                                                                          |
 | `protocol/`  | JSON Schemas (`schema/v1/`) and golden NDJSON transcripts for every message in `docs/CLI_RUST_BRIDGE.md`; `check-transcripts.mjs` validates one against the other |
-| `fuzz/`      | cargo-fuzz targets and their seed corpus ([Fuzzing](#fuzzing)); excluded from default members, so plain `cargo` skips it                                         |
+| `fuzz/`      | cargo-fuzz targets and their seed corpus ([Fuzzing](#fuzzing)); excluded from default members, so plain `cargo` skips it                                          |
 
 ## Message loop
 
@@ -73,11 +73,11 @@ people wrote, so its parsers are fuzzed (#525). Three
 [cargo-fuzz](https://rust-fuzz.github.io/book/cargo-fuzz.html) targets in
 `fuzz/`, whose bodies live in `simulator/src/fuzzing.rs`:
 
-| Target | Input |
-| --- | --- |
-| `framing` | arbitrary bytes into the NDJSON line reader |
-| `dispatch` | arbitrary lines into the envelope dispatcher, after the handshake, with a stub ledger (every fetch finds the stream closed) |
-| `xdr_params` | arbitrary bytes as every request parameter that decodes XDR, in one of the lanes (the first byte picks) |
+| Target       | Input                                                                                                                       |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `framing`    | arbitrary bytes into the NDJSON line reader                                                                                 |
+| `dispatch`   | arbitrary lines into the envelope dispatcher, after the handshake, with a stub ledger (every fetch finds the stream closed) |
+| `xdr_params` | arbitrary bytes as every request parameter that decodes XDR, in one of the lanes (the first byte picks)                     |
 
 cargo-fuzz needs a nightly toolchain:
 
