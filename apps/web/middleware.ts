@@ -16,6 +16,8 @@ import { resolveRewriteTarget } from './lib/routing';
  *                  the legacy /profile/{handle} paths)
  *   trpc api    →  /api/trpc/* (internal; public reads use /api/v1)
  *   handles     →  /handles (the public directory)
+ *   verify      →  /verify[/{address}], /evidence, /upgrade/{bundle_hash}
+ *                  (never treated as handles on a path; see PRODUCT_ROUTES)
  *
  * Resolution order:
  *   1. If there's a usable subdomain, route by subdomain.

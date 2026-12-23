@@ -103,12 +103,8 @@ export default async function DashboardPage() {
 
       {/* On-chain stats (only once a handle is claimed) */}
       {stats && !isArchived && (
-        <div className="mt-6 grid max-w-[640px] grid-cols-3 gap-px border border-[#1f1d19] bg-[#1f1d19]">
+        <div className="mt-6 grid max-w-[640px] grid-cols-2 gap-px border border-[#1f1d19] bg-[#1f1d19]">
           {[
-            {
-              label: `${truncated ? 'Reputation (partial)' : 'Reputation'}${statsWindow ? ` · ${statsWindow}` : ''}`,
-              value: String(stats.reputation),
-            },
             {
               label: `Invocations${statsWindow ? ` · ${statsWindow}` : ''}`,
               value: formatCount(stats.invocations, truncated),
