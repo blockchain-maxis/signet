@@ -16,6 +16,7 @@ const CONFIG: IndexerConfig = {
   rpcUrl: 'https://mock-rpc',
   tickIntervalMs: 30_000,
   logLevel: 'info',
+  runOnce: false,
   registryContractId: '',
   eventWindowLedgers: 8_000,
   operationsRetentionDays: 90,
