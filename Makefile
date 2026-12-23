@@ -88,8 +88,9 @@ check-fmt-sandbox:
 ## Soroban contracts workspace (packages/contracts). The same rule as the
 ## sandbox: a one-line skip when cargo is missing. The build also needs the
 ## stellar CLI, because soroban-sdk refuses a plain `cargo build` of a contract.
-## `contracts-test` rewrites the snapshots under identity-registry/test_snapshots;
-## commit what changed, since CI fails when they differ from the commit.
+## `contracts-test` rewrites the snapshots under identity-registry/test_snapshots
+## and attestation-registry/test_snapshots; commit what changed, since CI fails
+## when they differ from the commit.
 contracts-build:
 	@command -v cargo >/dev/null 2>&1 || { echo "cargo not found - skipping contracts build (install: https://rustup.rs)"; exit 0; }; \
 	command -v stellar >/dev/null 2>&1 || { echo "stellar CLI not found - skipping contracts build (install: cargo install --locked stellar-cli)"; exit 0; }; \
