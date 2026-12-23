@@ -1,0 +1,108 @@
+{
+  "version": 2,
+  "createdBy": "signet 0.9.0",
+  "network": {
+    "passphrase": "Test SDF Network ; September 2015",
+    "protocol": 23,
+    "name": "testnet"
+  },
+  "fork": {
+    "contract": "CAAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQCAIBAEAQC526",
+    "ledger": 1200,
+    "consistent": true,
+    "drifted": []
+  },
+  "ledgerInfo": {
+    "sequence": 1200,
+    "timestamp": 1790000000
+  },
+  "configSettings": [],
+  "entries": [],
+  "wasm": {
+    "deployed": {
+      "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "base64": "AGFzbQEAAAA="
+    },
+    "local": {
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "base64": "AGFzbQEAAAA="
+    }
+  },
+  "calls": [
+    {
+      "name": "count",
+      "function": "count",
+      "args": {},
+      "source": "saved"
+    }
+  ],
+  "overrides": [],
+  "expected": [
+    {
+      "name": "count",
+      "a": {
+        "outcome": "ok",
+        "return_value_xdr": "AAAAAwAAAAE="
+      },
+      "b": {
+        "outcome": "ok",
+        "return_value_xdr": "AAAAAwAAAAE="
+      }
+    }
+  ],
+  "simulator": {
+    "version": "0.9.0",
+    "lane": 23
+  },
+  "report": {
+    "summary": {
+      "replays": 2,
+      "failed": 0
+    },
+    "replays": [
+      {
+        "name": "count",
+        "source": "saved",
+        "function": "count",
+        "group": "",
+        "failed": false,
+        "differences": [],
+        "verdict": {
+          "expect": "ok",
+          "pass": true
+        }
+      },
+      {
+        "name": "real 1",
+        "source": "real",
+        "tx": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "ledger": 1199,
+        "function": "count",
+        "group": "low-fidelity",
+        "failed": false,
+        "differences": [
+          {
+            "class": "cost",
+            "text": "cpu +3%"
+          }
+        ],
+        "fidelity": {
+          "high": false,
+          "reason": "line separator, unit\u001fseparator, tab\tand quote \" and slash \/ and \ud83d\ude00"
+        }
+      }
+    ],
+    "spec": [],
+    "layout": [],
+    "fail_on": [
+      "breaking"
+    ],
+    "result": "passed"
+  },
+  "source": {
+    "repo": "github:o/r",
+    "commit": "0123456789abcdef0123456789abcdef01234567",
+    "path": "contracts/counter"
+  },
+  "bundleHash": "958b1ccb304c8b6ec5fe6b6f156e5a5867bb21c1906ff8b79dc6a753c5a0887c"
+}

@@ -25,6 +25,7 @@ Signet adopts an **active window retention policy** with configurable thresholds
 | `ContractInvocation` | **1000 rows / contract** | `INDEXER_INVOCATIONS_MAX_PER_CONTRACT` | Every 1 hour    | Caps invocation index rows per contract to the most recent N records (integer ≥ 1; see [#965](https://github.com/blockchain-maxis/signet/issues/965)). |
 | `PairingState`       | **24 hours**             | _(Fixed, not configurable)_            | Every 1 hour    | Ephemeral CLI pairing state rows older than 24 hours are pruned.      |
 | `ContractInvocationGap` | **90 days**           | `INDEXER_OPERATIONS_RETENTION_DAYS`    | Every 1 hour    | Records of ledger ranges the invocations worker skipped, deleted 90 days after `detectedAt`. At the default they outlast the 30-day usage window; [INDEXER.md](INDEXER.md) §1 covers a lower value and the total since `countedSince`. |
+| `ContractUsageDaily`    | **Kept**              | `INDEXER_USAGE_RETENTION_DAYS`         | Every 1 hour    | Daily invocation counts per contract, rolled up before the invocation cap prunes their rows ([INDEXER.md](./INDEXER.md#daily-usage-contractusagedaily)). `0`, the default, keeps every day.                                            |
 
 > **Indefinite Retention Option:** Setting `INDEXER_OPERATIONS_RETENTION_DAYS=0` (which also covers `ContractInvocationGap`), `INDEXER_SNAPSHOTS_RETENTION_DAYS=0`, or `INDEXER_INVOCATIONS_MAX_PER_CONTRACT=0` disables pruning and retains records indefinitely. Operators choosing indefinite retention should allocate Postgres storage to accommodate unbounded linear growth.
 
@@ -67,6 +68,7 @@ The pruning worker ([`apps/indexer/src/workers/prune.ts`](../apps/indexer/src/wo
 | -------------------------------------- | --------- | -------------------------------------------------------------------------- |
 | `INDEXER_OPERATIONS_RETENTION_DAYS`    | `90`      | Maximum age in days for indexed `Operation` rows. `0` disables pruning.    |
 | `INDEXER_SNAPSHOTS_RETENTION_DAYS`     | `30`      | Maximum age in days for `ContractSnapshot` rows. `0` disables pruning.     |
+| `INDEXER_USAGE_RETENTION_DAYS`         | `0`       | Maximum age in days for `ContractUsageDaily` rows. `0` keeps them all.     |
 | `INDEXER_INVOCATIONS_MAX_PER_CONTRACT` | `1000`    | Maximum number of invocations retained per contract. `0` disables pruning. |
 | `INDEXER_PRUNE_INTERVAL_MS`            | `3600000` | Pruning check interval in milliseconds (default: 1 hour).                  |
 
