@@ -141,6 +141,9 @@ importers:
       '@signet/spec':
         specifier: workspace:*
         version: link:../../packages/spec
+      '@signet/types':
+        specifier: workspace:*
+        version: link:../../packages/types
       '@sigstore/bundle':
         specifier: ^5.0.1
         version: 5.0.1
@@ -150,6 +153,9 @@ importers:
       '@sigstore/verify':
         specifier: ^4.1.5
         version: 4.1.5
+      '@stellar/stellar-sdk':
+        specifier: ^16.4.1
+        version: 16.4.1
     devDependencies:
       '@types/node':
         specifier: ^20.16.0

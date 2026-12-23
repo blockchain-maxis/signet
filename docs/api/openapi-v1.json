@@ -3187,6 +3187,173 @@
           "Specifications"
         ]
       }
+    },
+    "/verify/{wasmHash}": {
+      "get": {
+        "description": "Signed verification records and upgrade checks for one WASM hash. Only signed records decide status, and a signed Mismatch wins over Verified. With no verification source configured the answer is unverified with the reason registry_not_configured. When an on-chain source cannot be read, a 503, never an 'unverified' that reads as checked. Not cached.",
+        "operationId": "getVerification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wasmHash",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attestations": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "failedVerifiers": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "queriedVerifiers": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "registry": {
+                          "properties": {
+                            "contractId": {
+                              "type": "string"
+                            },
+                            "network": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "contractId",
+                            "network"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "schemaVersion": {
+                          "const": "1.0",
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "verified",
+                            "mismatched",
+                            "unverified"
+                          ],
+                          "type": "string"
+                        },
+                        "unverifiedReasons": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "updatedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "upgradeChecks": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "wasmHash": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "wasmHash",
+                        "schemaVersion",
+                        "updatedAt",
+                        "registry",
+                        "status",
+                        "attestations",
+                        "upgradeChecks",
+                        "queriedVerifiers",
+                        "failedVerifiers",
+                        "unverifiedReasons"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The signed records and the status they add up to."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not a 64-character hexadecimal WASM hash."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal server error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The on-chain verification source could not be read."
+          }
+        },
+        "summary": "Who verified the code behind a WASM hash",
+        "tags": [
+          "Verification"
+        ]
+      }
     }
   },
   "security": [],
