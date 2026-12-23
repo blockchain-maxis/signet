@@ -453,7 +453,7 @@
   },
   {
     "function_v0": {
-      "doc": "Every current record for a wasm hash, first attestation first. Empty for\\nan unknown hash.\\nSuspended verifiers' records are left out.",
+      "doc": "Every current record for a wasm hash, first attestation first. Empty for\\nan unknown hash.\\nSuspended verifiers' records are left out.\\n\\nLike `get_by` and `list`, an invoked call extends the index and every\\nrecord it returns. A simulated one extends nothing.",
       "name": "get",
       "inputs": [
         {
@@ -801,7 +801,7 @@
   },
   {
     "function_v0": {
-      "doc": "Register `verifier` under the Signet handle it holds.\\n\\nRequires the verifier's authorization, and `handle` must resolve to that\\nsame address on the Identity Registry (`HandleNotBound` otherwise).\\nRegistering again moves the verifier to another handle and keeps its\\nposition and `registered_ledger`.\\nA suspended verifier cannot register again (`VerifierSuspended`).",
+      "doc": "Register `verifier` under the Signet handle it holds.\\n\\nRequires the verifier's authorization, and `handle` must resolve to that\\nsame address on the Identity Registry (`HandleNotBound` otherwise).\\nRegistering again moves the verifier to another handle and keeps its\\nposition and `registered_ledger`. Either way the registration's entries\\nare extended to `VERIFIER_TTL`.\\nA suspended verifier cannot register again (`VerifierSuspended`).",
       "name": "register_verifier",
       "inputs": [
         {
