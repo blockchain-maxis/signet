@@ -554,7 +554,7 @@ There are two ways to run it:
 This repository runs the example on itself (the `sandbox-e2e` CI job, #641):
 signet and signet-simulator built from source, the registry built from
 `packages/contracts/identity-registry`, `signet dev --ci` on
-`sandbox/testdata/registry.bundle.json` with the RPC pointed at a closed
+`sandbox/testdata/registry.bundle.json` (a protocol 30 fork) with the RPC pointed at a closed
 port, then again after a patch to `count`'s return, which must exit 10 with
 `count` failing in the JUnit file.
 
@@ -585,7 +585,12 @@ build against someone's repro. A bundle recorded on a lane this simulator does
 not run exits `11`, and an edited one (its `bundleHash` no longer matches)
 exits `2`. `--stream` writes every call's full results as NDJSON: CI replays
 the committed bundles in `sandbox/fixtures/bundles/` on Linux x64 and arm64,
-macOS arm64 and Windows x64 and checks the streams are byte-identical.
+macOS arm64 and Windows x64 and checks the streams are byte-identical. There
+is one per lane that matters: `registry-count.json` on protocol 28 and
+`registry-count-p30.json` on protocol 30, the protocol the networks run
+(#1191). Both, and `sandbox/testdata/registry.bundle.json` (now p30), are
+written by the CLI's own tests from a recorded testnet fork, with
+`SIGNET_UPDATE_BUNDLES=1 go test ./internal/cmd` in `cli/`.
 
 Fork data is public chain state, but overrides and saved-call arguments are
 whatever you typed; export says so, and the bundle is worth reading before it

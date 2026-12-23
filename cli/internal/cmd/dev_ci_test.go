@@ -187,11 +187,12 @@ func TestTheE2EBundleRunsOfflineOnTheRegistry(t *testing.T) {
 	e := newCallEnv(t)
 	committed, _ := filepath.Abs(e2eBundle)
 	if os.Getenv("SIGNET_UPDATE_BUNDLES") == "1" {
-		// The registry's source builds for protocol 29 (soroban-sdk 29), so
-		// the fork is a p29 ledger; and a source build costs more than the
-		// deployed one, so the calls expect ok rather than unchanged.
+		// The fork is a p30 ledger, the protocol the networks run (#1191):
+		// a p30 host runs the registry's soroban-sdk 29 build. A source build
+		// costs more than the deployed one, so the calls expect ok rather
+		// than unchanged.
 		e.rpc.mu.Lock()
-		e.rpc.override["getLatestLedger"] = map[string]any{"id": "x", "protocolVersion": 29, "sequence": 4887004, "closeTime": "1790458607"}
+		e.rpc.override["getLatestLedger"] = map[string]any{"id": "x", "protocolVersion": 30, "sequence": 4887004, "closeTime": "1790458607"}
 		e.rpc.mu.Unlock()
 		fresh := exportRegistrySessionWith(t, e, ""+
 			"\n[[call]]\nname = \"count\"\nfunction = \"count\"\nargs = {}\nexpect = \"ok\"\n"+
