@@ -71,7 +71,7 @@ func (v *validator) object(s map[string]any, val any, path string) []string {
 	for k := range s {
 		switch k {
 		case "type", "const", "enum", "properties", "required", "additionalProperties", "items",
-			"minItems", "minLength", "minimum", "pattern", "oneOf", "allOf", "if", "then":
+			"minItems", "minLength", "minimum", "pattern", "oneOf", "allOf", "if", "then", "else":
 		default:
 			if !annotations[k] {
 				fail("validator does not implement keyword %q", k)
@@ -155,9 +155,13 @@ func (v *validator) object(s map[string]any, val any, path string) []string {
 			errs = append(errs, v.validate(sub, val, path)...)
 		}
 	}
-	if cond, ok := s["if"]; ok && len(v.validate(cond, val, path)) == 0 {
-		if then, ok := s["then"]; ok {
-			errs = append(errs, v.validate(then, val, path)...)
+	if cond, ok := s["if"]; ok {
+		branch := "else"
+		if len(v.validate(cond, val, path)) == 0 {
+			branch = "then"
+		}
+		if sub, ok := s[branch]; ok {
+			errs = append(errs, v.validate(sub, val, path)...)
 		}
 	}
 	return errs

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -324,8 +325,8 @@ func TestSandboxForkSaysWhichWayTheNetworkMovedPastTheLanes(t *testing.T) {
 		code     int
 		message  string
 	}{
-		{30, exitcode.HostUnsupported, "testnet is on protocol 30; this signet-simulator supports 28–29. Upgrade @signet/cli (or build from main); see docs/SANDBOX.md#protocol-support."},
-		{27, exitcode.HostUnsupported, "testnet is on protocol 27; this signet-simulator supports 28–29, which is newer. Use an older @signet/cli release that has a protocol 27 lane"},
+		{30, exitcode.HostUnsupported, "testnet is on protocol 30; this signet-simulator supports 28–29. Run npm install -g @signet/cli@latest, then signet sandbox doctor to check; see docs/SANDBOX.md#protocol-support."},
+		{27, exitcode.HostUnsupported, "testnet is on protocol 27; this signet-simulator supports 28–29, which is newer. Use an older @signet/cli release with a protocol 27 lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs protocol 27; see docs/SANDBOX.md#protocol-support."},
 		{29, 0, ""},
 	} {
 		r := newRegistryRPC(t)
@@ -343,11 +344,147 @@ func TestSandboxForkSaysWhichWayTheNetworkMovedPastTheLanes(t *testing.T) {
 }
 
 func TestLaneMismatchNamesAGapAndAnEmptySimulator(t *testing.T) {
-	if got := laneMismatch("futurenet", 28, []int{29, 27}); got != "futurenet is on protocol 28; this signet-simulator supports 27, 29 but has no lane for 28; see docs/SANDBOX.md#protocol-support." {
-		t.Fatal(got)
+	cases := []struct {
+		name      string
+		network   string
+		protocol  int
+		lanes     []int
+		wantDir   string
+		wantText  string
+		wantLanes []int
+	}{
+		{
+			name:      "ahead",
+			network:   "testnet",
+			protocol:  30,
+			lanes:     []int{29, 28},
+			wantDir:   "ahead",
+			wantText:  "testnet is on protocol 30; this signet-simulator supports 28–29. Run npm install -g @signet/cli@latest, then signet sandbox doctor to check; see docs/SANDBOX.md#protocol-support.",
+			wantLanes: []int{28, 29},
+		},
+		{
+			name:      "behind",
+			network:   "testnet",
+			protocol:  27,
+			lanes:     []int{29, 28},
+			wantDir:   "behind",
+			wantText:  "testnet is on protocol 27; this signet-simulator supports 28–29, which is newer. Use an older @signet/cli release with a protocol 27 lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs protocol 27; see docs/SANDBOX.md#protocol-support.",
+			wantLanes: []int{28, 29},
+		},
+		{
+			name:      "gap",
+			network:   "futurenet",
+			protocol:  28,
+			lanes:     []int{29, 27},
+			wantDir:   "gap",
+			wantText:  "futurenet is on protocol 28; this signet-simulator supports 27, 29 but has no lane for 28. Use an @signet/cli release with a protocol 28 lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs protocol 28; see docs/SANDBOX.md#protocol-support.",
+			wantLanes: []int{27, 29},
+		},
+		{
+			name:      "empty",
+			network:   "testnet",
+			protocol:  29,
+			lanes:     nil,
+			wantDir:   "gap",
+			wantText:  "this signet-simulator reports no lanes, so it cannot run testnet's protocol 29. Run npm install -g @signet/cli@latest, then signet sandbox doctor to check; see docs/SANDBOX.md#protocol-support.",
+			wantLanes: []int{},
+		},
 	}
-	if got := laneMismatch("testnet", 29, nil); !strings.Contains(got, "reports no lanes") {
-		t.Fatal(got)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := laneMismatch(tc.network, tc.protocol, tc.lanes); got != tc.wantText {
+				t.Fatalf("laneMismatch = %q\nwant         = %q", got, tc.wantText)
+			}
+			err := newNetworkLaneError(tc.network, tc.protocol, tc.lanes)
+			if ExitCode(err) != exitcode.HostUnsupported {
+				t.Fatalf("exit code = %d, want %d", ExitCode(err), exitcode.HostUnsupported)
+			}
+			je := JSONError(err)
+			if je.Error.Code != "no_lane" {
+				t.Fatalf("code = %q, want no_lane", je.Error.Code)
+			}
+			if je.Error.Detail["network"] != tc.network {
+				t.Fatalf("detail.network = %v, want %q", je.Error.Detail["network"], tc.network)
+			}
+			if je.Error.Detail["network_protocol"] != tc.protocol {
+				t.Fatalf("detail.network_protocol = %v, want %d", je.Error.Detail["network_protocol"], tc.protocol)
+			}
+			if je.Error.Detail["direction"] != tc.wantDir {
+				t.Fatalf("detail.direction = %v, want %q", je.Error.Detail["direction"], tc.wantDir)
+			}
+			gotLanes, ok := je.Error.Detail["lanes"].([]int)
+			if !ok || !slices.Equal(gotLanes, tc.wantLanes) {
+				t.Fatalf("detail.lanes = %#v, want %#v", je.Error.Detail["lanes"], tc.wantLanes)
+			}
+		})
+	}
+}
+
+func TestRequireLaneTable(t *testing.T) {
+	cases := []struct {
+		name      string
+		ackLanes  []int
+		wantLane  int
+		wantDir   string
+		wantSub   string
+		wantLanes []int
+	}{
+		{
+			name:      "ahead",
+			ackLanes:  []int{28, 29},
+			wantLane:  30,
+			wantDir:   "ahead",
+			wantSub:   "the bundle was recorded on lane p30, which this signet-simulator does not run (it runs p28, p29). Run npm install -g @signet/cli@latest, then signet sandbox doctor to check.",
+			wantLanes: []int{28, 29},
+		},
+		{
+			name:      "behind",
+			ackLanes:  []int{28, 29},
+			wantLane:  27,
+			wantDir:   "behind",
+			wantSub:   "the bundle was recorded on lane p27, which this signet-simulator does not run (it runs p28, p29). Use an @signet/cli release with a p27 lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs lane p27.",
+			wantLanes: []int{28, 29},
+		},
+		{
+			name:      "gap",
+			ackLanes:  []int{29, 27},
+			wantLane:  28,
+			wantDir:   "gap",
+			wantSub:   "the bundle was recorded on lane p28, which this signet-simulator does not run (it runs p29, p27). Use an @signet/cli release with a p28 lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs lane p28.",
+			wantLanes: []int{27, 29},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var ack simulator.HelloAck
+			for _, p := range tc.ackLanes {
+				ack.Lanes = append(ack.Lanes, simulator.Lane{LedgerProtocol: p})
+			}
+			err := requireLane(ack, tc.wantLane)
+			if err == nil {
+				t.Fatal("expected error, got nil")
+			}
+			if ExitCode(err) != exitcode.HostUnsupported {
+				t.Fatalf("exit code = %d, want %d", ExitCode(err), exitcode.HostUnsupported)
+			}
+			if !strings.Contains(err.Error(), tc.wantSub) {
+				t.Fatalf("error = %q, want substring %q", err.Error(), tc.wantSub)
+			}
+			je := JSONError(err)
+			if je.Error.Code != "no_lane" {
+				t.Fatalf("code = %q, want no_lane", je.Error.Code)
+			}
+			if je.Error.Detail["bundle_lane"] != tc.wantLane {
+				t.Fatalf("detail.bundle_lane = %v, want %d", je.Error.Detail["bundle_lane"], tc.wantLane)
+			}
+			if je.Error.Detail["direction"] != tc.wantDir {
+				t.Fatalf("detail.direction = %v, want %q", je.Error.Detail["direction"], tc.wantDir)
+			}
+			gotLanes, ok := je.Error.Detail["lanes"].([]int)
+			if !ok || !slices.Equal(gotLanes, tc.wantLanes) {
+				t.Fatalf("detail.lanes = %#v, want %#v", je.Error.Detail["lanes"], tc.wantLanes)
+			}
+		})
 	}
 }
 
