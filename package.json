@@ -39,15 +39,15 @@
     "openapi:breaking": "node scripts/check-openapi-breaking.mjs"
   },
   "devDependencies": {
-    "@eslint/js": "^9.13.0",
+    "@eslint/js": "^10.0.1",
     "@stellar/stellar-sdk": "^16.4.1",
-    "@types/node": "^20.16.0",
-    "eslint": "^9.13.0",
-    "eslint-config-prettier": "^9.1.0",
-    "prettier": "^3.9.10",
-    "turbo": "^2.11.9",
-    "typescript": "^5.6.3",
-    "typescript-eslint": "^8.71.2"
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "eslint-config-prettier": "^10.2.0",
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17",
+    "typescript": "^7.1.2",
+    "typescript-eslint": "^8.76.0"
   },
   "pnpm": {
     "overrides": {
