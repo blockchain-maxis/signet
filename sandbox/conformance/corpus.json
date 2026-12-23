@@ -286,6 +286,32 @@
           }
         },
         {
+          "name": "send muxed contract from",
+          "function": "send",
+          "args": {
+            "from": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U",
+            "to": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            "amount": "-1000000000000000000000"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          }
+        },
+        {
+          "name": "send muxed contract to",
+          "function": "send",
+          "args": {
+            "from": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            "to": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U",
+            "amount": "-1000000000000000000000"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          }
+        },
+        {
           "name": "send missing from",
           "function": "send",
           "args": {
@@ -643,6 +669,18 @@
           }
         },
         {
+          "name": "claim muxed contract wallet",
+          "function": "claim",
+          "args": {
+            "handle": "hello",
+            "wallet": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          }
+        },
+        {
           "name": "claim missing handle",
           "function": "claim",
           "args": {
@@ -706,6 +744,17 @@
           "expected": {
             "ok": false,
             "reason": "invalid type ([object Object]) specified for integer"
+          }
+        },
+        {
+          "name": "lookup muxed contract wallet",
+          "function": "lookup",
+          "args": {
+            "wallet": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
           }
         },
         {
@@ -890,6 +939,17 @@
           "expected": {
             "ok": false,
             "reason": "invalid type ([object Object]) specified for integer"
+          }
+        },
+        {
+          "name": "initialize muxed contract admin",
+          "function": "initialize",
+          "args": {
+            "admin": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
           }
         },
         {
@@ -1453,6 +1513,17 @@
           "expected": {
             "ok": false,
             "reason": "invalid type ([object Object]) specified for integer"
+          }
+        },
+        {
+          "name": "who muxed contract who",
+          "function": "who",
+          "args": {
+            "who": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
           }
         },
         {
@@ -2513,6 +2584,21 @@
           }
         },
         {
+          "name": "greet muxed contract who",
+          "function": "greet",
+          "args": {
+            "who": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U",
+            "names": [
+              "sym",
+              "a_longer_symbol"
+            ]
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          }
+        },
+        {
           "name": "greet missing who",
           "function": "greet",
           "args": {
@@ -3313,6 +3399,19 @@
           }
         },
         {
+          "name": "call_add muxed contract callee",
+          "function": "call_add",
+          "args": {
+            "callee": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U",
+            "a": 7,
+            "b": 7
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          }
+        },
+        {
           "name": "call_add missing callee",
           "function": "call_add",
           "args": {
@@ -3590,6 +3689,17 @@
           "expected": {
             "ok": false,
             "reason": "invalid type ([object Object]) specified for integer"
+          }
+        },
+        {
+          "name": "increment muxed contract caller",
+          "function": "increment",
+          "args": {
+            "caller": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
           }
         },
         {
@@ -4761,6 +4871,30 @@
           "expected": {
             "ok": false,
             "reason": "invalid type ([object Object]) specified for integer"
+          }
+        },
+        {
+          "name": "bump muxed contract target",
+          "function": "bump",
+          "args": {
+            "target": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U",
+            "user": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          }
+        },
+        {
+          "name": "bump muxed contract user",
+          "function": "bump",
+          "args": {
+            "target": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+            "user": "WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
+          },
+          "expected": {
+            "ok": false,
+            "reason": "Unsupported address type: WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U"
           }
         },
         {

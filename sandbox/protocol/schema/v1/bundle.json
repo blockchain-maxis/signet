@@ -1,12 +1,12 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://signet.dev/schemas/sandbox/v1/bundle.json",
-  "title": "Repro bundle v1",
-  "description": "One file someone else can re-run offline and get byte-identical results from (#572): the fork's state as the session read it, both executables, the calls and what they returned. Written by signet sandbox export. Not a wire message.",
+  "title": "Repro bundle, versions 1 and 2",
+  "description": "One file someone else can re-run offline and get byte-identical results from (#572): the fork's state as the session read it, both executables, the calls and what they returned. Written by signet sandbox export. Not a wire message. Version 2 (#1194) adds a required report, an optional source and network.name. The schema stays under v1/, the wire protocol's directory. A version 2 bundleHash is the sha256 of its canonical form, computed over the parsed document without the top-level bundleHash, never over a typed re-encoding: UTF-8; duplicate keys and unpaired surrogate escapes refused; object keys sorted by code point; no insignificant whitespace; strings escape only the quote, the backslash and controls below U+0020 (as \\b \\f \\n \\r \\t, else \\u00xx in lowercase hex), with no HTML escaping and U+2028 and U+2029 written as is; numbers written exactly as they appear in the input. docs/SANDBOX.md, 'Repro bundles', gives the same rules, and sandbox/protocol/check-bundle-hash.mjs implements them.",
   "type": "object",
   "properties": {
     "version": {
-      "const": 1
+      "enum": [1, 2]
     },
     "createdBy": {
       "type": "string",
@@ -23,6 +23,11 @@
         "protocol": {
           "type": "integer",
           "minimum": 0
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The network's name, when known (version 2 only)"
         }
       },
       "required": ["passphrase", "protocol"],
@@ -307,10 +312,206 @@
       "required": ["version", "lane"],
       "additionalProperties": false
     },
+    "source": {
+      "type": "object",
+      "description": "Where the local build came from (version 2 only)",
+      "properties": {
+        "repo": {
+          "type": "string",
+          "minLength": 1
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": ["repo", "commit"],
+      "additionalProperties": false
+    },
+    "report": {
+      "type": "object",
+      "description": "What the session found, following ci-report.json without timing or build logs, so the same session always gives the same bytes (version 2 only, required there)",
+      "properties": {
+        "summary": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "replays": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "source": {
+                "enum": ["saved", "real"]
+              },
+              "tx": {
+                "type": "string"
+              },
+              "ledger": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "function": {
+                "type": "string"
+              },
+              "group": {
+                "enum": [
+                  "",
+                  "expected",
+                  "breaking",
+                  "behavioural",
+                  "cost",
+                  "ignored",
+                  "low-fidelity"
+                ]
+              },
+              "failed": {
+                "type": "boolean"
+              },
+              "differences": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/difference"
+                }
+              },
+              "verdict": {
+                "type": "object",
+                "properties": {
+                  "expect": {
+                    "type": "string"
+                  },
+                  "pass": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": ["expect", "pass"],
+                "additionalProperties": false
+              },
+              "fidelity": {
+                "type": "object",
+                "description": "Whether a real transaction's replay was high- or low-fidelity, and why",
+                "properties": {
+                  "high": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                },
+                "required": ["high"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["name", "source", "function", "group", "failed", "differences"],
+            "additionalProperties": false
+          }
+        },
+        "spec": {
+          "type": "array",
+          "description": "Interface (spec_diff) findings",
+          "items": {
+            "$ref": "#/definitions/finding"
+          }
+        },
+        "layout": {
+          "type": "array",
+          "description": "Storage layout findings",
+          "items": {
+            "$ref": "#/definitions/finding"
+          }
+        },
+        "fail_on": {
+          "type": "array",
+          "items": {
+            "enum": ["breaking", "behavioural", "cost", "spec", "layout"]
+          },
+          "minItems": 1
+        },
+        "result": {
+          "enum": ["passed", "failed"],
+          "description": "The --fail-on verdict"
+        }
+      },
+      "required": ["summary", "replays", "spec", "layout", "fail_on", "result"],
+      "additionalProperties": false
+    },
     "bundleHash": {
       "type": "string",
       "pattern": "^[0-9a-f]{64}$",
-      "description": "sha256 of the bundle's canonical JSON (keys sorted, no whitespace) without bundleHash"
+      "description": "sha256 of the bundle's canonical form without bundleHash. Version 2: the canonical form in this schema's description. Version 1: encoding/json's re-encoding of the typed struct, kept only so v1 bundles verify"
+    }
+  },
+  "if": {
+    "properties": {
+      "version": {
+        "const": 2
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "report": {
+        "type": "object"
+      }
+    },
+    "required": ["report"]
+  },
+  "else": {
+    "properties": {
+      "report": false,
+      "source": false,
+      "network": {
+        "type": "object",
+        "properties": {
+          "name": false
+        }
+      }
+    }
+  },
+  "definitions": {
+    "difference": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "enum": ["breaking", "behavioural", "cost", "ignored"]
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["class", "text"],
+      "additionalProperties": false
+    },
+    "finding": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "class": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "failed": {
+          "type": "boolean"
+        }
+      },
+      "required": ["name", "reason", "failed"],
+      "additionalProperties": false
     }
   },
   "required": [

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   nativeToScVal,
   scValToNative,
+  SorobanDataBuilder,
   type Operation,
   type Transaction,
 } from '@stellar/stellar-sdk';
@@ -24,9 +25,15 @@ const WALLET = 'GDWUSKGGFDI4FRXK5EBTRECZSVQSSWJHHJOGH6JWG3AUMFFMQ435DIAG';
 /**
  * A stub registry: answers `resolve(handle)` from `bound` and `count()` with
  * `count`, so a test can describe exactly which handles the chain considers
- * bound and check that nothing else is presented as one.
+ * bound and check that nothing else is presented as one. Handles in `archived`
+ * answer the way the network does for an expired entry: a success that carries a
+ * `restorePreamble`.
  */
-function registryStub(bound: Record<string, string>, count: number): SimulatingServer {
+function registryStub(
+  bound: Record<string, string>,
+  count: number,
+  archived: string[] = [],
+): SimulatingServer {
   return {
     async simulateTransaction(tx: Transaction) {
       const op = tx.operations[0] as Operation.InvokeHostFunction;
@@ -38,6 +45,7 @@ function registryStub(bound: Record<string, string>, count: number): SimulatingS
       }
       if (fn === 'resolve') {
         const handle = scValToNative(invoke.args()[0]!) as string;
+        if (archived.includes(handle)) return archivedSimulation();
         const wallet = bound[handle];
         return {
           result: {
@@ -47,6 +55,15 @@ function registryStub(bound: Record<string, string>, count: number): SimulatingS
       }
       return { result: { retval: nativeToScVal(null) } };
     },
+  };
+}
+
+/** The wallet is in the answer, as if the entry were live, but must not be used. */
+function archivedSimulation() {
+  return {
+    transactionData: new SorobanDataBuilder(),
+    result: { retval: nativeToScVal(WALLET, { type: 'address' }) },
+    restorePreamble: { minResourceFee: '1', transactionData: new SorobanDataBuilder() },
   };
 }
 
@@ -472,6 +489,63 @@ test('listDirectory tracks unconfirmed candidates on the current page', async ()
     assert.equal(result.unconfirmedOnPage, 1);
     assert.equal(result.entries.filter((e) => e.bound).length, 1);
     assert.equal(result.entries.filter((e) => !e.bound).length, 1);
+  } finally {
+    delete process.env.REGISTRY_CONTRACT_ID;
+  }
+});
+
+test('listDirectory reports an archived binding as archived, not bound', async () => {
+  process.env.REGISTRY_CONTRACT_ID = CONTRACT_ID;
+  try {
+    const result = await listDirectory({
+      server: registryStub({ zoe: WALLET }, 4, ['alice', 'carol']),
+      store: storeStub(
+        ['alice', 'bob', 'carol', 'zoe'].map((handle) => ({ pubkey: WALLET, profile: { handle } })),
+      ),
+    });
+
+    // Live first, then archived, then the candidate that is simply not bound.
+    assert.deepEqual(result.entries, [
+      { handle: 'zoe', wallet: WALLET, bound: true, archived: false },
+      { handle: 'alice', wallet: '', bound: false, archived: true },
+      { handle: 'carol', wallet: '', bound: false, archived: true },
+      { handle: 'bob', wallet: '', bound: false, archived: false },
+    ]);
+    assert.equal(result.unconfirmedOnPage, 1, 'archived handles are not unconfirmed');
+  } finally {
+    delete process.env.REGISTRY_CONTRACT_ID;
+  }
+});
+
+test('confirming archived handles stays within the concurrency limit and the page', async () => {
+  process.env.REGISTRY_CONTRACT_ID = CONTRACT_ID;
+  try {
+    let active = 0;
+    let max = 0;
+    let resolves = 0;
+    const handles = Array.from({ length: 20 }, (_, i) => `cand-${String(i).padStart(2, '0')}`);
+    const stub = registryStub({}, 20, handles);
+    const server: SimulatingServer = {
+      async simulateTransaction(tx: Transaction) {
+        const op = tx.operations[0] as Operation.InvokeHostFunction;
+        if (op.func.invokeContract().functionName().toString() === 'resolve') resolves++;
+        max = Math.max(max, ++active);
+        await new Promise((r) => setTimeout(r, 5));
+        active--;
+        return stub.simulateTransaction(tx);
+      },
+    };
+
+    const { entries } = await listDirectory({
+      server,
+      store: storeStub(handles.map((handle) => ({ pubkey: WALLET, profile: { handle } }))),
+      pageSize: 12,
+      concurrency: 3,
+    });
+
+    assert.equal(entries.filter((e) => e.archived).length, 12);
+    assert.equal(resolves, 12, 'only the visible page is confirmed');
+    assert.equal(max, 3);
   } finally {
     delete process.env.REGISTRY_CONTRACT_ID;
   }
