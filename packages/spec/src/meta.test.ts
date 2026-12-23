@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { xdr } from '@stellar/stellar-sdk';
 
 import { parseContractSpec } from './parse.ts';
-import { decodeBuildMeta, decodeEnvMeta, readContractMeta } from './meta.ts';
+import { decodeBuildMeta, decodeEnvMeta, readContractMeta, readMetaEntries, MAX_META_ENTRIES } from './meta.ts';
 import { readCustomSections } from './wasm-sections.ts';
 import { fromSpecJson, toSpecJson } from './json.ts';
 
@@ -225,4 +225,45 @@ test("a parse warning is carried into the spec's JSON", () => {
 
   assert.equal(toSpecJson(spec).warnings.length, 1);
   assert.equal(toSpecJson(spec).build, undefined);
+});
+
+// ── readMetaEntries ──────────────────────────────────────────────────────
+
+test('readMetaEntries preserves repeated keys in on-wasm order', () => {
+  const result = readMetaEntries(
+    concat(
+      metaEntry('bldopt', '--a'),
+      metaEntry('bldopt', '--b'),
+      metaEntry('bldarg', 'contract'),
+    ),
+  );
+
+  assert.ok('value' in result);
+  assert.deepEqual(result.value, [
+    ['bldopt', '--a'],
+    ['bldopt', '--b'],
+    ['bldarg', 'contract'],
+  ]);
+});
+
+test('readMetaEntries returns empty list for empty section', () => {
+  const result = readMetaEntries(new Uint8Array());
+  assert.ok('value' in result);
+  assert.deepEqual(result.value, []);
+});
+
+test('readMetaEntries rejects invalid UTF-8 and exceeding MAX_META_ENTRIES', () => {
+  const badUtf8 = xdr.ScMetaEntry.scMetaV0(
+    new xdr.ScMetaV0({ key: Buffer.from('bldopt'), val: Buffer.from([0xff, 0xfe]) }),
+  ).toXDR();
+  assert.ok('warning' in readMetaEntries(badUtf8));
+
+  const one = metaEntry('k', 'v');
+  const tooMany = new Uint8Array(one.length * (MAX_META_ENTRIES + 1));
+  for (let i = 0; i <= MAX_META_ENTRIES; i++) {
+    tooMany.set(one, i * one.length);
+  }
+  const capped = readMetaEntries(tooMany);
+  assert.ok('warning' in capped);
+  assert.match(capped.warning, /maximum/);
 });

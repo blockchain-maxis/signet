@@ -12,6 +12,9 @@ Rust/Soroban smart contracts for Signet, managed as a Cargo workspace
   [`docs/SECURITY_REVIEW.md` §7](../../docs/SECURITY_REVIEW.md#7-identity-registry-contract):
   auth matrix, admin powers, handle rules, storage/TTL, counter, events and
   error codes.
+- [`attestation-registry`](./attestation-registry) — holds signed verifier
+  attestations keyed by deployed WASM hash, kept separate from the baseline
+  identity registry. Scaffolded (`initialize`, getters, and shared types).
 
 ## Prerequisites
 
