@@ -152,11 +152,11 @@ export const ATTESTATION_REASONS: readonly AttestationReason[] = [
   },
 ];
 
-const BY_CODE = new Map<number, AttestationReason>(
+const BY_CODE = /*#__PURE__*/ new Map<number, AttestationReason>(
   ATTESTATION_REASONS.map((r) => [r.code, r]),
 );
 
-const BY_SLUG = new Map<string, AttestationReason>(
+const BY_SLUG = /*#__PURE__*/ new Map<string, AttestationReason>(
   ATTESTATION_REASONS.map((r) => [r.slug, r]),
 );
 
