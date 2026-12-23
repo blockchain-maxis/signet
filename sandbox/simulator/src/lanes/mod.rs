@@ -51,6 +51,7 @@ pub mod p29;
 /// gated on one lane, it needs a second, so it builds with every lane and
 /// with lane-p28 alone it does not. Reverted in the next commit.
 #[cfg(feature = "lane-p28")]
+#[allow(dead_code)]
 pub const BROKEN_NEEDS_TWO_LANES: u32 = p29::LEDGER_PROTOCOL;
 #[cfg(feature = "lane-p30")]
 pub mod p30;
