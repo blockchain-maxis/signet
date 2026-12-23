@@ -140,7 +140,8 @@ const checks = [
   {
     path: '/api/v1/health',
     check: (r) => {
-      const health = json(r.body);
+      // v1 wraps every success in `{ "data": … }` (apps/web/lib/api/v1/http.ts).
+      const health = json(r.body)?.data;
       if (r.status !== 200 || !health) return `HTTP ${r.status}, body: ${r.body.slice(0, 200)}`;
       const problems = [];
       if (health.status !== 'ok') problems.push(`status "${health.status}"`);

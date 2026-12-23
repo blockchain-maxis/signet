@@ -9,12 +9,15 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'check-production.mjs');
 
+/** A /api/v1/health body, in the v1 success envelope `{ data }` as the route sends it. */
 const v1 = (indexer, status = 'ok') => ({
-  status,
-  apiVersion: '1',
-  network: 'testnet',
-  checks: {},
-  ...(indexer ? { indexer } : {}),
+  data: {
+    status,
+    apiVersion: '1',
+    network: 'testnet',
+    checks: {},
+    ...(indexer ? { indexer } : {}),
+  },
 });
 
 /** A healthy site. Each value is the JSON or text to serve, or { body, status, delayMs }. */
@@ -155,6 +158,12 @@ test('a failure is retried once, so a blip that recovers passes', async (t) => {
   assert.equal(code, 0, out);
   assert.match(out, /… \/api\/health failed first attempt \(HTTP 503/);
   assert.equal(calls, 2);
+});
+
+test('a v1 health without the data envelope fails rather than passing unread', async (t) => {
+  const { code, out } = await runAgainst(t, { ...HEALTHY, '/api/v1/health': { status: 'ok' } });
+  assert.equal(code, 1, out);
+  assert.match(out, /✗ \/api\/v1\/health: HTTP 200, body: \{"status":"ok"\}/);
 });
 
 test('an invalid limit is refused before any request', async (t) => {
