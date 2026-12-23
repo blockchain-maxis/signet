@@ -42,9 +42,7 @@ test('Verified gives reason 0 and respects method field mapping', () => {
 });
 
 test('Mismatch without a slug throws', () => {
-  assert.throws(() =>
-    toAttestation({ method: 'Sep58Rebuild', verdict: 'Mismatch', evidence: {} }),
-  );
+  assert.throws(() => toAttestation({ method: 'Sep58Rebuild', verdict: 'Mismatch', evidence: {} }));
 });
 
 test('300-byte source_uri is rejected before encoding', () => {
