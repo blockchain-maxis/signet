@@ -1,0 +1,26 @@
+{
+  "name": "@signet/verifier",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --config ../../eslint.config.js",
+    "test": "node --import tsx --test \"src/**/*.test.ts\"",
+    "test:integration": "node --import tsx --test \"src/integration/**/*.int.test.ts\""
+  },
+  "dependencies": {
+    "@signet/spec": "workspace:*",
+    "@signet/types": "workspace:*",
+    "@stellar/stellar-sdk": "^16.4.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20.16.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.6.3"
+  }
+}
