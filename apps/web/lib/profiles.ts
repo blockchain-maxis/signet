@@ -7,6 +7,7 @@ import {
   SOROBAN_RPC_URL,
   isRegistryConfigured,
 } from './chain.ts';
+import { timed } from './server/timing.ts';
 
 /**
  * Single source of truth for profile data. Only real data is ever served.
@@ -78,12 +79,12 @@ export async function getProfileWithDeps(
   // fields the other layers can't supply) when one is configured.
   // `safeDbProfile` returns null whenever there's no DB or no live profile, so
   // this falls through to the chain layer for a released handle.
-  const fromDb = await safeDbProfile(handle, deps.db);
+  const fromDb = await timed('handle.db', () => safeDbProfile(handle, deps.db));
   if (fromDb) return fromDb;
   // A handle can be bound on-chain long before the indexer syncs it into the
   // database — or with no database at all. Ask the registry directly so it
   // renders instead of 404ing.
-  return safeChainProfile(handle);
+  return timed('handle.chain', () => safeChainProfile(handle));
 }
 
 /**
@@ -262,7 +263,10 @@ export async function getOperations(handle: string): Promise<Operation[]> {
 export interface ProfileStats {
   invocations: number;
   uniqueFunctions: number;
-  /** 0–100 heuristic reputation score from observed activity. */
+  /**
+   * @deprecated No longer shown anywhere: a score Signet cannot explain or
+   * defend (#1120). Removing the field is a follow-up.
+   */
   reputation: number;
 }
 
@@ -306,6 +310,8 @@ function functionOf(op: Operation): string {
  * The reputation heuristic itself, shared by the in-memory and the database
  * paths so the two can never drift apart.
  * 6 pts per invocation (cap 60) + 10 pts per distinct function (cap 40).
+ *
+ * @deprecated Trivially farmed and no longer displayed (#1120).
  */
 function scoreOf(invocations: number, uniqueFunctions: number): number {
   return Math.min(100, Math.min(60, invocations * 6) + Math.min(40, uniqueFunctions * 10));
