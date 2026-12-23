@@ -5,6 +5,7 @@ import { buildUnavailableModel, buildVerdictModel } from '../../../lib/verify/ve
 import { SelfCheck } from './_components/self-check';
 import { STELLAR_NETWORK } from '../../../lib/network';
 import { buildSelfCheck } from '../../../lib/verify/self-check';
+import { ReasonList } from './_components/reason-list';
 import { loadCardInput } from '../../../lib/verify/card-data';
 import { verifyPageMetadata } from '../../../lib/verify/card-text';
 
@@ -86,7 +87,7 @@ export default async function VerifyVerdictPage(props: { params: Promise<{ addre
         </div>
         {isContract ? <section data-slot="deployer-card" /> : null}
         <section data-slot="signatures-list" />
-        <section data-slot="reasons-list" />
+        {result ? <ReasonList data={result.data} /> : null}
         <SelfCheck steps={steps} />
       </div>
     </main>
