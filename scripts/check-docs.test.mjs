@@ -126,15 +126,15 @@ test('a documented path with no route fails, as file:line', (t) => {
 });
 
 test('an allowlisted planned path passes, and fails once its route exists', (t) => {
-  const docs = { 'docs/GUIDE.md': '# Guide\n\nSoon: `/verify/{address}` and `/evidence`.\n' };
+  const docs = { 'docs/GUIDE.md': '# Guide\n\nSoon: `/contract/{address}`.\n' };
   const planned = runOn(t, { docs });
   assert.equal(planned.code, 0, planned.out);
 
-  const shipped = runOn(t, { docs, app: [...BASE_APP, 'evidence/page.tsx'] });
+  const shipped = runOn(t, { docs, app: [...BASE_APP, 'contract/[address]/page.tsx'] });
   assert.equal(shipped.code, 1, shipped.out);
   assert.match(
     shipped.out,
-    /PLANNED_ROUTES lists \/evidence, which apps\/web\/app\/evidence\/page\.tsx now serves/,
+    /PLANNED_ROUTES lists \/contract\/\{address\}, which apps\/web\/app\/contract\/\[address\]\/page\.tsx now serves/,
   );
 });
 
