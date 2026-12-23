@@ -5,10 +5,20 @@
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --config ../../eslint.config.js",
     "test": "node --import tsx --test \"src/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@signet/spec": "workspace:*",
+    "@signet/types": "workspace:*",
+    "@sigstore/bundle": "^5.0.1",
+    "@sigstore/protobuf-specs": "^0.5.2",
+    "@sigstore/verify": "^4.1.5",
+    "@stellar/stellar-sdk": "^16.4.1"
   },
   "devDependencies": {
     "@types/node": "^20.16.0",
