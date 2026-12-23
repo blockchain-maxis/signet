@@ -70,7 +70,7 @@ function toDraftItem(
     ...(rev && COMMIT_RE.test(rev) && { source_rev: rev }),
     ...(status === 'mismatched' && { rebuilt_hash: item.rebuiltHash! }),
     // The draft forbids `processed_at` on an unverified result.
-    ...(status !== 'unverified' && { processed_at: item.processedAt }),
+    ...(status !== 'unverified' && item.processedAt && { processed_at: item.processedAt }),
     results_urls: results,
   };
 }

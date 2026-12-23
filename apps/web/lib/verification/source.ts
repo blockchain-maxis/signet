@@ -1,8 +1,7 @@
 /**
  * Pluggable attestation sources for `GET /api/v1/verify/{wasmHash}` (#1161).
- *
- * DRAFT NOTE: On-chain (#1175), DB (#1220), and unsigned third-party report
- * (#1177) sources plug into `AttestationSource` once those issues merge.
+ * The on-chain source (#1175) is added when a registry is configured; the DB
+ * (#1220) and third-party report (#1177) sources plug in the same way.
  */
 
 export interface SourceVerifier {
@@ -10,6 +9,8 @@ export interface SourceVerifier {
   url: string | null;
   handle: string | null;
   address: string;
+  /** False when the handle no longer resolves to this address. */
+  handleBound?: boolean;
 }
 
 export interface SourceRecord {
@@ -33,8 +34,10 @@ export interface AttestationSource {
   kind: 'onchain' | 'reported';
   name: string;
   registry?: { contractId: string; network: string } | null;
+  /** The verifiers this source can answer for, when it knows them. */
+  verifiers?(): Promise<{ address: string; handle: string }[]>;
   forWasm(wasmHash: string, signal: AbortSignal): Promise<SourceRecord[]>;
 }
 
-/** Default source list until #1175 lands. */
+/** Sources that need no configuration. */
 export const DEFAULT_ATTESTATION_SOURCES: readonly AttestationSource[] = [];

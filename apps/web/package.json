@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@creit.tech/stellar-wallets-kit": "^2.7.1",
+    "@signet/attestation-registry-client": "workspace:*",
     "@signet/db": "workspace:*",
     "@signet/sdk": "workspace:*",
     "@signet/spec": "workspace:*",
