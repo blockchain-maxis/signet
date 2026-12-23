@@ -125,8 +125,29 @@ The **executable-refresh** worker ensures contracts have their current WASM hash
 - On each tick, it queries `Contract` rows where `wasmHashCheckedAt` is `null` (backfill) or older than `INDEXER_EXECUTABLE_REFRESH_MS` (default 6h).
 - Instance keys are batched in calls to Soroban RPC `getLedgerEntries` with at most 100 keys per request.
 - When an updated WASM hash is detected, it logs `deployments.wasmChanged` (`{ contract, from, to }`), updates `Contract.wasmHash`, and upserts a `ContractWasmVersion` history row (`observedLedger` records the RPC tip when the hash was noticed).
+- Before writing that row it tries to find **who upgraded the contract**; see [Upgrade attribution](#upgrade-attribution) below.
 - When an instance is archived or missing from the RPC, the previous hash is preserved and `wasmHashCheckedAt` is bumped so the worker does not get stuck in a tight retry loop.
 
+#### Upgrade attribution
+
+Each `ContractWasmVersion` row can say which transaction put that code there: `upgradeTxHash`, `upgradeLedger`, `upgradedBy` (the transaction's source account) and `attribution`. The four are set together or not at all.
+
+- **`attribution = 'deploy'`.** The first row, written at discovery, is the deployed code. It carries the deploy transaction and the deployer, the same `deployTxHash` and `deployerPubkey` as the `Contract` row.
+- **`attribution = 'invocation'`.** When the refresh worker sees a new hash, it looks for the upgrade among the transactions the invocations worker already captured:
+  1. It takes the contract's successful `ContractInvocation` rows created since the previous `wasmHashCheckedAt` whose `changed` keys include the instance entry (`new Contract(address).getFootprint()`), newest first, at most 10.
+  2. It fetches each with `getTransaction` and reads the instance entry from the result meta, before and after the transaction.
+  3. The first candidate whose executable was **not** the new hash before and **is** after supplies the fields.
+  - A key match alone is not enough: instance-storage writes touch the same entry. Checking the "after" side alone is not enough either, since a storage write made after the upgrade also leaves the new hash in place.
+- **Otherwise the fields stay null; they are never guessed.** The version row is still written. This happens when:
+  - no candidate confirms (`executableRefresh.upgradeUnattributed`);
+  - a candidate's `getTransaction` fails or comes back `NOT_FOUND`. The search stops there, because a newer transaction that can't be read could be the upgrade (`executableRefresh.attributionFailed`).
+
+Blind spots. An upgrade stays unattributed when:
+- **its transaction was never captured.** Invocations are found through events (`workers/invocations.ts`), so an upgrade transaction that emits no event for the contract has no `ContractInvocation` row. The same goes for every upgrade while `INDEXER_CAPTURE_INVOCATIONS` is off.
+- **its transaction is older than the RPC's retention** when the refresh runs.
+- **it was captured only after the refresh saw the new hash.** The invocations worker runs earlier in the same tick, so this needs it to be behind.
+
+Rows written before #1233 keep null fields.
 ### Daily usage (`ContractUsageDaily`)
 
 `ContractInvocation` rows do not last: each contract keeps only its newest `INDEXER_INVOCATIONS_MAX_PER_CONTRACT` (1,000 by default). So counts "over time" (the grant-reviewer evidence, #1172) come from `ContractUsageDaily`, one row per contract and UTC day. Each row holds:
@@ -520,6 +541,9 @@ worker deleted.
 | `executableRefresh.rpcFailed`                      | **error**                     | Soroban RPC `getLedgerEntries` batch call failed during executable refresh. Remaining batches still run.                                                                       | Isolated → ignore. Repeating → Soroban RPC issue.                                                                       |
 | `executableRefresh.contractFailed`                 | **error**                     | Failed to persist updated WASM hash or bump check timestamp for a contract in the database.                                                                                    | Database connectivity or constraint failure. Contract retried next tick.                                                |
 | `executableRefresh.invalidAddress`                 | **warn**                      | Contract address could not be parsed into a `ContractData` ledger key.                                                                                                          | Check contract address format in database.                                                                              |
+| `executableRefresh.attributionFailed`              | **warn**                      | Looking up who upgraded a contract failed: a candidate `getTransaction` threw or was not `SUCCESS`, or the candidate query failed. Carries `contract`, `txHash`.                | The version row is still written, unattributed. Repeating → Soroban RPC issue.                                          |
+| `executableRefresh.upgradeUnattributed`            | info                          | A new hash was recorded but no captured transaction confirmed the upgrade. Carries `contract`, `to`, `candidates`.                                                              | Expected for upgrades with no event for the contract (§1, Upgrade attribution).                                         |
+| `executableRefresh.metaUndecodable`                | debug                         | A candidate transaction's result meta did not decode; it is skipped.                                                                                                            | None.                                                                                                                   |
 | `prune.summary`                                    | info                          | Retention cleanup completed. Carries `opsPruned`, `snapshotsPruned`, `invocationsPruned`, `pairingsPruned`, `gapsPruned`.                                                      | Informational. Confirms pruning is maintaining table retention bounds.                                                  |
 | `prune.operations_failed`                          | **error**                     | Deleting expired `Operation` records past retention cutoff failed.                                                                                                             | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.snapshots_failed`                           | **error**                     | Deleting expired `ContractSnapshot` records past retention cutoff failed.                                                                                                      | Check database connectivity and permissions. Retries next tick.                                                         |

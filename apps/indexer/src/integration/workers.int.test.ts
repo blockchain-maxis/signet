@@ -2,12 +2,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';
 import { PrismaClient, Prisma } from '@signet/db';
-import { xdr, StrKey, type Horizon } from '@stellar/stellar-sdk';
+import { xdr, StrKey, Address, Contract, rpc, type Horizon } from '@stellar/stellar-sdk';
 import claimFixture from '../../../../packages/fixtures/data/claim-get-transaction.json' with { type: 'json' };
 import { runDeploymentWorker } from '../workers/deployment.js';
 import { runInvocationsWorker, type SorobanInvocationsRpc } from '../workers/invocations.js';
 import { runActivityWorker } from '../workers/activity.js';
 import { runPruningWorker } from '../workers/prune.js';
+import { runExecutableRefreshWorker, type SorobanRpcLike } from '../workers/executable-refresh.js';
+import type { IndexerConfig } from '../config.js';
 import { rollUpContractUsage } from '../workers/usage.js';
 import { advisoryLock, singleConnectionUrl, withTickLock } from '../run-once.js';
 import type { ReadExecutable } from '../contract-executable.js';
@@ -175,6 +177,11 @@ test('Indexer workers integration with real migrated Postgres', { skip: !shouldR
     assert.equal(wasmVersion.contractId, contract.id);
     assert.equal(wasmVersion.wasmHash, WASM_HASH);
     assert.equal(wasmVersion.observedLedger, 100);
+    // #1233: the discovery row names the deploy transaction and the deployer.
+    assert.equal(wasmVersion.upgradeTxHash, 'deploy-tx-1');
+    assert.equal(wasmVersion.upgradeLedger, 100);
+    assert.equal(wasmVersion.upgradedBy, wallet.pubkey);
+    assert.equal(wasmVersion.attribution, 'deploy');
   });
 
   await t.test(
@@ -314,6 +321,140 @@ test('Indexer workers integration with real migrated Postgres', { skip: !shouldR
     assert.ok(gaps[0]!.detectedAt > recorded!.detectedAt, 'detectedAt moves with toLedger');
   });
 
+  await t.test(
+    'refresh worker attributes an upgrade from a captured invocation (#1233)',
+    async () => {
+      const address = 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN';
+      const upgrader = 'GBRPYHIL2CI3FNQ4BXLFMNDLFJUNPU2HY3ZMFSHONUCEOASW7QC7OX2H';
+      const oldHash = 'aa'.repeat(32);
+      const newHash = 'bb'.repeat(32);
+      const lastCheck = new Date('2026-09-26T06:00:00Z');
+      const instanceKey = new Contract(address).getFootprint().toXDR('base64');
+
+      const profile = await prisma.profile.create({ data: { handle: 'upgrade-carol' } });
+      const wallet = await prisma.wallet.create({
+        data: {
+          pubkey: 'GCWEY5SG6LEGTI6MJ7BTS5FF22DDBZN3E6BS4AFFB44BNOAE4A5V4PWE',
+          profileId: profile.id,
+          source: 'onchain',
+        },
+      });
+      const contract = await prisma.contract.create({
+        data: {
+          address,
+          walletId: wallet.id,
+          deployerPubkey: wallet.pubkey,
+          deployedAt: new Date('2026-09-01T00:00:00Z'),
+          deployTxHash: 'deploy-tx',
+          network: 'testnet',
+          wasmHash: oldHash,
+          executableType: 'wasm',
+          wasmHashCheckedAt: lastCheck,
+        },
+      });
+      const captured = (txHash: string, ledger: number, changed: string[]) => ({
+        id: `${txHash}:${contract.id}`,
+        contractId: contract.id,
+        txHash,
+        ledger,
+        createdAt: new Date(lastCheck.getTime() + ledger * 1000),
+        sourceAccount: upgrader,
+        successful: true,
+        readOnly: [],
+        readWrite: [instanceKey],
+        changed,
+        eventsContractIds: [],
+      });
+      await prisma.contractInvocation.createMany({
+        data: [
+          // The upgrade, then a newer write to some other key: only the first is a candidate.
+          captured('upgrade-tx', 2000, [instanceKey]),
+          captured('unrelated-tx', 2100, ['AAAABgAAAAE=']),
+        ],
+      });
+
+      const entry = (hash: string) => {
+        const instance = new xdr.ScContractInstance({
+          executable: xdr.ContractExecutable.contractExecutableWasm(Buffer.from(hash, 'hex')),
+          storage: null,
+        });
+        return xdr.LedgerEntryData.contractData(
+          new xdr.ContractDataEntry({
+            contract: Address.fromString(address).toScAddress(),
+            key: xdr.ScVal.scvLedgerKeyContractInstance(),
+            durability: xdr.ContractDataDurability.persistent(),
+            val: xdr.ScVal.scvContractInstance(instance),
+            ext: new xdr.ExtensionPoint(0),
+          }),
+        );
+      };
+      const ledgerEntry = (hash: string) =>
+        new xdr.LedgerEntry({
+          lastModifiedLedgerSeq: 1,
+          data: entry(hash),
+          ext: new xdr.LedgerEntryExt(0),
+        });
+      const upgradeMeta = new xdr.TransactionMeta(
+        4,
+        new xdr.TransactionMetaV4({
+          ext: new xdr.ExtensionPoint(0),
+          txChangesBefore: [],
+          operations: [
+            new xdr.OperationMetaV2({
+              ext: new xdr.ExtensionPoint(0),
+              changes: [
+                xdr.LedgerEntryChange.ledgerEntryState(ledgerEntry(oldHash)),
+                xdr.LedgerEntryChange.ledgerEntryUpdated(ledgerEntry(newHash)),
+              ],
+              events: [],
+            }),
+          ],
+          txChangesAfter: [],
+          sorobanMeta: null,
+          events: [],
+          diagnosticEvents: [],
+        }),
+      );
+
+      const fetched: string[] = [];
+      const soroban: SorobanRpcLike = {
+        getLedgerEntries: async () =>
+          ({
+            latestLedger: 5000,
+            entries: [{ key: new Contract(address).getFootprint(), val: entry(newHash) }],
+          }) as any,
+        getTransaction: async (hash: string) => {
+          fetched.push(hash);
+          return {
+            status: rpc.Api.GetTransactionStatus.SUCCESS,
+            resultMetaXdr: upgradeMeta,
+          } as unknown as rpc.Api.GetTransactionResponse;
+        },
+      };
+
+      const result = await runExecutableRefreshWorker(
+        soroban,
+        { executableRefreshIntervalMs: 21_600_000 } as IndexerConfig,
+        prisma,
+        new Date('2026-09-26T12:00:00Z'),
+      );
+
+      assert.equal(result.wasmChanged, 1);
+      // Postgres' array_contains matched only the write to the instance key.
+      assert.deepEqual(fetched, ['upgrade-tx']);
+      const version = await prisma.contractWasmVersion.findUnique({
+        where: { contractId_wasmHash: { contractId: contract.id, wasmHash: newHash } },
+      });
+      assert.ok(version, 'the version row is written');
+      assert.equal(version.observedLedger, 5000);
+      assert.equal(version.upgradeTxHash, 'upgrade-tx');
+      assert.equal(version.upgradeLedger, 2000);
+      assert.equal(version.upgradedBy, upgrader);
+      assert.equal(version.attribution, 'invocation');
+      const updated = await prisma.contract.findUniqueOrThrow({ where: { id: contract.id } });
+      assert.equal(updated.wasmHash, newHash);
+    },
+  );
   await t.test('daily usage rolls up into one row per contract and UTC day (#1235)', async () => {
     const profile = await prisma.profile.create({ data: { handle: 'usage-dana' } });
     const wallet = await prisma.wallet.create({
