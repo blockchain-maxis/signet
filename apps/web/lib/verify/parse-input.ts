@@ -71,7 +71,8 @@ export function parseVerifyInput(raw: string): ParsedVerifyInput {
     } catch {
       return {
         kind: 'invalid',
-        message: 'Could not parse that link. Paste a contract ID (C…), a 64-hex WASM hash, or an explorer URL.',
+        message:
+          'Could not parse that link. Paste a contract ID (C…), a 64-hex WASM hash, or an explorer URL.',
       };
     }
   }

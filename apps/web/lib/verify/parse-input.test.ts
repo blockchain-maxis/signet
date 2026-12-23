@@ -32,9 +32,7 @@ test('63-char hex string is rejected', () => {
 });
 
 test('Stellar Expert URL extracts the contract ID', () => {
-  const res = parseVerifyInput(
-    `https://stellar.expert/explorer/public/contract/${VALID_CONTRACT}`,
-  );
+  const res = parseVerifyInput(`https://stellar.expert/explorer/public/contract/${VALID_CONTRACT}`);
   assert.deepEqual(res, { kind: 'contract', value: VALID_CONTRACT });
 });
 

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { lookupWallet } from '../../lib/server/registry-read';
 import { parseVerifyInput } from '../../lib/verify/parse-input';
 
 export const dynamic = 'force-dynamic';
@@ -20,16 +21,13 @@ export async function generateMetadata({
   const hasQuery = Boolean(raw && raw.trim());
   return {
     title: 'Verify a contract · Signet',
-    description: 'Paste a Stellar contract ID, WASM hash, or explorer link to check its verification status.',
+    description:
+      'Paste a Stellar contract ID, WASM hash, or explorer link to check its verification status.',
     ...(hasQuery ? { robots: { index: false, follow: true } } : {}),
   };
 }
 
-export default async function VerifyPastePage({
-  searchParams,
-}: {
-  searchParams: SearchParams;
-}) {
+export default async function VerifyPastePage({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
   const raw = (Array.isArray(sp.q) ? sp.q[0] : sp.q) ?? '';
   const hasQuery = raw.length > 0;
@@ -44,8 +42,7 @@ export default async function VerifyPastePage({
     }
     if (parsed.kind === 'wallet') {
       errorMessage = "That's a wallet, not a contract.";
-      // Lookup integration hooks in here when DB/registry lookup is configured.
-      boundHandle = null;
+      boundHandle = await lookupWallet(parsed.value);
     } else if (parsed.kind === 'invalid') {
       errorMessage = parsed.message;
     }
@@ -60,7 +57,10 @@ export default async function VerifyPastePage({
         </p>
 
         <form method="GET" action="/verify" className="space-y-3" noValidate>
-          <label htmlFor="verify-input" className="block font-mono text-xs uppercase tracking-widest text-[#a69f95]">
+          <label
+            htmlFor="verify-input"
+            className="block font-mono text-xs uppercase tracking-widest text-[#a69f95]"
+          >
             Contract ID, WASM hash, or link
           </label>
           <div className="flex gap-3">
