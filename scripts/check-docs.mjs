@@ -616,6 +616,8 @@ const PLANNED_ROUTES = [
  * paths under it.
  */
 const NOT_SITE_PATHS = [
+  { prefix: '/healthz', reason: "the indexer's opt-in metrics server" },
+  { prefix: '/metrics', reason: "the indexer's and verifier's metrics servers" },
   { prefix: '/accounts/', reason: 'Horizon API' },
   { prefix: '/transactions/', reason: 'Horizon API' },
   { prefix: '/operations/', reason: 'Horizon API' },
