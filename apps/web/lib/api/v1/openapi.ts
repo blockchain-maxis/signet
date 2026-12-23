@@ -629,6 +629,98 @@ function specPath(byAddress: boolean): OpenApiPathItem {
 export const paths: Record<string, OpenApiPathItem> = {
   '/contracts/{address}/spec': specPath(true),
   '/specs/{wasmHash}': specPath(false),
+  '/verify/{wasmHash}': {
+    get: {
+      operationId: 'getVerification',
+      summary: 'Who verified the code behind a WASM hash',
+      description:
+        "Signed verification records and upgrade checks for one WASM hash. Only signed records decide status, and a signed Mismatch wins over Verified. With no verification source configured the answer is unverified with the reason registry_not_configured. When an on-chain source cannot be read, a 503, never an 'unverified' that reads as checked. Not cached.",
+      tags: ['Verification'],
+      parameters: [
+        {
+          name: 'wasmHash',
+          in: 'path',
+          required: true,
+          schema: { type: 'string', pattern: '^[0-9a-fA-F]{64}$' },
+        },
+      ],
+      responses: {
+        '200': {
+          description: 'The signed records and the status they add up to.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['data'],
+                additionalProperties: false,
+                properties: {
+                  data: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: [
+                      'wasmHash',
+                      'schemaVersion',
+                      'updatedAt',
+                      'registry',
+                      'status',
+                      'attestations',
+                      'upgradeChecks',
+                      'queriedVerifiers',
+                      'failedVerifiers',
+                      'unverifiedReasons',
+                    ],
+                    properties: {
+                      wasmHash: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+                      schemaVersion: { type: 'string', const: '1.0' },
+                      updatedAt: { type: ['string', 'null'] },
+                      registry: {
+                        type: ['object', 'null'],
+                        required: ['contractId', 'network'],
+                        properties: {
+                          contractId: { type: 'string' },
+                          network: { type: 'string' },
+                        },
+                      },
+                      status: { type: 'string', enum: ['verified', 'mismatched', 'unverified'] },
+                      attestations: { type: 'array', items: { type: 'object' } },
+                      upgradeChecks: { type: 'array', items: { type: 'object' } },
+                      queriedVerifiers: { type: 'array', items: { type: 'object' } },
+                      failedVerifiers: { type: 'array', items: { type: 'object' } },
+                      unverifiedReasons: { type: 'array', items: { type: 'string' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '400': {
+          description: 'Not a 64-character hexadecimal WASM hash.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '429': {
+          description: 'Rate limit exceeded.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '500': {
+          description: 'Internal server error.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '503': {
+          description: 'The on-chain verification source could not be read.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+      },
+    },
+  },
   '/badge/{handle}.svg': {
     get: {
       operationId: 'getBadge',
