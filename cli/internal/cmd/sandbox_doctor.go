@@ -157,7 +157,11 @@ verdict says whether the network is ahead of the simulator (upgrade
 			}
 			for _, n := range report.Networks {
 				if n.Verdict != "ok" && n.Verdict != "unreachable" {
-					return fmt.Errorf("%w: %s", exitcode.ErrHostUnsupported, n.Message)
+					p := 0
+					if n.Protocol != nil {
+						p = *n.Protocol
+					}
+					return newNetworkLaneError(n.Name, p, lanes)
 				}
 			}
 			return nil
