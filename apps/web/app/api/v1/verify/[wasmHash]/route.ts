@@ -34,7 +34,7 @@ const handle = withV1(
       );
     }
 
-    return ok(result.data, { headers: { 'Cache-Control': 'no-store' } });
+    return ok(result.data, undefined, { headers: { 'Cache-Control': 'no-store' } });
   },
   { cache: 'no-store' },
 );
