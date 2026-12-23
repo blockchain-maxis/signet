@@ -35,7 +35,10 @@ test('v2 bundle verifies against its canonical sha256 hash and fails if tampered
   assert.equal(ok.status, 'ok');
   assert.equal(ok.computedHash, hash);
 
-  const tampered = verifyBundleForPage(hash, JSON.stringify({ ...bundle, ledger: 101, bundleHash: hash }));
+  const tampered = verifyBundleForPage(
+    hash,
+    JSON.stringify({ ...bundle, ledger: 101, bundleHash: hash }),
+  );
   assert.equal(tampered.status, 'hash_mismatch');
   assert.equal(tampered.message, HASH_MISMATCH_MESSAGE);
 });

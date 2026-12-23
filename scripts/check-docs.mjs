@@ -603,7 +603,7 @@ function resolveAlias(p) {
  * the pages under it.
  */
 const PAGE_ROUTE_ALLOW = [
-  { prefix: "/upgrade", reason: "one page per bundle hash, reached from a report link" },
+  { prefix: '/upgrade', reason: 'one page per bundle hash, reached from a report link' },
   { prefix: '/verify', reason: 'paste box; listed once the verdict page it redirects to ships' },
   { prefix: '/app', reason: 'the signed-in dashboard, not a public page' },
   { prefix: '/profile', reason: 'legacy profile paths, kept so old links resolve' },

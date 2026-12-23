@@ -49,10 +49,7 @@ export interface UpgradeReportCheckResult {
   bundle?: Record<string, unknown>;
 }
 
-export function verifyBundleForPage(
-  urlHash: string,
-  rawJson: string,
-): UpgradeReportCheckResult {
+export function verifyBundleForPage(urlHash: string, rawJson: string): UpgradeReportCheckResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(rawJson);

@@ -39,9 +39,7 @@ export default async function UpgradeReportPage(props: {
   return (
     <main className="min-h-screen bg-[#0a0908] text-[#f5f2ed] px-6 py-16">
       <div className="mx-auto max-w-3xl space-y-6">
-        <p className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">
-          Upgrade report
-        </p>
+        <p className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">Upgrade report</p>
         <p className="font-mono text-xs text-[#a69f95] break-all">{bundle_hash}</p>
         <p className="text-sm text-[#c8c2b9]">
           Replay it yourself: <code>signet sandbox replay repro.json</code>
