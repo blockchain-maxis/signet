@@ -16,10 +16,7 @@ test('unset ATTESTATION_REGISTRY_ID gives skipped', async () => {
 });
 
 test('probe answering gives up; timeout or error gives down', async () => {
-  assert.equal(
-    await checkAttestationRegistry({ contractId: 'CREG', probe: async () => 3 }),
-    'up',
-  );
+  assert.equal(await checkAttestationRegistry({ contractId: 'CREG', probe: async () => 3 }), 'up');
   assert.equal(
     await checkAttestationRegistry({
       contractId: 'CREG',
