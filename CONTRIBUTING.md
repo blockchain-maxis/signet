@@ -89,6 +89,12 @@ is merged.** Prefer scoping to the package you changed for a faster loop.
 | Build | `pnpm build` | `pnpm --filter @signet/web build` | `cargo build --release --locked --manifest-path sandbox/Cargo.toml` |
 | Format check | `make check-fmt` | — | `cargo fmt --all --check --manifest-path sandbox/Cargo.toml` |
 
+**Preview deployments** run the read-only `@remote` Playwright subset via
+`.github/workflows/preview-e2e.yml` whenever Vercel posts a successful `Preview`
+deployment status. To run the same read-only checks locally against any deployed
+URL (skipping the local `webServer` and `globalSetup`), pass `E2E_BASE_URL`:
+`E2E_BASE_URL=https://signet-web-pearl.vercel.app pnpm --filter @signet/web exec playwright test --grep @remote`.
+
 Those `pnpm` commands only cover the TypeScript workspace. **The CLI (`cli/`,
 Go), the sandbox simulator (`sandbox/`, Rust) and the Soroban contracts
 (`packages/contracts`, Rust) have their own CI jobs.** The root

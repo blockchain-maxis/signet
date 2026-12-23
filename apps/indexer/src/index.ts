@@ -1,7 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { loadConfig } from './config.js';
 import { logger, setLogLevel } from './logger.js';
-import { connectDb, disconnectDb, prisma } from './db.js';
+import { connectDb, createLockClient, disconnectDb, prisma } from './db.js';
+import { advisoryLock, runOnce, withTickLock } from './run-once.js';
 import { createHorizonServer, sleep } from './stellar.js';
 import { createSorobanRpcServer } from './soroban-rpc.js';
 import { createContractExecutableReader } from './contract-executable.js';
@@ -13,7 +14,7 @@ import { runInvocationsWorker } from './workers/invocations.js';
 import { runPruningWorker } from './workers/prune.js';
 import { rollUpContractUsage } from './workers/usage.js';
 import { runExecutableRefreshWorker } from './workers/executable-refresh.js';
-import { idleUntilNextTick, recordHeartbeatFailure, runTick } from './tick.js';
+import { idleUntilNextTick, recordHeartbeatFailure, runTick, type TickSummary } from './tick.js';
 
 let shuttingDown = false;
 let shuttingDownPrisma = false;
@@ -60,10 +61,10 @@ async function tick(
   horizon: ReturnType<typeof createHorizonServer>,
   soroban: ReturnType<typeof createSorobanRpcServer>,
   config: ReturnType<typeof loadConfig>,
-): Promise<void> {
+): Promise<TickSummary> {
   // The order the workers run in, what each is for, and the isolation between
   // them are in `runTick`. This only binds each one to its clients and store.
-  await runTick({
+  return runTick({
     attestation: () => runAttestationWorker(soroban, config),
     deployment: () =>
       runDeploymentWorker(horizon, config, prisma, createContractExecutableReader(soroban)),
@@ -114,6 +115,25 @@ async function main(): Promise<void> {
 
   const horizon = createHorizonServer(config.horizonUrl);
   const soroban = createSorobanRpcServer(config.rpcUrl);
+  const lockClient = createLockClient(config.databaseUrl);
+  const lock = advisoryLock(lockClient);
+
+  // One-shot: a single tick and exit, with no idle loop or signal handling. A
+  // signal ends the process as usual, which also releases the lock.
+  if (config.runOnce) {
+    let code = 1;
+    try {
+      code = await runOnce({ lock, tick: () => tick(horizon, soroban, config), markAlive });
+    } catch (err) {
+      logger.error({ error: String(err) }, 'tick.error');
+      await recordHeartbeatFailure(prisma.indexerHeartbeat, 'tick', err);
+    } finally {
+      await lockClient.$disconnect();
+      await disconnectDb();
+    }
+    // Exit explicitly: client libraries can leave handles that keep Node alive.
+    process.exit(code);
+  }
 
   // Graceful shutdown
   function onSignal(signal: string) {
@@ -132,10 +152,11 @@ async function main(): Promise<void> {
     // Main loop
     while (!shuttingDown) {
       try {
-        await tick(horizon, soroban, config);
+        await withTickLock(lock, () => tick(horizon, soroban, config));
         // Only a completed tick refreshes liveness; a throw leaves it to go stale.
         // A worker that fails no longer throws out of the tick, so this is every
-        // tick unless something outside the workers breaks.
+        // tick unless something outside the workers breaks. A tick skipped
+        // because another process holds the lock counts: this loop is turning.
         await markAlive();
       } catch (err) {
         logger.error({ error: String(err) }, 'tick.error');
@@ -152,6 +173,7 @@ async function main(): Promise<void> {
       });
     }
   } finally {
+    await lockClient.$disconnect();
     await gracefulShutdown();
   }
 }
