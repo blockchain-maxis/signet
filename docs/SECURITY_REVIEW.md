@@ -453,10 +453,17 @@ cover only the original scaffold; extend them in the PR that changes them.
 
 ### Events are an API
 
-- [ ] `Initialized` is declared with `#[contractevent(data_format = "vec")]`
-      (topic `[Symbol("initialized")]`, data `[admin, identity_registry]`).
-      Proof: `initialize_emits_event`. Changing a topic or data shape breaks
-      indexers and other consumers; add a new event kind instead.
+- [ ] The seven events keep the topics and data listed in the crate README's
+      [Declared Events](../packages/contracts/attestation-registry/README.md#declared-events).
+      Changing a topic or data shape breaks indexers and other consumers; add a
+      new event kind instead. Proof: `initialize_emits_event`,
+      `register_verifier_happy_path`, `attested_layout_without_bundle_hash`,
+      `attested_layout_with_bundle_hash`, `revoke_emits_event`,
+      `revoked_data_is_the_method`, `suspend_verifier_emits_event`,
+      `unsuspend_verifier_emits_event`, `set_admin_emits_event`, and
+      `contract_spec_declares_every_event` for the wasm's spec.
+- [ ] Every write publishes exactly one event and every read none. Proof:
+      `every_write_publishes_exactly_one_event`, `reads_publish_no_events`.
 
 ### Error and reason codes
 
