@@ -206,6 +206,10 @@ jobs:
       - name: Test the production check script
         run: node --test scripts/check-production.test.mjs
 
+      # Stubbed fetch and RPC; the live run is claims-check.yml's.
+      - name: Test the status-table generator
+        run: node --test scripts/status-table.test.mjs
+
       - name: Smoke check generated TypeScript client stub
         run: pnpm --filter @signet/spec smoke:client
 
