@@ -57,7 +57,7 @@ pnpm stack:down   # stop the stack
 Synthetic demo profiles are not seeded into fresh databases. To seed a real on-chain claim into your local database:
 
 1. Deploy any contract to testnet with the `stellar` CLI.
-2. Claim a handle at `/claim` on testnet.
+2. Claim a handle on testnet, from the landing page's claim section (`/#claim`).
 3. Run:
    ```bash
    pnpm dev:seed --handle <your-handle>
