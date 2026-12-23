@@ -31,7 +31,12 @@ export { readCustomSections, MAX_WASM_SECTIONS } from './wasm-sections.ts';
 export { STELLAR_SDK_VERSION } from './sdk-version.ts';
 export * from './events.ts';
 export * from './json-schema.ts';
-export { CONTRACT_META_SECTION, CONTRACT_ENV_META_SECTION } from './meta.ts';
+export {
+  CONTRACT_META_SECTION,
+  CONTRACT_ENV_META_SECTION,
+  readMetaEntries,
+  readContractMeta,
+} from './meta.ts';
 export * from './diff.ts';
 export * from './orbital.ts';
 export * from './fallback/types.ts';

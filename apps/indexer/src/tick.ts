@@ -1,4 +1,5 @@
 import { logger } from './logger.js';
+import type { TickMetrics } from './metrics.js';
 import type { DeploymentResult } from './workers/deployment.js';
 import type { ExecutableRefreshResult } from './workers/executable-refresh.js';
 import type { InvocationsResult } from './workers/invocations.js';
@@ -33,6 +34,8 @@ export interface TickWorkers {
   saveCursor: (highestLedger: number) => Promise<void>;
   /** Database store for worker and tick heartbeats. */
   heartbeat?: HeartbeatStore;
+  /** Told about every worker call and the finished tick; set when `/metrics` is on. */
+  metrics?: TickMetrics;
 }
 
 export interface HeartbeatStore {
@@ -152,6 +155,7 @@ export async function runTick(workers: TickWorkers): Promise<TickSummary> {
   const run = async <T>(name: string, fn: () => Promise<T>, zero: T): Promise<T> => {
     const { result, failed } = await runWorker(name, fn, zero, workers.heartbeat);
     if (failed) failedWorkers.push(name);
+    workers.metrics?.workerRan(name, !failed);
     return result;
   };
 
@@ -223,6 +227,7 @@ export async function runTick(workers: TickWorkers): Promise<TickSummary> {
     durationMs: Date.now() - start,
   };
   logger.info({ ...summary }, 'tick.summary');
+  workers.metrics?.tickFinished(summary);
 
   if (workers.heartbeat) {
     await recordHeartbeatSuccess(workers.heartbeat, 'tick');
