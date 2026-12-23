@@ -1,0 +1,113 @@
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { lookupWallet } from '../../lib/server/registry-read';
+import { parseVerifyInput } from '../../lib/verify/parse-input';
+
+export const dynamic = 'force-dynamic';
+
+/** Populated by maintainers with demo contracts; hidden when empty. */
+export const VERIFY_EXAMPLES: ReadonlyArray<{ label: string; value: string }> = [];
+
+type SearchParams = Promise<{ q?: string | string[] }>;
+
+export async function generateMetadata({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}): Promise<Metadata> {
+  const sp = await searchParams;
+  const raw = Array.isArray(sp.q) ? sp.q[0] : sp.q;
+  const hasQuery = Boolean(raw && raw.trim());
+  return {
+    title: 'Verify a contract · Signet',
+    description:
+      'Paste a Stellar contract ID, WASM hash, or explorer link to check its verification status.',
+    ...(hasQuery ? { robots: { index: false, follow: true } } : {}),
+  };
+}
+
+export default async function VerifyPastePage({ searchParams }: { searchParams: SearchParams }) {
+  const sp = await searchParams;
+  const raw = (Array.isArray(sp.q) ? sp.q[0] : sp.q) ?? '';
+  const hasQuery = raw.length > 0;
+
+  let errorMessage: string | null = null;
+  let boundHandle: string | null = null;
+
+  if (hasQuery) {
+    const parsed = parseVerifyInput(raw);
+    if (parsed.kind === 'contract' || parsed.kind === 'wasm_hash') {
+      redirect(`/verify/${parsed.value}`);
+    }
+    if (parsed.kind === 'wallet') {
+      errorMessage = "That's a wallet, not a contract.";
+      boundHandle = await lookupWallet(parsed.value);
+    } else if (parsed.kind === 'invalid') {
+      errorMessage = parsed.message;
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[#0a0908] text-[#f5f2ed] px-6 py-20">
+      <div className="mx-auto max-w-2xl space-y-6">
+        <h1 className="text-3xl font-semibold tracking-tight">Paste a Stellar contract</h1>
+        <p className="text-base text-[#c8c2b9]">
+          Enter a contract ID (`C…`), a 64-character WASM hash, or a Stellar Expert link.
+        </p>
+
+        <form method="GET" action="/verify" className="space-y-3" noValidate>
+          <label
+            htmlFor="verify-input"
+            className="block font-mono text-xs uppercase tracking-widest text-[#a69f95]"
+          >
+            Contract ID, WASM hash, or link
+          </label>
+          <div className="flex gap-3">
+            <input
+              id="verify-input"
+              name="q"
+              type="text"
+              defaultValue={raw}
+              placeholder="C… or 64-hex hash or explorer URL"
+              aria-invalid={errorMessage ? true : undefined}
+              aria-describedby={errorMessage ? 'verify-error' : undefined}
+              className="flex-1 rounded border border-[#3a3632] bg-[#141210] px-4 py-3 font-mono text-sm text-[#f5f2ed]"
+            />
+            <button
+              type="submit"
+              className="rounded bg-[#f5f2ed] px-5 py-3 text-sm font-medium text-[#0a0908]"
+            >
+              Check
+            </button>
+          </div>
+          {errorMessage ? (
+            <p id="verify-error" role="alert" className="text-sm text-[#f59e0b]">
+              {errorMessage}{' '}
+              {boundHandle ? (
+                <Link href={`/p/${boundHandle}`} className="underline">
+                  View @{boundHandle}
+                </Link>
+              ) : null}
+            </p>
+          ) : null}
+        </form>
+
+        {VERIFY_EXAMPLES.length > 0 ? (
+          <section className="space-y-2 pt-4">
+            <h2 className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">Try one</h2>
+            <ul className="space-y-1">
+              {VERIFY_EXAMPLES.map((ex) => (
+                <li key={ex.value}>
+                  <Link href={`/verify/${ex.value}`} className="underline font-mono text-xs">
+                    {ex.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+      </div>
+    </main>
+  );
+}
