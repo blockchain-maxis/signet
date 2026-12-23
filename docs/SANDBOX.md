@@ -565,6 +565,42 @@ signet and signet-simulator built from source, the registry built from
 port, then again after a patch to `count`'s return, which must exit 10 with
 `count` failing in the JUnit file.
 
+## `signet sandbox upgrade-check`
+
+`signet dev --ci` needs the contract's crate, `cargo` and a `signet.dev.toml`.
+To ask "would this upgrade break what real users did?" of a release WASM for
+a contract you did not write, `signet sandbox upgrade-check` (#1195) runs the
+same check on a built WASM with none of them:
+
+```bash
+signet sandbox upgrade-check CCZ… --wasm new.wasm --network mainnet --recent 100
+signet sandbox upgrade-check CCZ… --wasm new.wasm --archive -o upgrade.json \
+  --source-repo https://github.com/me/token --commit <40-character sha>
+```
+
+1. It forks the contract at the latest ledger, or with `--archive [--ledger N]`
+   at one consistent history-archive checkpoint, and prints the pinned ledger.
+2. It collects the newest `--recent N` (default 50) direct, successful
+   invocations, as [Real transactions](#real-transactions) describes
+   (`--scan-ledgers` and `--include-failed` as in `signet dev`).
+3. It replays them, and with `--config signet.dev.toml` that file's saved
+   calls, overrides and `[diff]` rules, on the deployed code and the WASM, in
+   the same cycle as `signet dev`.
+4. It compares the two WASMs' interfaces (`spec_diff`) and storage layouts
+   (`layout_check`).
+
+The output, `--fail-on` (default `breaking,spec,layout`), `--report`,
+`--junit` and the exit codes are `signet dev --ci`'s, without exit 12: there
+is no build. The report's `crate` is the WASM's file name. A transaction that
+cannot be replayed (not a direct invocation, gone from retention, not
+`InvokeContract`) is counted and listed in the output and under
+`notReplayed` in `--json`; it is never dropped.
+
+`-o upgrade.json` writes a version 2 [repro bundle](#repro-bundles) of the
+check: the fork's state the replays read, the calls, both WASMs, the report
+and, from `--source-repo` and `--commit`, where the WASM was built. It prints
+the `bundleHash`, and `signet sandbox replay upgrade.json` replays it offline.
+
 ## Repro bundles
 
 Every `signet dev` session is logged (#572): a session record, each distinct
@@ -616,8 +652,9 @@ A bundle's `version` is 1 or 2 (#1194). Version 2 is version 1 plus:
 - `source`, optional: `{ repo, commit, path }` for the local build;
 - `network.name`, when known.
 
-`signet sandbox replay` reads both versions. Writing `report` from `signet dev`
-is #1210 and from the upgrade check #1195; until then export writes version 1.
+`signet sandbox replay` reads both versions. `signet sandbox upgrade-check -o`
+writes version 2 (#1195). Writing `report` from `signet dev` is #1210; until
+then export writes version 1.
 A bundle with a field the format does not allow is refused as edited, because
 a field the reader drops is a field the hash would not cover.
 
