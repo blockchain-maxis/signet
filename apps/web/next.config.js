@@ -17,7 +17,13 @@ const nextConfig = {
   poweredByHeader: false,
   // Workspace packages are consumed as TypeScript source, so Next must
   // transpile them.
-  transpilePackages: ['@signet/types', '@signet/sdk', '@signet/db', '@signet/spec'],
+  transpilePackages: [
+    '@signet/types',
+    '@signet/sdk',
+    '@signet/db',
+    '@signet/spec',
+    '@signet/attestation-registry-client',
+  ],
   async headers() {
     return [
       { source: '/:path*', headers: commonSecurityHeaders },

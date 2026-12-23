@@ -8,6 +8,7 @@ import {
   type AttestationSource,
   type SourceRecord,
 } from './source.ts';
+import { createOnChainSource, onChainConfigFromEnv } from './onchain-source.ts';
 
 export const CLOSED_UNVERIFIED_REASONS = new Set([
   'no_attestations',
@@ -120,6 +121,33 @@ function toItem(r: SourceRecord): VerificationAttestationItem {
   };
 }
 
+async function listVerifiers(
+  source: AttestationSource,
+  timeoutMs: number,
+): Promise<{ address: string; handle: string }[]> {
+  if (!source.verifiers) return [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never[]>((resolve) => {
+    timer = setTimeout(() => resolve([]), timeoutMs);
+  });
+  return Promise.race([source.verifiers().catch(() => []), late]).finally(() =>
+    clearTimeout(timer),
+  );
+}
+
+let configured: readonly AttestationSource[] | null = null;
+
+/** The sources this deployment has, built once so their caches are shared. */
+function defaultSources(): readonly AttestationSource[] {
+  if (!configured) {
+    const onChain = onChainConfigFromEnv();
+    configured = onChain
+      ? [...DEFAULT_ATTESTATION_SOURCES, createOnChainSource(onChain)]
+      : DEFAULT_ATTESTATION_SOURCES;
+  }
+  return configured;
+}
+
 export async function getVerification(
   wasmHash: string,
   deps: {
@@ -128,15 +156,20 @@ export async function getVerification(
   } = {},
 ): Promise<VerifyResult> {
   const normalizedHash = wasmHash.toLowerCase();
-  const sources = deps.sources ?? DEFAULT_ATTESTATION_SOURCES;
+  const sources = deps.sources ?? defaultSources();
   const timeoutMs = deps.timeoutMs ?? 4_000;
 
-  const queriedVerifiers = sources.map((s) => ({
-    id: s.id,
-    name: s.name,
-    kind: s.kind,
-    handle: null as string | null,
-  }));
+  // A source that knows its verifiers lists them; otherwise it is one entry.
+  const queriedVerifiers: VerificationResponse['queriedVerifiers'] = (
+    await Promise.all(
+      sources.map(async (s) => {
+        const listed = await listVerifiers(s, timeoutMs);
+        return listed.length
+          ? listed.map((v) => ({ id: v.address, name: v.handle, kind: s.kind, handle: v.handle }))
+          : [{ id: s.id, name: s.name, kind: s.kind, handle: null }];
+      }),
+    )
+  ).flat();
   const failedVerifiers: VerificationResponse['failedVerifiers'] = [];
   const attestations: VerificationAttestationItem[] = [];
   const upgradeChecks: VerificationAttestationItem[] = [];
