@@ -169,40 +169,41 @@ export async function getVerification(
   const registry = onChainSources.find((s) => s.registry)?.registry ?? null;
   let onChainFailed = false;
 
-  await Promise.all(
+  const answers = await Promise.all(
     sources.map(async (source) => {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
         const records = await source.forWasm(normalizedHash, controller.signal);
-        if (!Array.isArray(records)) {
-          failedVerifiers.push({ id: source.id, name: source.name, reason: 'invalid_response' });
-          if (source.kind === 'onchain') onChainFailed = true;
-          return;
-        }
-        for (const rec of records) {
-          const item = toItem(rec);
-          if (rec.method === 'UpgradeCheck') {
-            upgradeChecks.push(item);
-          } else {
-            attestations.push(item);
-          }
-        }
+        return Array.isArray(records)
+          ? { source, items: records.map(toItem) }
+          : { source, failed: 'invalid_response' as const };
       } catch (err) {
         const isTimeout =
           controller.signal.aborted ||
           (err instanceof Error && err.name === 'AbortError');
-        failedVerifiers.push({
-          id: source.id,
-          name: source.name,
-          reason: isTimeout ? 'timeout' : 'unavailable',
-        });
-        if (source.kind === 'onchain') onChainFailed = true;
+        return { source, failed: isTimeout ? ('timeout' as const) : ('unavailable' as const) };
       } finally {
         clearTimeout(timer);
       }
     }),
   );
+
+  // Folded in source order, so the answer does not depend on who replied first.
+  for (const { source, items, failed } of answers) {
+    if (failed) {
+      failedVerifiers.push({ id: source.id, name: source.name, reason: failed });
+      if (source.kind === 'onchain') onChainFailed = true;
+      continue;
+    }
+    for (const item of items) {
+      if (item.method === 'UpgradeCheck') {
+        upgradeChecks.push(item);
+      } else {
+        attestations.push(item);
+      }
+    }
+  }
 
   const signedRecords = attestations.filter((a) => a.signed);
   const unsignedRecords = attestations.filter((a) => !a.signed);
@@ -222,7 +223,7 @@ export async function getVerification(
   } else if (signedRecords.length === 0) {
     reasons.add('no_attestations');
   }
-  for (const r of signedRecords) {
+  for (const r of [...signedRecords, ...upgradeChecks.filter((check) => check.signed)]) {
     if (r.reason?.slug) reasons.add(r.reason.slug);
   }
 
