@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
-import { buildVerdictModel } from '../../../lib/verify/verdict-model';
+import { getVerification } from '../../../lib/verification/verify';
+import { buildUnavailableModel, buildVerdictModel } from '../../../lib/verify/verdict-model';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,8 +13,9 @@ const WASM_HASH_RE = /^[0-9a-fA-F]{64}$/;
  * Accepts either a Stellar contract ID (`C…`, 56 chars) or a 64-hex WASM hash.
  * Anything else returns 404 before any streaming boundary.
  *
- * DRAFT NOTE: Wired to an empty verdict until #1161 (in-process verify loader)
- * and #1162 (in-process provenance loader) merge.
+ * A WASM hash is looked up through `getVerification` (#1161). A contract ID
+ * needs the provenance loader (#1162) first. Where nothing could be checked,
+ * the page says so instead of reading as "nobody has checked this".
  */
 export default async function VerifyVerdictPage(props: {
   params: Promise<{ address: string }>;
@@ -26,10 +28,14 @@ export default async function VerifyVerdictPage(props: {
   }
 
   const normalizedHash = isHash ? address.toLowerCase() : null;
-  const model = buildVerdictModel(
-    normalizedHash ? { wasmHash: normalizedHash, attestations: [] } : null,
-    null,
-  );
+  const result = normalizedHash ? await getVerification(normalizedHash) : null;
+  const model =
+    result?.ok && result.data.registry
+      ? buildVerdictModel(result.data, {
+          network: result.data.registry.network,
+          currentWasmHash: null,
+        })
+      : buildUnavailableModel(normalizedHash);
 
   return (
     <main className="min-h-screen bg-[#0a0908] text-[#f5f2ed] px-6 py-16">

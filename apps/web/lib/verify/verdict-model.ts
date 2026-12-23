@@ -1,8 +1,7 @@
 /**
  * Pure view model for `/verify/{address}` (#1163).
  *
- * DRAFT NOTE: Consumes the #1161 verification payload and #1162 provenance
- * payload shapes; wired to live in-process loaders once #1161 and #1162 merge.
+ * Takes the #1161 verification payload and the #1162 provenance payload shapes.
  */
 
 export const VERDICT_FIXED_DISCLAIMER =
@@ -42,6 +41,17 @@ const METHOD_RANK: Record<VerdictMethod, number> = {
   Sep55Attestation: 1,
   UpgradeCheck: 0,
 };
+
+/** For when no verification source could be asked: it makes no claim either way. */
+export function buildUnavailableModel(wasmHash: string | null): VerdictViewModel {
+  return {
+    headline: 'Signet cannot check this yet',
+    explanation: 'No verification source is available for this lookup, so nothing was checked.',
+    disclaimer: VERDICT_FIXED_DISCLAIMER,
+    wasmHash,
+    network: null,
+  };
+}
 
 export function buildVerdictModel(
   verify: VerdictVerifyPayload | null,

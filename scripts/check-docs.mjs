@@ -604,7 +604,6 @@ const PAGE_ROUTE_ALLOW = [
 
 /** Site paths docs describe before they ship. Remove an entry once its route exists. */
 const PLANNED_ROUTES = [
-  { path: '/verify/{address}', reason: 'Signet Verify (P)' },
   { path: '/evidence', reason: 'Signet Verify (P)' },
   { path: '/upgrade/{bundle_hash}', reason: 'Signet Verify (P)' },
   { path: '/api/v2', reason: 'the next major API version, named by the versioning policy in docs/API_V1.md' },
