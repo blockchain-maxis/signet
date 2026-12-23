@@ -7,6 +7,9 @@
  *   (b) env vars referenced in docs missing from .env.example, and vice versa
  *   (c) pnpm / cargo invocations in code fences that don't exist in package.json
  *       or the Cargo workspace
+ *   (d) routes: a public page missing from the README "Live site" table, a site
+ *       path in a doc that no route serves, a v1 route not named in
+ *       docs/API_V1.md
  *
  * Failures print file:line. Target runtime: well under 60s (no network).
  */
@@ -14,7 +17,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// CHECK_DOCS_ROOT points the check at another tree; scripts/check-docs.test.mjs
+// uses it to run against a temporary one.
+const ROOT = process.env.CHECK_DOCS_ROOT
+  ? path.resolve(process.env.CHECK_DOCS_ROOT)
+  : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const errors = [];
 
 function err(file, line, message) {
@@ -97,7 +104,12 @@ for (const file of mdFiles) {
       // strip optional title: url "title"
       const sp = href.match(/^<?([^\s>]+)>?(?:\s+["'].*)?$/);
       if (sp) href = sp[1];
-      if (!href || href.startsWith('http://') || href.startsWith('https://') || href.startsWith('mailto:')) {
+      if (
+        !href ||
+        href.startsWith('http://') ||
+        href.startsWith('https://') ||
+        href.startsWith('mailto:')
+      ) {
         continue;
       }
 
@@ -143,6 +155,8 @@ const ENV_ALLOW = new Set([
   'CI',
   'GITHUB_ACTIONS',
   'DEPLOY_ENABLED', // GitHub repo variable, not app env
+  'INDEXER_CRON_ENABLED', // GitHub repo variable, not app env — see indexer-tick.yml
+  'MAINNET_RPC_URL', // GitHub repo variable, not app env — see sandbox-fidelity.yml
   'IDENTITY_REGISTRY_ID', // GitHub repo variable, not app env — see keepalive.yml
   'PRODUCTION_URL', // GitHub repo variable, not app env — see keepalive.yml and production-check.yml
   'BUDGET_BYTES', // CI workflow env
@@ -150,10 +164,11 @@ const ENV_ALLOW = new Set([
   'SIMULATOR_DIR', // shell env for scripts/release/build-cli.sh, not app env
   'DEMO_HORIZON_URL', // GitHub repo variable, not app env
   'DEMO_WALLETS_REQUIRE_HORIZON', // GitHub repo variable, not app env
-  'NETWORK', // shell override for deploy-contract.sh
-  'STELLAR_ACCOUNT', // shell override for deploy-contract.sh
+  'NETWORK', // shell override for deploy-contract.sh / deploy-attestation-registry.sh
+  'STELLAR_ACCOUNT', // shell override for deploy-contract.sh / deploy-attestation-registry.sh
+  'ATTESTATION_DEPLOYER_SECRET', // shell env for deploy-attestation-registry.sh, not app env
   'ADMIN_ADDRESS', // shell override for deploy-contract.sh
-  'RPC_URL', // shell override for deploy-contract.sh (NETWORK_PASSPHRASE is listed below as a stellar.toml key)
+  'RPC_URL', // shell override for deploy-contract.sh / deploy-attestation-registry.sh (NETWORK_PASSPHRASE is listed below as a stellar.toml key)
   'SIGNET_URL', // shell env for the cli/ Go module, not the pnpm workspace's .env
   'STELLAR_SIGN_WITH_KEY', // shell env the stellar CLI already reads; cli/ honours it, not app env
   'SIGNET_DEPLOY_KEY', // CI secret holding the deploy key, exported as STELLAR_SIGN_WITH_KEY
@@ -185,6 +200,12 @@ const NOT_ENV_IDENTIFIERS = new Set([
   'BASE_FEE', // @stellar/stellar-sdk constant
   'MAX_BATCH_SIZE', // identity-registry contract constant
   'MAX_HANDLE_LEN', // identity-registry contract constant
+  'RECORD_TTL', // attestation-registry contract constant
+  'INDEX_TTL', // attestation-registry contract constant
+  'VERIFIER_TTL', // attestation-registry contract constant
+  'INSTANCE_TTL', // attestation-registry contract constant
+  'TTL_THRESHOLD', // attestation-registry contract constant
+  'INVOKE_HOST_FUNCTION_ENTRY_ARCHIVED', // Stellar result code, not env
   'DB_OPERATIONS_PER_WALLET', // apps/web/lib/profiles.ts — bounded read, not config
   'HORIZON_MAX_RECORDS', // apps/web/lib/server/horizon.ts — bounded read, not config
   'MAX_WASM_BYTES', // packages/spec — parser limit, not config
@@ -240,7 +261,11 @@ for (const [name, refs] of docsVars) {
 
 for (const name of exampleVars) {
   if (!docsVars.has(name)) {
-    err(ENV_EXAMPLE, null, `env var \`${name}\` in .env.example is not referenced in any tracked *.md`);
+    err(
+      ENV_EXAMPLE,
+      null,
+      `env var \`${name}\` in .env.example is not referenced in any tracked *.md`,
+    );
   }
 }
 
@@ -463,6 +488,293 @@ for (const file of mdFiles) {
   });
 }
 
+// ── (d) routes ──────────────────────────────────────────────────────
+//
+// The inventory is every URL the web app serves, read from its files:
+// apps/web/app/**/page.tsx (pages) and **/route.ts (handlers, the API among
+// them). Route groups `(…)` are dropped and `[x]` becomes `{x}`. Then:
+//   - every public page is in the README "Live site" table, or in
+//     PAGE_ROUTE_ALLOW with a reason;
+//   - every path a doc writes in inline code as a site route (`/…`, with or
+//     without a method) is a route, a prefix of one, or allowlisted below;
+//   - every v1 route is named in docs/API_V1.md.
+
+const APP_DIR = path.join(ROOT, 'apps', 'web', 'app');
+const LIVE_SITE_DOC = path.join(ROOT, 'README.md');
+const API_V1_DOC = path.join(ROOT, 'docs', 'API_V1.md');
+
+/** Next.js files that serve a URL without being a page or a route handler. */
+const SPECIAL_ROUTE_FILES = new Map([
+  ['sitemap.ts', 'sitemap.xml'],
+  ['robots.ts', 'robots.txt'],
+  ['opengraph-image.tsx', 'opengraph-image'],
+]);
+
+/** `[x]` → `{x}`, `[...x]` / `[[...x]]` → `{...x}`; null for a route group. */
+function routeSegment(dirName) {
+  if (/^\(.*\)$/.test(dirName)) return null;
+  return dirName.replace(
+    /^\[\[?(\.\.\.)?([^\]]+)\]\]?$/,
+    (_, dots, name) => `{${dots ?? ''}${name}}`,
+  );
+}
+
+function collectRoutes(dir = APP_DIR, segs = [], out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, ent.name);
+    if (ent.isDirectory()) {
+      // `_x` folders are private (not routed); `@x` are parallel-route slots.
+      if (ent.name.startsWith('_') || ent.name.startsWith('@')) continue;
+      const seg = routeSegment(ent.name);
+      collectRoutes(p, seg === null ? segs : [...segs, seg], out);
+      continue;
+    }
+    let kind = null;
+    let routeSegs = segs;
+    if (/^page\.(tsx|ts|jsx|js|mdx)$/.test(ent.name)) kind = 'page';
+    else if (/^route\.(ts|js)$/.test(ent.name)) kind = 'route';
+    else if (SPECIAL_ROUTE_FILES.has(ent.name)) {
+      kind = 'route';
+      routeSegs = [...segs, SPECIAL_ROUTE_FILES.get(ent.name)];
+    }
+    if (kind) out.push({ kind, segs: routeSegs, path: `/${routeSegs.join('/')}`, file: p });
+  }
+  return out;
+}
+
+const routes = collectRoutes();
+const isParamSeg = (s) => /^\{.+\}$/.test(s);
+const isCatchAllSeg = (s) => /^\{\.\.\..+\}$/.test(s);
+const PLACEHOLDER_RE = /\{[^}]*\}|<[^>]*>|^:[A-Za-z]\w*$/g;
+
+/**
+ * A path as a doc writes it, reduced to segments: the method, query, fragment,
+ * a trailing slash and a wildcard tail (`/*`, `/…`, `[/…]`) are dropped.
+ * Returns null for something that is not a path at all.
+ */
+function docPath(raw) {
+  let p = raw.replace(/^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)\s+/, '').trim();
+  if (!p.startsWith('/') || /\s/.test(p)) return null;
+  p = p.replace(/[?#].*$/, '');
+  p = p.replace(/(\[\/…\]|\/\*|\/…|…|\*)$/, '');
+  p = p.replace(/\/+$/, '') || '/';
+  return p;
+}
+
+/** One doc segment against one inventory segment. A placeholder matches only a dynamic segment. */
+function segMatches(docSeg, routeSeg) {
+  if (isParamSeg(routeSeg)) return true;
+  if (!/[{<]|^:/.test(docSeg)) return docSeg === routeSeg;
+  // A bare placeholder (`{x}`, `<x>`, `:x`) is a dynamic segment, never a literal one.
+  if (docSeg.replace(PLACEHOLDER_RE, '') === '') return false;
+  // A placeholder with text around it, such as `{name}.svg`, matches the literals it can spell.
+  const re = new RegExp(
+    `^${docSeg
+      .split(PLACEHOLDER_RE)
+      .map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      .join('[^/]+')}$`,
+  );
+  return re.test(routeSeg);
+}
+
+/** True when `docSegs` is a route, or a directory prefix of one (a base path such as `/api/v1`). */
+function pathMatches(docSegs, route, { exact = false } = {}) {
+  for (let i = 0; i < docSegs.length; i++) {
+    const rs = route.segs[i];
+    if (rs === undefined) return false;
+    if (isCatchAllSeg(rs)) return true;
+    if (!segMatches(docSegs[i], rs)) return false;
+  }
+  if (docSegs.length === route.segs.length) return true;
+  return !exact || (route.segs.length === docSegs.length + 1 && isCatchAllSeg(route.segs.at(-1)));
+}
+
+const segsOf = (p) => p.split('/').filter(Boolean);
+
+/**
+ * Paths the middleware serves without a file of their own (lib/routing.ts):
+ * `/@{handle}/…` and the bare `/{handle}/…` resolve to the profile surface.
+ */
+function resolveAlias(p) {
+  const segs = segsOf(p);
+  if (segs[0]?.startsWith('@'))
+    return `/p/${segs[0].slice(1) || '{handle}'}/${segs.slice(1).join('/')}`.replace(/\/$/, '');
+  if (segs[0] && /^\{[^}]+\}$/.test(segs[0])) return `/p/${segs.join('/')}`;
+  return p;
+}
+
+/**
+ * Pages the README "Live site" table leaves out on purpose. A prefix covers
+ * the pages under it.
+ */
+const PAGE_ROUTE_ALLOW = [
+  { prefix: '/evidence', reason: 'listed once its evidence loader lands' },
+  { prefix: '/verify', reason: 'paste box; listed once the verdict page it redirects to ships' },
+  { prefix: '/app', reason: 'the signed-in dashboard, not a public page' },
+  { prefix: '/profile', reason: 'legacy profile paths, kept so old links resolve' },
+  {
+    prefix: '/p/{handle}/contract/{address}/',
+    reason: "the contract page's tabs and embed, listed with the contract page",
+  },
+  { prefix: '/docs/api/{operationId}', reason: 'one page per operation of /docs/api' },
+  { prefix: '/docs', reason: 'decision for P: the docs index is not in the Live site table' },
+  {
+    prefix: '/link',
+    reason: 'decision for P: reached from the CLI link flow (docs/CLI.md), not browsed to',
+  },
+];
+
+/** Site paths docs describe before they ship. Remove an entry once its route exists. */
+const PLANNED_ROUTES = [
+  { path: '/upgrade/{bundle_hash}', reason: 'Signet Verify (P)' },
+  {
+    path: '/api/v2',
+    reason: 'the next major API version, named by the versioning policy in docs/API_V1.md',
+  },
+  {
+    path: '/contract/{address}',
+    reason: 'a handle-less contract page, proposed and not built (CONTRACT_VISUALISER_DESIGN.md)',
+  },
+];
+
+/**
+ * Inline-code paths that are not this site's routes. A prefix covers the
+ * paths under it.
+ */
+const NOT_SITE_PATHS = [
+  { prefix: '/healthz', reason: "the indexer's opt-in metrics server" },
+  { prefix: '/metrics', reason: "the indexer's and verifier's metrics servers" },
+  { prefix: '/accounts/', reason: 'Horizon API' },
+  { prefix: '/transactions/', reason: 'Horizon API' },
+  { prefix: '/operations/', reason: 'Horizon API' },
+  { prefix: '/tmp/', reason: 'a file path' },
+  { prefix: '/user', file: 'docs/GITHUB_IDENTITY_DESIGN.md', reason: 'GitHub REST API' },
+  { prefix: '/api/events', file: 'docs/SANDBOX.md', reason: 'the local `signet dev` server' },
+  {
+    prefix: '/fetch',
+    file: 'packages/spec/README.md',
+    reason: 'the `@signet/spec/fetch` entry point',
+  },
+];
+
+/** v1 routes docs/API_V1.md does not name yet. #1185 writes the entries; remove each as it lands. */
+const V1_UNDOCUMENTED = [
+  '/api/v1/contracts/{address}/spec',
+  '/api/v1/health',
+  '/api/v1/openapi.json',
+  '/api/v1/profiles/{handle}',
+  '/api/v1/registry/stats',
+  '/api/v1/resolve/{handle}',
+  '/api/v1/specs/{wasmHash}',
+];
+
+/** Docs that record routes as they were, not as they are. */
+const HISTORICAL_DOCS = new Set(['CHANGELOG.md', 'BUILD_REPORT.md']);
+
+const startsWithSeg = (p, prefix) =>
+  prefix.endsWith('/')
+    ? p.startsWith(prefix) || `${p}/` === prefix
+    : p === prefix || p.startsWith(`${prefix}/`);
+
+function siteRouteFor(p) {
+  const segs = segsOf(resolveAlias(p));
+  return routes.find((r) => pathMatches(segs, r));
+}
+
+// Paths in inline code, outside fences.
+const INLINE_PATH_RE = /`((?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) )?\/[^`\s]*)`/g;
+
+function inlinePaths(text) {
+  const out = [];
+  let inFence = false;
+  text.split(/\r?\n/).forEach((line, idx) => {
+    if (/^\s*```/.test(line)) {
+      inFence = !inFence;
+      return;
+    }
+    if (inFence) return;
+    for (const m of line.matchAll(INLINE_PATH_RE)) {
+      const p = docPath(m[1]);
+      if (p) out.push({ raw: m[1], path: p, line: idx + 1 });
+    }
+  });
+  return out;
+}
+
+if (routes.length) {
+  // Every documented site path is a route.
+  for (const file of mdFiles) {
+    if (isPlanningDoc(file) || HISTORICAL_DOCS.has(rel(file))) continue;
+    for (const { raw, path: p, line } of inlinePaths(fs.readFileSync(file, 'utf8'))) {
+      if (
+        NOT_SITE_PATHS.some((a) => (!a.file || a.file === rel(file)) && startsWithSeg(p, a.prefix))
+      )
+        continue;
+      if (siteRouteFor(p)) continue;
+      if (PLANNED_ROUTES.some((a) => pathMatches(segsOf(p), { segs: segsOf(a.path) }))) continue;
+      err(
+        file,
+        line,
+        `\`${raw}\` is not a route of apps/web/app (fix the path, or add it to PLANNED_ROUTES or NOT_SITE_PATHS)`,
+      );
+    }
+  }
+
+  // A planned path that now has a route is no longer planned.
+  for (const planned of PLANNED_ROUTES) {
+    const r = routes.find((route) => pathMatches(segsOf(planned.path), route, { exact: true }));
+    if (r)
+      err(
+        path.join(ROOT, 'scripts', 'check-docs.mjs'),
+        0,
+        `PLANNED_ROUTES lists ${planned.path}, which ${rel(r.file)} now serves: remove it`,
+      );
+  }
+
+  // Every public page is in the README "Live site" table.
+  const readme = fs.existsSync(LIVE_SITE_DOC)
+    ? fs.readFileSync(LIVE_SITE_DOC, 'utf8').split(/\r?\n/)
+    : [];
+  const liveStart = readme.findIndex((l) => /^##\s+Live site\s*$/.test(l));
+  const liveRows = [];
+  if (liveStart >= 0) {
+    for (let i = liveStart + 1; i < readme.length && !/^##\s/.test(readme[i]); i++) {
+      const cell = readme[i].match(/^\|\s*`([^`]+)`\s*\|/);
+      if (cell && docPath(cell[1])) liveRows.push(segsOf(docPath(cell[1])));
+    }
+  }
+  for (const page of routes.filter((r) => r.kind === 'page')) {
+    if (PAGE_ROUTE_ALLOW.some((a) => startsWithSeg(page.path, a.prefix))) continue;
+    if (liveRows.some((segs) => pathMatches(segs, page, { exact: true }))) continue;
+    err(
+      LIVE_SITE_DOC,
+      liveStart >= 0 ? liveStart + 1 : 0,
+      `page ${page.path} (${rel(page.file)}) is not in the "Live site" table (add a row, or a reason to PAGE_ROUTE_ALLOW)`,
+    );
+  }
+
+  // Every v1 route is named in docs/API_V1.md.
+  const v1Named = fs.existsSync(API_V1_DOC)
+    ? inlinePaths(fs.readFileSync(API_V1_DOC, 'utf8')).map((p) => segsOf(p.path))
+    : [];
+  for (const r of routes.filter(
+    (route) => route.kind === 'route' && route.path.startsWith('/api/v1/'),
+  )) {
+    const named = v1Named.some((segs) => pathMatches(segs, r, { exact: true }));
+    const pending = V1_UNDOCUMENTED.includes(r.path);
+    if (named && pending) {
+      err(
+        API_V1_DOC,
+        0,
+        `v1 route ${r.path} is named now: remove it from V1_UNDOCUMENTED in scripts/check-docs.mjs`,
+      );
+    } else if (!named && !pending) {
+      err(API_V1_DOC, 0, `v1 route ${r.path} (${rel(r.file)}) is not named in this file`);
+    }
+  }
+}
+
 // ── report ──────────────────────────────────────────────────────────
 
 if (errors.length) {
@@ -472,5 +784,5 @@ if (errors.length) {
 }
 
 console.log(
-  `docs check ok — ${mdFiles.length} markdown files, ${exampleVars.size} env vars, no drift`,
+  `docs check ok — ${mdFiles.length} markdown files, ${exampleVars.size} env vars, ${routes.length} routes, no drift`,
 );

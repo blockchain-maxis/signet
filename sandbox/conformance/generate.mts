@@ -25,7 +25,7 @@
 
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   canonicalStringify,
@@ -69,6 +69,7 @@ function fixtures(): string[] {
 
 const G_ADDRESS = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
 const C_ADDRESS = 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN';
+const W_ADDRESS = 'WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHS3U';
 
 /**
  * A valid JSON value for a type, in `functionArgsSchema`'s shape: 64-bit and
@@ -238,6 +239,17 @@ function casesFor(spec: ContractSpec): Case[] {
         expected: encode(sdkSpec, fn.name, args),
       });
     }
+    // A W… muxed contract address (CAP-84) is not an `Address`: both refuse it.
+    for (const input of fn.inputs) {
+      if (input.type !== 'address') continue;
+      const args = { ...base, [input.name]: W_ADDRESS };
+      cases.push({
+        name: `${fn.name} muxed contract ${input.name}`,
+        function: fn.name,
+        args,
+        expected: encode(sdkSpec, fn.name, args),
+      });
+    }
     const required = fn.inputs.find(
       (i) => !(typeof i.type === 'object' && i.type.type === 'option'),
     );
@@ -271,12 +283,16 @@ const DIFF_PAIRS: [string, string][] = [
   ['identity-registry', 'identity-registry'],
 ];
 
+// A fixture's path as the corpus records it: relative to the repository, with
+// forward slashes on every platform, so --check agrees on Windows too.
+const repoPath = (path: string) => relative(root, path).split(sep).join('/');
+
 function specDiffs(paths: string[]) {
   const byName = new Map(paths.map((p) => [basename(p, '.wasm'), p]));
   const specOf = (name: string) => toSpecJson(parseContractSpec(readFileSync(byName.get(name)!)));
   return DIFF_PAIRS.map(([oldName, newName]) => ({
-    old: relative(root, byName.get(oldName)!),
-    new: relative(root, byName.get(newName)!),
+    old: repoPath(byName.get(oldName)!),
+    new: repoPath(byName.get(newName)!),
     changes: diffSpecs(specOf(oldName), specOf(newName)).changes.map((c) => ({
       kind: c.kind,
       path: c.path,
@@ -290,7 +306,7 @@ function corpus(): string {
     const wasm = readFileSync(path);
     const spec = parseContractSpec(wasm);
     return {
-      fixture: relative(root, path),
+      fixture: repoPath(path),
       name: basename(path, '.wasm'),
       wasmHash: createHash('sha256').update(wasm).digest('hex'),
       specJson: JSON.parse(canonicalStringify(toSpecJson(spec))),
@@ -309,7 +325,9 @@ if (process.argv.includes('--check')) {
   } catch {
     // missing: reported below
   }
-  if (committed !== text) {
+  // A checkout with core.autocrlf (Windows) has CRLF in the working tree; git
+  // stores the file with LF, which is what is compared.
+  if (committed?.replaceAll('\r\n', '\n') !== text) {
     console.error(
       'sandbox/conformance/corpus.json is stale against the shared spec reader.\n' +
         'Regenerate it: node --experimental-strip-types sandbox/conformance/generate.mts',

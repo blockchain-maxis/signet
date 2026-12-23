@@ -9,6 +9,19 @@ pub const LEDGER_PROTOCOL: u32 = 30;
 pub const ENV_HOST_VERSION: &str = "30.0.1";
 pub const SIMULATION_VERSION: &str = "30.0.1";
 
+/// `W…` muxed contract addresses (CAP-84). `Ok(None)` means the text is not
+/// one.
+fn muxed_contract(text: &str) -> Result<Option<soroban_env_host::xdr::ScAddress>, &'static str> {
+    use soroban_env_host::xdr::ScAddress;
+    Ok(match text.parse() {
+        Ok(address @ ScAddress::MuxedContract(_)) => Some(address),
+        _ => None,
+    })
+}
+
+/// The strkeys a `MuxedAddress` argument accepts on this lane.
+const MUXED_ADDRESS_FORMS: &str = "MuxedAddress (G…, M…, C… or W…)";
+
 // Every lane compiles the same spec source against its own host, on
 // purpose: the module is per lane, the file is shared.
 #[allow(clippy::duplicate_mod)]

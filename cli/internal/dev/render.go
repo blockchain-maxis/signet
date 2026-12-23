@@ -26,6 +26,9 @@ type Frame struct {
 	// Active is the hash of the build still in use after a failed one; ""
 	// when none built yet.
 	Active string
+	// Wasm, when set, names a WASM the cycle ran that was not built here
+	// (signet sandbox upgrade-check, #1195), in place of the build's time.
+	Wasm string
 }
 
 // RenderOptions are how a frame is printed.
@@ -118,7 +121,10 @@ func Render(f Frame, o RenderOptions) string {
 		mark = paint(red, "✗")
 	}
 	parts := []string{"build " + duration(f.Build)}
-	if f.Build == 0 {
+	switch {
+	case f.Wasm != "":
+		parts = []string{f.Wasm}
+	case f.Build == 0:
 		parts = []string{"same build"}
 	}
 	if c.Timing.Install > 0 {

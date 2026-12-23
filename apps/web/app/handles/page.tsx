@@ -1,5 +1,6 @@
 import { SiteNav } from '../p/[handle]/_components/site-nav';
 import { listDirectory } from '@/lib/directory';
+import { directoryEmptyState } from '@/lib/directory-copy';
 
 export async function generateMetadata({
   searchParams,
@@ -48,9 +49,12 @@ export default async function HandlesPage({
   } = await listDirectory({ page, pageSize: PAGE_SIZE, q });
 
   // Only handles the contract confirmed just now may be presented as bound.
-  // A discovered candidate that does not resolve is stale and is not shown.
+  // Archived ones follow, labelled: their entry expired and can be restored from
+  // the profile. Any other candidate that does not resolve is stale and is not
+  // shown.
   const bound = entries.filter((e) => e.bound);
-  const pageEntries = bound;
+  const archived = entries.filter((e) => e.archived);
+  const pageEntries = [...bound, ...archived];
 
   // `boundTotal` is null when the registry could not be read at all. Saying
   // "0 handles" there would assert an on-chain fact we never observed. And when
@@ -78,20 +82,15 @@ export default async function HandlesPage({
   const shortfallReason = windowed
     ? "claimed before the registry's event window, or lapsed from storage without the counter noticing"
     : 'not yet synced by the indexer, or lapsed from storage without the counter noticing';
-  const emptyState = !registryConfigured
-    ? { message: 'No registry is configured for this deployment.', invite: false }
-    : boundTotal === null
-      ? { message: 'The registry is unreachable right now. Try again shortly.', invite: false }
-      : q && totalCandidates === 0
-        ? { message: `No handles matching "${q}" were found.`, invite: false }
-        : boundTotal === 0
-          ? { message: 'Nobody has bound a handle yet.', invite: true }
-          : {
-              message: windowed
-                ? `The registry's counter records ${boundTotal} handle${boundTotal === 1 ? '' : 's'}, but ${boundTotal === 1 ? 'it was not' : 'none were'} claimed recently enough to appear in the event window. Resolve a handle directly to confirm a live binding.`
-                : `The registry's counter records ${boundTotal} handle${boundTotal === 1 ? '' : 's'}, but none of them resolve right now. Resolve a handle directly to confirm a live binding.`,
-              invite: false,
-            };
+  const emptyState = directoryEmptyState({
+    registryConfigured,
+    boundTotal,
+    source,
+    totalCandidates,
+    totalPages,
+    q,
+    archivedOnPage: archived.length,
+  });
 
   const pageHref = (p: number) => {
     const params = new URLSearchParams();
@@ -149,7 +148,7 @@ export default async function HandlesPage({
           </button>
         </form>
 
-        {bound.length === 0 ? (
+        {pageEntries.length === 0 ? (
           <div className="border border-[#1f1d19] px-6 py-10 text-center">
             <p className="mx-auto max-w-[460px] text-[14px] leading-[1.7] text-[#8a8779]">
               {emptyState.message}
@@ -172,8 +171,13 @@ export default async function HandlesPage({
           </div>
         ) : (
           <>
+            {bound.length === 0 && (
+              <p className="mb-6 max-w-[560px] text-[14px] leading-[1.7] text-[#8a8779]">
+                {emptyState.message}
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-px border border-[#1f1d19] bg-[#1f1d19] sm:grid-cols-2">
-              {pageEntries.map(({ handle, wallet }) => (
+              {pageEntries.map(({ handle, wallet, archived: isArchived }) => (
                 <a
                   key={handle}
                   href={`/p/${handle}`}
@@ -185,6 +189,14 @@ export default async function HandlesPage({
                   >
                     @{handle}
                   </span>
+                  {isArchived && (
+                    <span
+                      className="text-[11px] text-[var(--text-muted)]"
+                      style={{ fontFamily: 'var(--font-mono)' }}
+                    >
+                      archived
+                    </span>
+                  )}
                   {wallet && (
                     <span
                       className="text-[11px] text-[var(--text-muted)]"
