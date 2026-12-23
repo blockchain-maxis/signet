@@ -1,15 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  countOthersFundedByApplicant,
-  splitCallerTraffic,
-} from './evidence-callers.ts';
+import { countOthersFundedByApplicant, splitCallerTraffic } from './evidence-callers.ts';
 
 test('contract called only by applicant reports others.invocations: 0', () => {
-  const res = splitCallerTraffic(
-    [{ sourceAccount: 'GA' }, { sourceAccount: 'GA' }],
-    ['GA'],
-  );
+  const res = splitCallerTraffic([{ sourceAccount: 'GA' }, { sourceAccount: 'GA' }], ['GA']);
   assert.deepEqual(res, {
     applicantWallets: { invocations: 2, accounts: 1 },
     others: { invocations: 0, accounts: 0 },
@@ -42,14 +36,10 @@ test('caller funded by applicant is counted; Horizon failure returns null', asyn
   );
   assert.equal(count, 1);
 
-  const failed = await countOthersFundedByApplicant(
-    [{ sourceAccount: 'GB' }],
-    ['GA'],
-    {
-      getCreator: async () => {
-        throw new Error('horizon 429');
-      },
+  const failed = await countOthersFundedByApplicant([{ sourceAccount: 'GB' }], ['GA'], {
+    getCreator: async () => {
+      throw new Error('horizon 429');
     },
-  );
+  });
   assert.equal(failed, null);
 });
