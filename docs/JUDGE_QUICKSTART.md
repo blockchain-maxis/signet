@@ -36,7 +36,7 @@ stellar contract invoke \
   --wasm_hash TBD (maintainer)
 ```
 
-*(Exact contract ID, verifier address, and sample WASM hash are filled in by the maintainer after deployment and attestation; cross-checked against `claims.json` once `#1226` lands.)*
+_(Exact contract ID, verifier address, and sample WASM hash are filled in by the maintainer after deployment and attestation; cross-checked against `claims.json` once `#1226` lands.)_
 
 ## 4. Try the upgrade check
 
@@ -50,14 +50,14 @@ Then follow the walkthrough in [SANDBOX.md](SANDBOX.md) to fork a contract, run 
 
 ## On-chain references
 
-| Reference | Claim ID | Value |
-| --- | --- | --- |
-| Identity registry contract | `identity-registry` | `TBD (maintainer)` |
-| Attestation registry contract | `attestation-registry` | `TBD (maintainer)` |
-| Attestation transaction (verifier 1) | `attestation-tx-1` | `TBD (maintainer)` |
-| Attestation transaction (verifier 2) | `attestation-tx-2` | `TBD (maintainer)` |
-| Demo contract 1 | `demo-contract-1` | `TBD (maintainer)` |
-| Demo contract 2 | `demo-contract-2` | `TBD (maintainer)` |
+| Reference                            | Claim ID               | Value              |
+| ------------------------------------ | ---------------------- | ------------------ |
+| Identity registry contract           | `identity-registry`    | `TBD (maintainer)` |
+| Attestation registry contract        | `attestation-registry` | `TBD (maintainer)` |
+| Attestation transaction (verifier 1) | `attestation-tx-1`     | `TBD (maintainer)` |
+| Attestation transaction (verifier 2) | `attestation-tx-2`     | `TBD (maintainer)` |
+| Demo contract 1                      | `demo-contract-1`      | `TBD (maintainer)` |
+| Demo contract 2                      | `demo-contract-2`      | `TBD (maintainer)` |
 
 ## Built during Full Orbit
 
