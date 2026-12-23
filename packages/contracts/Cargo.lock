@@ -1560,6 +1560,7 @@ dependencies = [
 name = "signet-attestation-registry"
 version = "0.1.0"
 dependencies = [
+ "identity-registry",
  "proptest",
  "serde",
  "serde_json",

@@ -4,9 +4,8 @@ Soroban contract holding signed verifier attestations keyed by WASM hash.
 Kept separate from [`identity-registry`](../identity-registry) so the baseline
 registry stays untouched.
 
-Status: scaffolded (`initialize`, getters, and shared types). Verifier
-registration, attestation writes, index reads, verifier suspension (#1131), and
-the full TTL/archival policy (#1132) are not yet on `main`.
+Status: implemented, not audited. How long entries live is covered in
+[Storage lifetime](#storage-lifetime).
 
 > **Unrelated to the indexer's "attestation worker".**
 > [`apps/indexer/src/workers/attestation.ts`](../../../apps/indexer/src/workers/attestation.ts)
@@ -67,6 +66,100 @@ downstream bindings can rely on stable numbering; entry points for verifier
 registration, attestation submission/revocation, read/index lookups,
 suspension (#1131), and admin rotation will be added to this table as they land
 on `main`.
+
+## Storage lifetime
+
+Every entry has a time to live (TTL), counted in ledgers, and archives when it
+runs out. The day figures below assume ~5s ledgers.
+
+| Constant | Entries | Value |
+| --- | --- | --- |
+| `RECORD_TTL` | `Record(wasm_hash, verifier, method)` | 2,073,600 ledgers (~120 days) |
+| `INDEX_TTL` | `Index(wasm_hash)` | same as `RECORD_TTL` |
+| `VERIFIER_TTL` | `Verifier(address)`, `VerifierAt(position)`, `VerifierSlot(address)` | same as `RECORD_TTL` |
+| `INSTANCE_TTL` | The instance (admin, identity registry, verifier count, suspended set) and the wasm code | same as `RECORD_TTL` |
+| `TTL_THRESHOLD` | Reads and the instance: extend only below this | 1,589,760 ledgers (~92 days) |
+
+Why these values:
+
+- **~120 days** outlives a quiet quarter with a month to spare. It is also
+  mainnet's minimum persistent TTL (2,073,600), so the 30 days that
+  `identity-registry` uses would never extend anything there.
+- **~92 days** is the longest quarter, so any entry a call extends or leaves
+  alone still has at least a quarter left. A busy entry is extended at most
+  about once every 28 days.
+- **One value for all four**, because a record is only readable through the
+  instance and the index. The instance can still run out up to 28 days before
+  a fresh record, because `attest` leaves it alone above the threshold.
+- **The ceiling** is the network's `max_entry_ttl`: 3,110,400 ledgers
+  (~180 days) on testnet and mainnet, read from both on 2026-12-23. Check it
+  again before raising a constant.
+
+### What extends what
+
+| Call | Extends |
+| --- | --- |
+| Every entry point | The instance, once it is below `TTL_THRESHOLD` |
+| `attest` | Its record, the index and the verifier's `Verifier` entry, all to the same ledger |
+| `register_verifier` | The verifier's `Verifier`, `VerifierAt` and `VerifierSlot` entries, also when registering again |
+| `get`, `get_by`, `list` | The index and every record returned, each once it is below `TTL_THRESHOLD` |
+| `revoke` | The index, if entries are left in it and it is below `TTL_THRESHOLD` |
+
+`get_verifier` and `list_verifiers` extend only the instance. A suspended
+verifier's records are not returned by `get` and `list`, so those calls do not
+extend them.
+
+### When a record archives before its index
+
+`get` reads the index and then one record per entry, so a live index can lead to
+an archived record. Since protocol 23
+([CAP-66](https://github.com/stellar/stellar-protocol/blob/master/core/cap-0066.md))
+that is neither an error nor a missing record:
+
+- **Simulation** succeeds and returns the record's real value. It lists the
+  record in
+  [`archivedSorobanEntries`](https://developers.stellar.org/docs/data/apis/rpc/api-reference/methods/simulateTransaction),
+  inside the returned `transactionData`, and puts its key in the `readWrite`
+  footprint. There is normally **no `restorePreamble`**. The docs keep that for
+  the rare case where a separate restore transaction is needed first.
+- **Submitting** that transaction
+  [restores the record before the contract runs](https://developers.stellar.org/docs/learn/fundamentals/contract-development/storage/state-archival),
+  and the caller pays the rent. A restored entry starts at the network's minimum
+  persistent TTL. On testnet that is 120,960 ledgers (~7 days), so `get` then
+  extends it to `RECORD_TTL`; on mainnet it is already ~120 days, so `get`
+  leaves it there. A transaction whose footprint
+  has an archived entry that is not listed fails with
+  `INVOKE_HOST_FUNCTION_ENTRY_ARCHIVED`.
+
+Checked on testnet (protocol 30) on 2026-12-23: simulating `resolve` on
+`identity-registry` for a handle whose entry had archived returned the wallet,
+with `archivedSorobanEntries: [0]` and no `restorePreamble`.
+
+What an API that reads by simulation must do:
+
+- Use the returned records. They are complete and current, archived or not.
+- To notice archival, look at `archivedSorobanEntries`. A check for
+  `restorePreamble` alone (`rpc.Api.isSimulationRestore` in the JS SDK) misses
+  the normal case. Treat a non-empty list as "due for a keep-alive", not as a
+  failed read.
+- If a `restorePreamble` does come back, the values are still those the call
+  would return after the restore.
+- Never turn a failed simulation into an empty list. Empty means "no
+  attestations", and only a successful simulation can say that.
+
+The test host emulates the same restore. `untouched_record_archives_after_ttl`
+in [`src/test.rs`](./src/test.rs) pins it.
+
+### Keep-alive
+
+**A simulated read extends nothing**, because its footprint is discarded. If the
+only traffic is a website reading by simulation, every entry runs down as if
+nobody were using the registry. An operator has to extend the instance, and the
+records worth keeping, on a schedule shorter than the TTLs above. See
+[`docs/DEPLOYMENT.md` §11](../../../docs/DEPLOYMENT.md#11-keeping-the-instance-alive-and-restoring-it-after-archival)
+for the commands. Its `--ledgers-to-extend 518400` is `identity-registry`'s
+window; use `2073600` here. Extending the instance does not extend the records,
+which each need their own storage key.
 
 ## Becoming a verifier
 

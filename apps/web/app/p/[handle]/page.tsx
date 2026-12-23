@@ -103,9 +103,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
   const sections = state === 'archived' ? null : loadProfileSections(handle, profile);
 
   return (
-    <div
-      className="relative min-h-screen bg-[#0a0908] text-[#f5f4ee]"
-    >
+    <div className="relative min-h-screen bg-[#0a0908] text-[#f5f4ee]">
       {/* Grain */}
       <div
         className="pointer-events-none fixed inset-0 z-30 opacity-[0.07] mix-blend-overlay"
@@ -160,63 +158,59 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
                 </span>
               </span>
             ) : (
-            <span className="inline-flex items-center gap-2 border border-emerald-800 bg-emerald-950/30 px-3 py-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <span
-                className="text-[10px] uppercase tracking-[0.22em] text-emerald-400"
-                style={{ fontFamily: 'var(--font-mono)' }}
-              >
-                Bound on-chain · Identity Registry
+              <span className="inline-flex items-center gap-2 border border-emerald-800 bg-emerald-950/30 px-3 py-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span
+                  className="text-[10px] uppercase tracking-[0.22em] text-emerald-400"
+                  style={{ fontFamily: 'var(--font-mono)' }}
+                >
+                  Bound on-chain · Identity Registry
+                </span>
               </span>
-            </span>
             )}
           </div>
         </div>
       </header>
 
       <div className="relative z-10 mx-auto max-w-5xl px-8 py-16 md:px-14">
-
         {/* An archived binding has no wallet to show, so its wallet, contracts
             and activity are hidden rather than rendered empty (#896). */}
         {sections && (
-        <>
-        {/* Wallet */}
-        <section className="mb-16">
-          <SectionLabel>Linked wallet</SectionLabel>
-          <div className="mt-6 border border-[#1f1d19]">
-            <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-              <CopyAddress
-                address={profile.wallet}
-                display={truncate(profile.wallet, 8, 6)}
+          <>
+            {/* Wallet */}
+            <section className="mb-16">
+              <SectionLabel>Linked wallet</SectionLabel>
+              <div className="mt-6 border border-[#1f1d19]">
+                <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+                  <CopyAddress address={profile.wallet} display={truncate(profile.wallet, 8, 6)} />
+                  {profile.wallet && (
+                    <a
+                      href={`https://stellar.expert/explorer/${STELLAR_EXPLORER}/account/${profile.wallet}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-[10px] uppercase tracking-[0.2em] text-[var(--text-accent)] transition-colors hover:text-[var(--text-accent)]"
+                      style={{ fontFamily: 'var(--font-mono)' }}
+                    >
+                      Stellar Expert ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <Suspense fallback={<DeployedContractsSkeleton />}>
+              <DeployedContracts handle={handle} data={sections.contracts} />
+            </Suspense>
+
+            <Suspense fallback={<OnChainActivitySkeleton />}>
+              <OnChainActivity
+                handle={handle}
+                wallet={profile.wallet}
+                operations={sections.operations}
+                stats={sections.stats}
               />
-              {profile.wallet && (
-                <a
-                  href={`https://stellar.expert/explorer/${STELLAR_EXPLORER}/account/${profile.wallet}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[10px] uppercase tracking-[0.2em] text-[var(--text-accent)] transition-colors hover:text-[var(--text-accent)]"
-                  style={{ fontFamily: 'var(--font-mono)' }}
-                >
-                  Stellar Expert ↗
-                </a>
-              )}
-            </div>
-          </div>
-        </section>
-
-        <Suspense fallback={<DeployedContractsSkeleton />}>
-          <DeployedContracts handle={handle} data={sections.contracts} />
-        </Suspense>
-
-        <Suspense fallback={<OnChainActivitySkeleton />}>
-          <OnChainActivity
-            handle={handle}
-            wallet={profile.wallet}
-            operations={sections.operations}
-            stats={sections.stats}
-          />
-        </Suspense>
-        </>
+            </Suspense>
+          </>
         )}
 
         {/* Verification footer */}
@@ -234,21 +228,20 @@ export default async function ProfilePage({ params }: { params: Promise<{ handle
                 entry has expired, so it no longer resolves to a wallet until it is restored.
               </p>
             ) : (
-            <p
-              className="max-w-[680px] text-[13px] leading-[1.7] text-[var(--text-muted)]"
-              style={{ fontFamily: 'var(--font-mono)' }}
-            >
-              This handle is{' '}
-              <strong className="text-[#8a8779]">bound on-chain</strong> — the handle→wallet
-              binding above was read live from the Identity Registry contract on Stellar{' '}
-              {STELLAR_NETWORK_NAME}, not curated. Any Soroban invocations listed come from the
-              indexed ledger and are independently verifiable on Stellar Expert.
-              {sections && (
-                <Suspense fallback={null}>
-                  <PartialRecordNote operations={sections.operations} stats={sections.stats} />
-                </Suspense>
-              )}
-            </p>
+              <p
+                className="max-w-[680px] text-[13px] leading-[1.7] text-[var(--text-muted)]"
+                style={{ fontFamily: 'var(--font-mono)' }}
+              >
+                This handle is <strong className="text-[#8a8779]">bound on-chain</strong> — the
+                handle→wallet binding above was read live from the Identity Registry contract on
+                Stellar {STELLAR_NETWORK_NAME}, not curated. Any Soroban invocations listed come
+                from the indexed ledger and are independently verifiable on Stellar Expert.
+                {sections && (
+                  <Suspense fallback={null}>
+                    <PartialRecordNote operations={sections.operations} stats={sections.stats} />
+                  </Suspense>
+                )}
+              </p>
             )}
             {state === 'archived' && (
               <div className="mt-6">

@@ -12,6 +12,7 @@ import type { ProfileContractsData, ProfileOperationsData } from '@/lib/profile-
 import { STELLAR_EXPLORER } from '@/lib/network';
 import { formatDate } from '@/lib/format-date';
 import { CLI_LINK_COMMAND } from '@/lib/cli-command';
+import { verifyHref } from '@/lib/contract-header';
 
 export function truncate(str: string, head: number, tail: number): string {
   if (str.length <= head + tail + 3) return str;
@@ -83,30 +84,45 @@ export async function DeployedContracts({
             <span>Deployed</span>
           </div>
           {contracts.map((c, i) => (
-            <a
+            // Two sibling links, never nested (#1169). The address link's ::after
+            // covers the row, so the whole row still opens the contract page,
+            // and "check source" sits above it. Tab order: address, then check source.
+            <div
               key={c.address}
-              href={`/p/${handle}/contract/${c.address}`}
-              className={`group grid grid-cols-[1fr_auto] items-start gap-4 px-5 py-4 transition-colors hover:bg-[#0e0d0b] ${
+              data-testid="profile-contract-row"
+              className={`group relative grid grid-cols-[1fr_auto] items-start gap-4 px-5 py-4 transition-colors hover:bg-[#0e0d0b] ${
                 i < contracts.length - 1 ? 'border-b border-[#1f1d19]' : ''
               }`}
             >
               <div className="min-w-0">
-                <span
-                  className="block font-medium text-[13px] text-[#b8b5a8] transition-colors group-hover:text-[#f5f4ee]"
+                <a
+                  href={`/p/${handle}/contract/${c.address}`}
+                  title={c.address}
+                  className="block font-medium text-[13px] text-[#b8b5a8] transition-colors group-hover:text-[#f5f4ee] after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-[#e05a4b]"
                   style={mono}
                 >
                   {truncate(c.address, 8, 6)}
-                </span>
+                </a>
                 {multiWallet && (
                   <span className="block text-[11px] text-[var(--text-muted)] mt-1" style={mono}>
                     by {truncate(c.deployerPubkey, 8, 6)}
                   </span>
                 )}
               </div>
-              <span className="text-[11px] text-[var(--text-muted)] whitespace-nowrap" style={mono}>
-                {formatDate(c.deployedAt)}
-              </span>
-            </a>
+              <div
+                className="flex flex-col items-end text-[11px] text-[var(--text-muted)] whitespace-nowrap"
+                style={mono}
+              >
+                <span>{formatDate(c.deployedAt)}</span>
+                <a
+                  href={verifyHref(c.address)}
+                  aria-label={`Check source of ${truncate(c.address, 8, 6)}`}
+                  className="relative z-10 inline-flex min-h-11 items-center text-[10px] uppercase tracking-[0.2em] text-[#e05a4b] transition-colors hover:text-[#f0806f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0908]"
+                >
+                  check source
+                </a>
+              </div>
+            </div>
           ))}
         </div>
       )}

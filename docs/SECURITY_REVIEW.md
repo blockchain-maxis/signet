@@ -238,17 +238,17 @@ wasm; which methods are live is in
       `require_auth` on the address named. A new entry point gets a row here
       and a test that it fails without that signature.
 
-| Entry point | Must sign | Proof |
-|---|---|---|
-| `initialize(admin)` | `admin` | `initialize_requires_admin_auth`; one-time: `initialize_is_one_time` |
-| `set_admin(new_admin)` | current admin | `set_admin_requires_current_admin_auth`, `set_admin_rotates_authority`, `set_admin_before_initialize_errors` |
-| `claim(handle, wallet)` | `wallet` | `claim_requires_wallet_auth`, `claim_before_initialize_errors` |
-| `release(handle)` | the handle's current owner (resolved on-chain, not passed in) | `release_requires_owner_auth`, `release_rejected_when_authorized_by_wrong_address` |
-| `transfer_handle(handle, new_wallet)` | current owner **and** `new_wallet` | `transfer_handle_requires_current_owner_auth`, `transfer_handle_requires_new_wallet_auth`, `transfer_handle_happy_path` (asserts both auths) |
-| `admin_revoke(handle)` | admin | `admin_revoke_requires_admin_auth`, `admin_revoke_rejected_when_authorized_by_wrong_address` |
-| `admin_reserve(handle, wallet)` | admin | `admin_reserve_requires_admin_auth` |
-| `seal()` | admin | `seal_requires_admin_auth_and_second_seal_fails` |
-| `resolve`, `lookup`, `is_bound`, `count`, `resolve_batch` | nobody (reads) | no `require_auth` in those functions |
+| Entry point                                               | Must sign                                                     | Proof                                                                                                                                        |
+| --------------------------------------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize(admin)`                                       | `admin`                                                       | `initialize_requires_admin_auth`; one-time: `initialize_is_one_time`                                                                         |
+| `set_admin(new_admin)`                                    | current admin                                                 | `set_admin_requires_current_admin_auth`, `set_admin_rotates_authority`, `set_admin_before_initialize_errors`                                 |
+| `claim(handle, wallet)`                                   | `wallet`                                                      | `claim_requires_wallet_auth`, `claim_before_initialize_errors`                                                                               |
+| `release(handle)`                                         | the handle's current owner (resolved on-chain, not passed in) | `release_requires_owner_auth`, `release_rejected_when_authorized_by_wrong_address`                                                           |
+| `transfer_handle(handle, new_wallet)`                     | current owner **and** `new_wallet`                            | `transfer_handle_requires_current_owner_auth`, `transfer_handle_requires_new_wallet_auth`, `transfer_handle_happy_path` (asserts both auths) |
+| `admin_revoke(handle)`                                    | admin                                                         | `admin_revoke_requires_admin_auth`, `admin_revoke_rejected_when_authorized_by_wrong_address`                                                 |
+| `admin_reserve(handle, wallet)`                           | admin                                                         | `admin_reserve_requires_admin_auth`                                                                                                          |
+| `seal()`                                                  | admin                                                         | `seal_requires_admin_auth_and_second_seal_fails`                                                                                             |
+| `resolve`, `lookup`, `is_bound`, `count`, `resolve_batch` | nobody (reads)                                                | no `require_auth` in those functions                                                                                                         |
 
 - [ ] `transfer_handle` requires `new_wallet`'s signature as well as the
       current owner's, so a handle cannot be pushed onto a wallet that never
@@ -394,10 +394,9 @@ re-attest. A PR touching `src/lib.rs` keeps every property below true. Test
 names refer to
 [`src/test.rs`](../packages/contracts/attestation-registry/src/test.rs).
 
-Status: scaffolded (`initialize`, `admin`, `identity_registry`, and shared
-types). Verifier registration, attestation writes, index reads, verifier
-suspension (#1131), and the full TTL/archival policy (#1132) are not yet on
-`main`; extend each table below in the PR that adds them.
+Status: verifier registration, attestation writes, reads, verifier suspension
+(#1131) and the TTL policy (#1132) are implemented. Some tables below still
+cover only the original scaffold; extend them in the PR that changes them.
 
 ### Auth matrix
 
@@ -405,11 +404,11 @@ suspension (#1131), and the full TTL/archival policy (#1132) are not yet on
       `require_auth` on the named address. A new entry point gets a row here
       and a test that it fails without that signature.
 
-| Entry point | Must sign | Proof |
-|---|---|---|
-| `initialize(admin, identity_registry)` | `admin` | `initialize_requires_admin_auth`; one-time: `initialize_twice_fails`; stores both: `initialize_stores_admin_and_identity_registry` |
-| `admin()` | nobody (read) | `getters_before_initialize_fail`; no `require_auth` |
-| `identity_registry()` | nobody (read) | `getters_before_initialize_fail`; no `require_auth` |
+| Entry point                            | Must sign     | Proof                                                                                                                              |
+| -------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize(admin, identity_registry)` | `admin`       | `initialize_requires_admin_auth`; one-time: `initialize_twice_fails`; stores both: `initialize_stores_admin_and_identity_registry` |
+| `admin()`                              | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                |
+| `identity_registry()`                  | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                |
 
 ### Admin powers
 
@@ -437,11 +436,20 @@ suspension (#1131), and the full TTL/archival policy (#1132) are not yet on
 ### Storage and TTL
 
 - [ ] `DataKey::Admin` and `DataKey::IdentityRegistry` live in **instance**
-      storage, bumped on access using `BUMP_LEDGERS = 518_400` and
-      `BUMP_THRESHOLD = 86_400`.
+      storage, and **every** entry point extends it to `INSTANCE_TTL` once it
+      is below `TTL_THRESHOLD`. Proof: `every_entry_point_keeps_the_instance_alive`.
+- [ ] `attest` extends its record, the index and the `Verifier` entry to the
+      same ledger, and `get`, `get_by` and `list` extend the index and every
+      record they return. Proof: `attest_aligns_record_and_index_ttl`,
+      `get_extends_returned_records`.
+- [ ] Every TTL constant stays below the network's `max_entry_ttl` (3,110,400
+      when they were chosen).
 - [ ] **Simulated reads extend nothing.** A deployment whose traffic is only
       view-simulations still requires an operator keep-alive transaction.
-- [ ] Archival behavior and persistent-entry TTL rules are tracked in #1132.
+- [ ] An archived record is restored on read, never dropped from the result.
+      Proof: `untouched_record_archives_after_ttl`. Values and rules are in the
+      crate README's
+      [Storage lifetime](../packages/contracts/attestation-registry/README.md#storage-lifetime).
 
 ### Events are an API
 
@@ -459,3 +467,19 @@ suspension (#1131), and the full TTL/archival policy (#1132) are not yet on
       and [`REASONS.md`](../packages/contracts/attestation-registry/REASONS.md)
       are **append-only** and stay in sync with
       [`packages/types/src/attestation-reasons.ts`](../packages/types/src/attestation-reasons.ts).
+
+---
+
+## 9. Verifier worker
+
+_(Draft — §8 is reserved for `#1138`. Update file paths to real merged paths once `#1154`, `#1151`, `#1149`, `#1147`, and `#1143` land on `main`.)_
+
+| Threat                                        | Control                                                                                                              | File / Status                                                       |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Malicious `build.rs` or proc macros           | Run untrusted rebuilds inside an isolated, unprivileged container sandbox                                            | `not yet handled` on `main` (pending `#1154`)                       |
+| Network access during the build               | Disable container networking during rebuild execution                                                                | `not yet handled` on `main` (pending `#1154`)                       |
+| Zip-slip in a submitted source archive        | Validate and reject archive entries escaping the extraction directory                                                | `not yet handled` on `main` (pending `#1149`)                       |
+| Unvetted build images or arguments            | Restrict `bldimg` to digest-pinned allowlisted repos (single-arch) and allowlist `bldarg`/`bldopt`                   | `apps/verifier/src/build/allowlist.ts` (draft PR `#1294` / `#1151`) |
+| Resource exhaustion (CPU / RAM / disk / time) | Apply sandbox CPU, memory, disk, and wall-clock timeout limits                                                       | `not yet handled` on `main` (pending `#1154`)                       |
+| Signing key reaching the build container      | Keep the verifier signing key strictly in the host submission process, never mounted or passed into build containers | `not yet handled` on `main` (pending `#1154`)                       |
+| Replay of a stale verdict                     | Sign one record per `(wasm_hash, verifier, method)` and skip unchanged attestations on-chain                         | `not yet handled` on `main` (pending `#1147`, `#1143`)              |

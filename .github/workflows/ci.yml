@@ -878,7 +878,7 @@ jobs:
         env:
           SIGNET_SIMULATOR_PATH: ${{ github.workspace }}/sandbox/target/debug/signet-simulator
         run: |
-          go test -count=1 -run 'SandboxCall|SandboxForkArchive|SandboxState|SandboxFidelity|TestDev|TestVisualise' ./internal/cmd
+          go test -count=1 -run 'SandboxCall|SandboxForkArchive|SandboxState|SandboxFidelity|SandboxUpgradeCheck|TestDev|TestVisualise' ./internal/cmd
           go test -count=1 ./internal/dev ./internal/bundle
 
   # The simulator's lanes, read from sandbox/simulator/lanes.toml the way

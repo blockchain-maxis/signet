@@ -373,8 +373,14 @@ func Collect(ctx context.Context, client RPC, opts Options) (Report, error) {
 		hashes = append(hashes, h)
 	}
 	slices.Sort(hashes)
+	if err := prefetch(ctx, client, opts.Cache, found, concurrency()); err != nil {
+		return Report{}, err
+	}
 	for _, hash := range hashes {
 		c := found[hash]
+		if c.fetched && c.tx.Ledger > 0 {
+			c.ledger = c.tx.Ledger
+		}
 		left := Left{Hash: hash, Ledger: c.ledger, Sources: c.sources}
 		if c.tx == nil {
 			if err := fetchInto(ctx, client, opts.Cache, hash, c); err != nil {

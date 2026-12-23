@@ -376,7 +376,7 @@ ways, each counted in the startup line:
   there are `recent_transactions` to replay, so a busy contract replays its
   latest calls and not the oldest in the window. When that stops short of the
   window, the startup line says how far it read: `events read for the newest
-  48 of the window's 121000 ledgers (4898966–4899013)`;
+48 of the window's 121000 ledgers (4898966–4899013)`;
 - **scan** (`--scan-ledgers N`): `getTransactions` over the newest N ledgers,
   each decoded by the simulator, for the ones that emitted nothing. It is off
   by default, as it decodes every transaction in those ledgers;
@@ -565,6 +565,42 @@ signet and signet-simulator built from source, the registry built from
 port, then again after a patch to `count`'s return, which must exit 10 with
 `count` failing in the JUnit file.
 
+## `signet sandbox upgrade-check`
+
+`signet dev --ci` needs the contract's crate, `cargo` and a `signet.dev.toml`.
+To ask "would this upgrade break what real users did?" of a release WASM for
+a contract you did not write, `signet sandbox upgrade-check` (#1195) runs the
+same check on a built WASM with none of them:
+
+```bash
+signet sandbox upgrade-check CCZ… --wasm new.wasm --network mainnet --recent 100
+signet sandbox upgrade-check CCZ… --wasm new.wasm --archive -o upgrade.json \
+  --source-repo https://github.com/me/token --commit <40-character sha>
+```
+
+1. It forks the contract at the latest ledger, or with `--archive [--ledger N]`
+   at one consistent history-archive checkpoint, and prints the pinned ledger.
+2. It collects the newest `--recent N` (default 50) direct, successful
+   invocations, as [Real transactions](#real-transactions) describes
+   (`--scan-ledgers` and `--include-failed` as in `signet dev`).
+3. It replays them, and with `--config signet.dev.toml` that file's saved
+   calls, overrides and `[diff]` rules, on the deployed code and the WASM, in
+   the same cycle as `signet dev`.
+4. It compares the two WASMs' interfaces (`spec_diff`) and storage layouts
+   (`layout_check`).
+
+The output, `--fail-on` (default `breaking,spec,layout`), `--report`,
+`--junit` and the exit codes are `signet dev --ci`'s, without exit 12: there
+is no build. The report's `crate` is the WASM's file name. A transaction that
+cannot be replayed (not a direct invocation, gone from retention, not
+`InvokeContract`) is counted and listed in the output and under
+`notReplayed` in `--json`; it is never dropped.
+
+`-o upgrade.json` writes a version 2 [repro bundle](#repro-bundles) of the
+check: the fork's state the replays read, the calls, both WASMs, the report
+and, from `--source-repo` and `--commit`, where the WASM was built. It prints
+the `bundleHash`, and `signet sandbox replay upgrade.json` replays it offline.
+
 ## Repro bundles
 
 Every `signet dev` session is logged (#572): a session record, each distinct
@@ -616,8 +652,9 @@ A bundle's `version` is 1 or 2 (#1194). Version 2 is version 1 plus:
 - `source`, optional: `{ repo, commit, path }` for the local build;
 - `network.name`, when known.
 
-`signet sandbox replay` reads both versions. Writing `report` from `signet dev`
-is #1210 and from the upgrade check #1195; until then export writes version 1.
+`signet sandbox replay` reads both versions. `signet sandbox upgrade-check -o`
+writes version 2 (#1195). Writing `report` from `signet dev` is #1210; until
+then export writes version 1.
 A bundle with a field the format does not allow is refused as edited, because
 a field the reader drops is a field the hash would not cover.
 
@@ -768,14 +805,14 @@ the repository variable `MAINNET_RPC_URL` is set, the run also compares
 Measured on protocol 30 (21 December 2026), local and RPC agree on return
 value, auth and footprint, and the resource fees match to the stroop:
 
-| network | call | local fee | RPC fee | delta |
-| --- | --- | ---: | ---: | ---: |
-| testnet | `count` | 6300 | 6300 | 0 |
-| testnet | `resolve` | 6521 | 6521 | 0 |
-| testnet | `claim` | 1323941 | 1323941 | 0 |
-| mainnet | `decimals` | 6383 | 6383 | 0 |
-| mainnet | `resolution` | 6391 | 6391 | 0 |
-| mainnet | `base` | 6467 | 6467 | 0 |
+| network | call         | local fee | RPC fee | delta |
+| ------- | ------------ | --------: | ------: | ----: |
+| testnet | `count`      |      6300 |    6300 |     0 |
+| testnet | `resolve`    |      6521 |    6521 |     0 |
+| testnet | `claim`      |   1323941 | 1323941 |     0 |
+| mainnet | `decimals`   |      6383 |    6383 |     0 |
+| mainnet | `resolution` |      6391 |    6391 |     0 |
+| mainnet | `base`       |      6467 |    6467 |     0 |
 
 A fee such as `claim`'s depends on the ledger's state at the time, so compare
 the two columns of one run, not runs with each other.
@@ -814,24 +851,24 @@ WASM it builds.
 Every signet command exits with one of these, so a script can branch on the
 code instead of the message:
 
-| Code  | Meaning                                                                                                                                      | What to do                                                                               |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `0`   | success, or a clean check                                                                                                                    |                                                                                          |
-| `1`   | an unexpected error                                                                                                                          | report it, with the command and its output                                               |
-| `2`   | invalid input: an argument, a flag, an edited bundle                                                                                         | read the message; it names the input                                                     |
-| `3`   | configuration: the config file, a missing tool (`stellar`, `cargo`, the `wasm32v1-none` target), no contract crate, or no `signet-simulator` | install or fix what it names; `signet doctor` and `signet sandbox doctor` check them all |
-| `4`   | no identity: `stellar` could not resolve the one asked for                                                                                   | `stellar keys ls`; pass `--source`                                                       |
-| `5`   | signing failed                                                                                                                               |                                                                                          |
-| `6`   | a network problem: the RPC or a deployment could not be reached, or an entry drifted with `--drift fail`                                     | check `--rpc-url`; refork                                                                |
-| `7`   | timed out                                                                                                                                    | retry; a slow RPC may need another `--rpc-url`                                           |
-| `8`   | an approval was rejected                                                                                                                     |                                                                                          |
-| `9`   | the wallet is already linked elsewhere                                                                                                       |                                                                                          |
-| `10`  | a difference: a `--fail-on` class in `signet dev --ci`, a replay that missed its `expect`, a bundle replay or a fidelity check that differs  | a finding, not a failure: read the report                                                |
-| `11`  | the network runs a ledger protocol the simulator has no lane for, or a bundle was recorded on one (`code: "no_lane"` under `--json`) | if ahead, run `npm install -g @signet/cli@latest` then `signet sandbox doctor`; if behind or a bundle lane mismatch, use an older `@signet/cli` release or set `SIGNET_SIMULATOR_PATH` |
-| `12`  | the contract failed to build                                                                                                                 | the compiler's first error is shown                                                      |
-| `13`  | the simulator itself failed, not a contract call inside it                                                                                   | see [a simulator crash](#a-simulator-crash)                                              |
-| `14`  | the contract's WASM carries no interface spec                                                                                                | build it with `contractspecv0` (the SDK does by default)                                 |
-| `130` | interrupted with Ctrl-C                                                                                                                      |                                                                                          |
+| Code  | Meaning                                                                                                                                      | What to do                                                                                                                                                                             |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`   | success, or a clean check                                                                                                                    |                                                                                                                                                                                        |
+| `1`   | an unexpected error                                                                                                                          | report it, with the command and its output                                                                                                                                             |
+| `2`   | invalid input: an argument, a flag, an edited bundle                                                                                         | read the message; it names the input                                                                                                                                                   |
+| `3`   | configuration: the config file, a missing tool (`stellar`, `cargo`, the `wasm32v1-none` target), no contract crate, or no `signet-simulator` | install or fix what it names; `signet doctor` and `signet sandbox doctor` check them all                                                                                               |
+| `4`   | no identity: `stellar` could not resolve the one asked for                                                                                   | `stellar keys ls`; pass `--source`                                                                                                                                                     |
+| `5`   | signing failed                                                                                                                               |                                                                                                                                                                                        |
+| `6`   | a network problem: the RPC or a deployment could not be reached, or an entry drifted with `--drift fail`                                     | check `--rpc-url`; refork                                                                                                                                                              |
+| `7`   | timed out                                                                                                                                    | retry; a slow RPC may need another `--rpc-url`                                                                                                                                         |
+| `8`   | an approval was rejected                                                                                                                     |                                                                                                                                                                                        |
+| `9`   | the wallet is already linked elsewhere                                                                                                       |                                                                                                                                                                                        |
+| `10`  | a difference: a `--fail-on` class in `signet dev --ci`, a replay that missed its `expect`, a bundle replay or a fidelity check that differs  | a finding, not a failure: read the report                                                                                                                                              |
+| `11`  | the network runs a ledger protocol the simulator has no lane for, or a bundle was recorded on one (`code: "no_lane"` under `--json`)         | if ahead, run `npm install -g @signet/cli@latest` then `signet sandbox doctor`; if behind or a bundle lane mismatch, use an older `@signet/cli` release or set `SIGNET_SIMULATOR_PATH` |
+| `12`  | the contract failed to build                                                                                                                 | the compiler's first error is shown                                                                                                                                                    |
+| `13`  | the simulator itself failed, not a contract call inside it                                                                                   | see [a simulator crash](#a-simulator-crash)                                                                                                                                            |
+| `14`  | the contract's WASM carries no interface spec                                                                                                | build it with `contractspecv0` (the SDK does by default)                                                                                                                               |
+| `130` | interrupted with Ctrl-C                                                                                                                      |                                                                                                                                                                                        |
 
 ### macOS: "cannot be opened because the developer cannot be verified"
 

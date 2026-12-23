@@ -86,6 +86,8 @@ function that takes no arguments and writes nothing, here `count`:
 
 ```bash
 signet dev init $REGISTRY --path packages/contracts/identity-registry
+# the workspace holds more than one contract crate, so name this one
+sed -i.bak 's|^path = .*|&\npackage = "identity-registry"|' signet.dev.toml
 signet dev
 ```
 
