@@ -1,172 +1,83 @@
 /**
- * Verifier handle registration and eligibility checks.
+ * Verifier handle registration and the startup eligibility check (#1144).
  *
- * Stubbed against dependencies #1123, #1124, #1126, #1128 — none of which
- * exist on main yet. The shapes below are the contract surface this module
- * expects; once those dependencies land, replace the stub implementations
- * with real calls into the attestation registry client (#1128) and the
- * identity registry (#1123).
- *
- * Backlog ID: R-06 (issue #1144).
+ * `attest` re-checks the handle on every call, so a key and handle that have
+ * drifted apart would fail only at submit time, after a long rebuild. This
+ * finds it out at startup.
  */
 
-export interface RegisterConfig {
-  /** Address this verifier keys sign with. */
-  readonly myAddress: string;
-  /** Signet handle this verifier is bound to. */
-  readonly handle: string;
-  /** Whether this is a dry run — warns instead of exiting on failure. */
-  readonly dryRun?: boolean;
-}
+import type { VerifierConfig } from '../config.js';
+import { logger } from '../logger.js';
+import { createRegistryChain, type RegistryChain } from './client.js';
 
-export interface RegisterResult {
-  /** Transaction hash of the registration. */
-  readonly txHash: string;
-}
+const FIX = 'Run `signet-verifier register` with VERIFIER_HANDLE set to a handle this key holds.';
 
-/** Outcome of an eligibility check. */
-export interface EligibilityResult {
-  readonly eligible: boolean;
-  /** Human-readable reason when not eligible, naming the failing check. */
-  readonly reason?: string;
-  /** The registry address, when resolved. */
-  readonly identityRegistry?: string;
-  /** Ledger at which the verifier was registered. */
-  readonly registeredLedger?: number;
-}
+export type Eligibility =
+  { eligible: true; registeredLedger: number } | { eligible: false; reason: string };
 
-/** Stub for the #1128 client method `register_verifier`. */
-async function callRegisterVerifier(
-  config: RegisterConfig,
-): Promise<RegisterResult> {
-  // #1128: replace with real call through the attestation registry client:
-  //   const txHash = await attestationRegistry.registerVerifier(
-  //     config.myAddress, config.handle
-  //   );
-  if (!config.myAddress || !config.handle) {
-    throw new Error('registerVerifier: myAddress and handle are required');
+function requireKeyAndHandle(config: VerifierConfig): { address: string; handle: string } {
+  if (!config.publicKey || !config.handle || !config.attestationRegistryId) {
+    throw new Error(
+      'VERIFIER_SECRET_KEY, VERIFIER_HANDLE and ATTESTATION_REGISTRY_ID must all be set.',
+    );
   }
-  return { txHash: '0xstub-tx-hash' };
+  return { address: config.publicKey, handle: config.handle };
 }
 
-/** Stub for the #1126 client method `get_verifier`. */
-async function callGetVerifier(config: RegisterConfig): Promise<{
-  readonly registered?: boolean;
-  readonly handle?: string;
-  readonly suspended?: boolean;
-  readonly registeredLedger?: number;
-}> {
-  // #1126: replace with real call through the attestation registry client:
-  //   const info = await attestationRegistry.getVerifier(config.myAddress);
-  return {
-    registered: false,
-    handle: undefined,
-    suspended: false,
-    registeredLedger: undefined,
-  };
-}
-
-/** Stub for simulating the identity registry's `resolve(handle)`. */
-async function simulateResolveHandle(
-  config: RegisterConfig,
-): Promise<string | null> {
-  // #1123 / #1128: replace with real call:
-  //   const registryId = await attestationRegistry.identityRegistry();
-  //   return await identityRegistry.resolve(config.handle);
-  return null;
-}
-
-/**
- * Register this verifier's handle on-chain.
- *
- * Re-registering is allowed and moves the handle (#1124).
- * Returns the transaction hash.
- */
+/** Registers, or moves the registration to, `VERIFIER_HANDLE`. Returns the tx hash. */
 export async function registerVerifier(
-  config: RegisterConfig,
-): Promise<RegisterResult> {
-  return callRegisterVerifier(config);
+  config: VerifierConfig,
+  chain: RegistryChain = createRegistryChain(config),
+): Promise<string> {
+  const { address, handle } = requireKeyAndHandle(config);
+  const { txHash } = await chain.registerVerifier(address, handle);
+  logger.info({ address, handle, txHash }, 'verifier.registered');
+  return txHash;
+}
+
+export async function checkEligibility(
+  config: VerifierConfig,
+  chain: RegistryChain = createRegistryChain(config),
+): Promise<Eligibility> {
+  const { address, handle } = requireKeyAndHandle(config);
+  const no = (reason: string): Eligibility => ({ eligible: false, reason: `${reason} ${FIX}` });
+
+  const info = await chain.getVerifier(address);
+  if (!info) return no(`${address} is not a registered verifier.`);
+  if (info.handle !== handle) {
+    return no(`${address} is registered as "${info.handle}", not "${handle}".`);
+  }
+  if (info.suspended) {
+    return { eligible: false, reason: `${address} is suspended by the registry admin.` };
+  }
+  const wallet = await chain.resolve(await chain.identityRegistry(), handle);
+  if (wallet !== address) {
+    return no(`The identity registry does not resolve "${handle}" to ${address}.`);
+  }
+
+  logger.info({ address, handle, registeredLedger: info.registeredLedger }, 'verifier.eligible');
+  return { eligible: true, registeredLedger: info.registeredLedger };
 }
 
 /**
- * Check that this verifier is eligible to attest.
- *
- * 1. `get_verifier(me)` must return a record.
- * 2. Its handle must equal `VERIFIER_HANDLE`.
- * 3. It must not be suspended.
- * 4. Simulating `resolve(handle)` must return `me`.
- *
- * @throws Exit code 1 with a message naming `register` when not eligible
- *   (unless dryRun is set, which only warns).
+ * The startup gate: throws when a verifier that would submit is not eligible.
+ * A dry run only warns, and skips the check when it lacks what it needs.
  */
-export async function checkEligibility(
-  config: RegisterConfig,
-): Promise<EligibilityResult> {
-  const info = await callGetVerifier(config);
-
-  // Check 1: verifier is registered.
-  if (!info.registered) {
-    const reason =
-      'verifier not registered: run `signet-verifier register` to bind this key to its handle';
-    if (config.dryRun) {
-      console.warn(`verify.register: ${reason}`);
-      return { eligible: false, reason };
-    }
-    console.error(reason);
-    process.exitCode = 1;
-    return { eligible: false, reason };
+export async function requireEligibility(
+  config: VerifierConfig,
+  chain?: RegistryChain,
+): Promise<void> {
+  if (config.dryRun && (!config.publicKey || !config.handle || !config.attestationRegistryId)) {
+    return;
   }
-
-  // Check 2: the registered handle matches VERIFIER_HANDLE.
-  if (info.handle !== config.handle) {
-    const reason =
-      `verifier registered under another handle (${info.handle ?? '<none>'}); ` +
-      `expected ${config.handle}: run \`signet-verifier register\` to rebind`;
-    if (config.dryRun) {
-      console.warn(`verify.register: ${reason}`);
-      return { eligible: false, reason };
-    }
-    console.error(reason);
-    process.exitCode = 1;
-    return { eligible: false, reason };
+  let result: Eligibility;
+  try {
+    result = await checkEligibility(config, chain);
+  } catch (err) {
+    if (!config.dryRun) throw err;
+    result = { eligible: false, reason: err instanceof Error ? err.message : String(err) };
   }
-
-  // Check 3: not suspended.
-  if (info.suspended) {
-    const reason = 'verifier is suspended: run `signet-verifier register` to re-bind';
-    if (config.dryRun) {
-      console.warn(`verify.register: ${reason}`);
-      return { eligible: false, reason };
-    }
-    console.error(reason);
-    process.exitCode = 1;
-    return { eligible: false, reason };
-  }
-
-  // Check 4: identity registry's resolve(handle) returns me.
-  const resolved = await simulateResolveHandle(config);
-  if (resolved !== config.myAddress) {
-    const reason =
-      `identity registry resolve(${config.handle}) returned ${resolved ?? '<none>'}; ` +
-      `expected ${config.myAddress}: run \`signet-verifier register\` to fix the binding`;
-    if (config.dryRun) {
-      console.warn(`verify.register: ${reason}`);
-      return { eligible: false, reason };
-    }
-    console.error(reason);
-    process.exitCode = 1;
-    return { eligible: false, reason };
-  }
-
-  // All checks pass.
-  console.info(
-    `verifier.eligible address=${config.myAddress} ` +
-      `handle=${config.handle} ` +
-      `registeredLedger=${info.registeredLedger ?? 'unknown'}`,
-  );
-  return {
-    eligible: true,
-    identityRegistry: undefined,
-    registeredLedger: info.registeredLedger,
-  };
+  if (result.eligible) return;
+  if (!config.dryRun) throw new Error(result.reason);
+  logger.warn({ reason: result.reason }, 'verifier.not_eligible');
 }

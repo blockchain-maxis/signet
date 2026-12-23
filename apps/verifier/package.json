@@ -13,6 +13,7 @@
     "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
+    "@signet/attestation-registry-client": "workspace:*",
     "@signet/spec": "workspace:*",
     "@signet/types": "workspace:*",
     "@sigstore/bundle": "^5.0.1",

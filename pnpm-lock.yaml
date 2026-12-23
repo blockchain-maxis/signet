@@ -138,6 +138,9 @@ importers:
 
   apps/verifier:
     dependencies:
+      '@signet/attestation-registry-client':
+        specifier: workspace:*
+        version: link:../../packages/attestation-registry-client
       '@signet/spec':
         specifier: workspace:*
         version: link:../../packages/spec
