@@ -30,6 +30,15 @@ export interface IndexerConfig {
   pruneIntervalMs: number;
   /** Interval in ms between executable refresh passes (default: 21600000 = 6 hours). */
   executableRefreshIntervalMs: number;
+  /** Port for `/metrics` and `/healthz`; null (the default) leaves the endpoint off. 0 picks a free port. */
+  metricsPort: number | null;
+  /** Address the metrics endpoint binds to (default: 127.0.0.1). */
+  metricsHost: string;
+  /**
+   * `/healthz` answers 503 once no tick has finished for this long (default:
+   * 120000). The Dockerfile HEALTHCHECK reads the same variable.
+   */
+  livenessMaxAgeMs: number;
 }
 
 interface IntEnvBounds {
@@ -95,5 +104,11 @@ export function loadConfig(): IndexerConfig {
     executableRefreshIntervalMs: intEnv('INDEXER_EXECUTABLE_REFRESH_MS', 21_600_000, {
       min: 60_000,
     }),
+    // Unset or empty: off. intEnv would read "" as 0, which here means a random port.
+    metricsPort: process.env.INDEXER_METRICS_PORT
+      ? intEnv('INDEXER_METRICS_PORT', 0, { min: 0, max: 65_535 })
+      : null,
+    metricsHost: process.env.INDEXER_METRICS_HOST || '127.0.0.1',
+    livenessMaxAgeMs: intEnv('INDEXER_LIVENESS_MAX_AGE_MS', 120_000, { min: 1_000 }),
   };
 }
