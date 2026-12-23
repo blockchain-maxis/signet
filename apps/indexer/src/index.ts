@@ -12,6 +12,7 @@ import { runAttestationWorker } from './workers/attestation.js';
 import { runOperationsWorker } from './workers/operations.js';
 import { runInvocationsWorker } from './workers/invocations.js';
 import { runPruningWorker } from './workers/prune.js';
+import { rollUpContractUsage } from './workers/usage.js';
 import { runExecutableRefreshWorker } from './workers/executable-refresh.js';
 import { idleUntilNextTick, recordHeartbeatFailure, runTick, type TickSummary } from './tick.js';
 import { IndexerMetrics, refreshCursorLag, startMetricsServer } from './metrics.js';
@@ -82,7 +83,10 @@ async function tick(
     prune:
       Date.now() - lastPrunedAt >= config.pruneIntervalMs
         ? async () => {
-            const res = await runPruningWorker(prisma, config);
+            // Each contract is rolled up just before its rows over the cap go (#1235).
+            const res = await runPruningWorker(prisma, config, new Date(), {
+              rollUpUsage: (contractId, at) => rollUpContractUsage(prisma, contractId, at),
+            });
             lastPrunedAt = Date.now();
             return res;
           }

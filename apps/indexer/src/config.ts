@@ -24,6 +24,8 @@ export interface IndexerConfig {
   operationsRetentionDays: number;
   /** ContractSnapshot retention in days (default: 30; 0 to retain indefinitely). */
   snapshotsRetentionDays: number;
+  /** Days of `ContractUsageDaily` to keep; 0 keeps them all (#1235). */
+  usageRetentionDays: number;
   /** Whether to capture per-contract invocations (default: true). */
   captureInvocations: boolean;
   /** Maximum contract invocations retained per contract (default: 1000; 0 to retain indefinitely). */
@@ -101,6 +103,7 @@ export function loadConfig(): IndexerConfig {
     eventWindowLedgers: intEnv('INDEXER_EVENT_WINDOW_LEDGERS', 8_000, { min: 1 }),
     operationsRetentionDays: intEnv('INDEXER_OPERATIONS_RETENTION_DAYS', 90, { min: 0 }),
     snapshotsRetentionDays: intEnv('INDEXER_SNAPSHOTS_RETENTION_DAYS', 30, { min: 0 }),
+    usageRetentionDays: intEnv('INDEXER_USAGE_RETENTION_DAYS', 0, { min: 0 }),
     captureInvocations: process.env.INDEXER_CAPTURE_INVOCATIONS !== 'false',
     invocationsMaxPerContract: intEnv('INDEXER_INVOCATIONS_MAX_PER_CONTRACT', 1_000, { min: 0 }),
     pruneIntervalMs: intEnv('INDEXER_PRUNE_INTERVAL_MS', 3_600_000, { min: 60_000 }),
