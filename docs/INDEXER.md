@@ -347,6 +347,33 @@ A healthy first minute looks like this:
 {"ts":"…","lvl":"info","msg":"tick.summary","walletsScanned":0,"eventsDecoded":0,"contractsFound":0,"opsUpserted":0,"snapshotsWritten":0,"failedWorkers":[],"durationMs":1841}
 ```
 
+### Scheduled one-shot
+
+`pnpm --filter @signet/indexer tick:once` (which sets `INDEXER_RUN_ONCE` to `true`) connects, runs one
+tick, refreshes liveness, disconnects and exits: `0` when `failedWorkers` on `tick.summary`
+is empty, `1` otherwise. There is no idle loop. Pruning runs on every one-shot, because
+nothing remembers the last pass.
+
+Every tick, in both modes, takes a Postgres advisory lock, so a scheduled run cannot
+overlap a container or another run. When another process holds it the tick is skipped with
+`tick.lockHeld`, and a one-shot exits `0`. The lock belongs to a database session: use a
+direct or session-mode connection string, not a transaction-mode pooler.
+
+`.github/workflows/indexer-tick.yml` runs this every 10 minutes while there is no container
+host. It is a fallback, not a replacement for one: GitHub's cron is best-effort and can be
+late. To turn it on, set:
+
+| kind | name | value |
+| --- | --- | --- |
+| repository variable | `INDEXER_CRON_ENABLED` | `true` |
+| `production` environment secret | `DATABASE_URL` | the production database |
+| secret, optional | `INDEXER_HORIZON_URL`, `INDEXER_RPC_URL` | default: public testnet |
+| variable, optional | `INDEXER_NETWORK`, `INDEXER_REGISTRY_CONTRACT_ID`, `INDEXER_EVENT_WINDOW_LEDGERS`, `INDEXER_LOG_LEVEL` | default: see §3 |
+
+On the web side, `INDEXER_STALE_AFTER_MS` must exceed the cron interval plus a tick, or
+health will flap. The default of 10 minutes equals the interval, so raise it, for example to
+`1800000` (30 minutes).
+
 ### In Docker
 
 The image applies migrations on boot (`prisma migrate deploy`, idempotent) and then starts
@@ -518,6 +545,18 @@ both.
 ---
 
 ## 6. Troubleshooting
+
+Start with the status command (reads Prisma and Soroban RPC only):
+
+```bash
+pnpm --filter @signet/indexer status          # human-readable
+pnpm --filter @signet/indexer status --json   # for scripts
+docker exec <container> pnpm --filter @signet/indexer status
+```
+
+Exit codes: `0` healthy, `1` `tick` stale beyond `INDEXER_STALE_AFTER_MS` (default 10 min),
+`2` a worker is failing (`lastFailureAt` newer than `lastSuccessAt`), `3` an event cursor
+is outside the RPC's retention window.
 
 | Symptom                                                                                                     | Cause                                                                                                                                                             | Fix                                                                                                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
