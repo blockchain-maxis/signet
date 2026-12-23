@@ -4,6 +4,8 @@
 version = 1
 address = "CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN"
 path = "../../../packages/contracts/identity-registry"
+# The workspace holds more than one contract crate.
+package = "identity-registry"
 
 [network]
 rpc_url = "http://127.0.0.1:9"
