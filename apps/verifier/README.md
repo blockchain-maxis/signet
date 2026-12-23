@@ -26,20 +26,20 @@ host, so a mainnet source needs `VERIFIER_SOURCE_RPC_URL`.
 Read once at startup by `loadConfig` in [`src/config.ts`](src/config.ts). An
 empty value counts as unset.
 
-| Variable                      | Default                               | Meaning                                                                                   |
-| ----------------------------- | ------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `VERIFIER_SOURCE_NETWORK`     | `testnet`                             | Network the contracts and their wasm are read from.                                       |
-| `VERIFIER_SOURCE_RPC_URL`     | the testnet RPC                       | Soroban RPC for the source network. **Required** when the source network is mainnet.      |
-| `VERIFIER_REGISTRY_NETWORK`   | `testnet`                             | Network of the attestation registry.                                                      |
-| `VERIFIER_REGISTRY_RPC_URL`   | `https://soroban-testnet.stellar.org` | Soroban RPC for the registry network.                                                     |
-| `ATTESTATION_REGISTRY_ID`     | empty                                 | Attestation registry `C…` id, checked with `StrKey.isValidContract`. Empty means dry-run. |
-| `VERIFIER_SECRET_KEY`         | empty                                 | The verifier's `S…` signing key. Without it the verifier runs dry and never submits.      |
-| `VERIFIER_HANDLE`             | empty                                 | The Signet handle the verifier attests as (`a-z`, `0-9`, `_`, `-`, at most 32).           |
-| `VERIFIER_CONCURRENCY`        | `1`                                   | Rebuilds run at once, 1–8.                                                                |
-| `VERIFIER_REBUILD_TIMEOUT_MS` | `900000`                              | Longest one rebuild may take, at least `60000`.                                           |
-| `VERIFIER_WORK_DIR`           | `<os tmpdir>/signet-verifier`         | Where sources are checked out and built.                                                  |
-| `VERIFIER_LOG_LEVEL`          | `info`                                | `debug`, `info`, `warn` or `error`.                                                       |
-| `VERIFIER_DRY_RUN`            | `false`                               | `true` runs dry even with a secret and a registry id.                                     |
+| Variable                      | Default                               | Meaning                                                                                           |
+| ----------------------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `VERIFIER_SOURCE_NETWORK`     | `testnet`                             | Network the contracts and their wasm are read from.                                               |
+| `VERIFIER_SOURCE_RPC_URL`     | the testnet RPC                       | Soroban RPC for the source network. **Required** when the source network is mainnet.              |
+| `VERIFIER_REGISTRY_NETWORK`   | `testnet`                             | Network of the attestation registry.                                                              |
+| `VERIFIER_REGISTRY_RPC_URL`   | `https://soroban-testnet.stellar.org` | Soroban RPC for the registry network.                                                             |
+| `ATTESTATION_REGISTRY_ID`     | empty                                 | Attestation registry `C…` id, checked with `StrKey.isValidContract`. Empty means dry-run.         |
+| `VERIFIER_SECRET_KEY`         | empty                                 | The verifier's `S…` signing key. Without it the verifier runs dry and never submits.              |
+| `VERIFIER_HANDLE`             | empty                                 | The Signet handle the verifier attests as (`a-z`, `0-9`, `_`, `-`, at most 32).                   |
+| `VERIFIER_CONCURRENCY`        | `1`                                   | Rebuilds run at once, 1–8.                                                                        |
+| `VERIFIER_REBUILD_TIMEOUT_MS` | `900000`                              | Longest one rebuild may take, at least `60000`.                                                   |
+| `VERIFIER_WORK_DIR`           | `<os tmpdir>/signet-verifier`         | Where sources are checked out and built.                                                          |
+| `VERIFIER_LOG_LEVEL`          | `info`                                | `debug`, `info`, `warn` or `error`.                                                               |
+| `VERIFIER_DRY_RUN`            | `false`                               | `true` runs dry even with a secret and a registry id.                                             |
 | `VERIFIER_SUBMIT_TOKEN`       | empty                                 | Turns on `POST /submissions` (out-of-band intake) with this bearer token, at least 32 characters. |
 
 `dryRun` is true when `VERIFIER_DRY_RUN=true`, when there is no secret, or when
