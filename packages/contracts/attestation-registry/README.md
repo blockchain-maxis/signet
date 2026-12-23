@@ -38,7 +38,7 @@ the on-chain WASM sha256 and the `identity_registry` read-back.
 - **What a record proves:** the named `verifier` address signed this `verdict`
   for this `wasm_hash` and `method` at this `ledger`, and that key held the
   recorded Signet `handle` when it signed.
-- **What a record does *not* prove:** that the verifier is right, that the
+- **What a record does _not_ prove:** that the verifier is right, that the
   contract code is safe or free of bugs, or anything like an endorsement or
   approval by Signet.
 - **Admin powers:** by design the admin can only suspend/unsuspend a verifier
@@ -55,11 +55,11 @@ for the checklist PRs touching `src/lib.rs` must keep true.
 
 Every `pub fn` currently defined in [`src/lib.rs`](./src/lib.rs):
 
-| Method | Auth | Returns | Errors |
-| --- | --- | --- | --- |
-| `initialize(admin: Address, identity_registry: Address)` | `admin` | `Result<(), Error>` | `AlreadyInitialized` |
-| `admin()` | none (read) | `Result<Address, Error>` | `NotInitialized` |
-| `identity_registry()` | none (read) | `Result<Address, Error>` | `NotInitialized` |
+| Method                                                   | Auth        | Returns                  | Errors               |
+| -------------------------------------------------------- | ----------- | ------------------------ | -------------------- |
+| `initialize(admin: Address, identity_registry: Address)` | `admin`     | `Result<(), Error>`      | `AlreadyInitialized` |
+| `admin()`                                                | none (read) | `Result<Address, Error>` | `NotInitialized`     |
+| `identity_registry()`                                    | none (read) | `Result<Address, Error>` | `NotInitialized`     |
 
 The full `Error` enum (codes 1–16) is already declared in `src/lib.rs` so
 downstream bindings can rely on stable numbering; entry points for verifier
@@ -72,13 +72,13 @@ on `main`.
 Every entry has a time to live (TTL), counted in ledgers, and archives when it
 runs out. The day figures below assume ~5s ledgers.
 
-| Constant | Entries | Value |
-| --- | --- | --- |
-| `RECORD_TTL` | `Record(wasm_hash, verifier, method)` | 2,073,600 ledgers (~120 days) |
-| `INDEX_TTL` | `Index(wasm_hash)` | same as `RECORD_TTL` |
-| `VERIFIER_TTL` | `Verifier(address)`, `VerifierAt(position)`, `VerifierSlot(address)` | same as `RECORD_TTL` |
-| `INSTANCE_TTL` | The instance (admin, identity registry, verifier count, suspended set) and the wasm code | same as `RECORD_TTL` |
-| `TTL_THRESHOLD` | Reads and the instance: extend only below this | 1,589,760 ledgers (~92 days) |
+| Constant        | Entries                                                                                  | Value                         |
+| --------------- | ---------------------------------------------------------------------------------------- | ----------------------------- |
+| `RECORD_TTL`    | `Record(wasm_hash, verifier, method)`                                                    | 2,073,600 ledgers (~120 days) |
+| `INDEX_TTL`     | `Index(wasm_hash)`                                                                       | same as `RECORD_TTL`          |
+| `VERIFIER_TTL`  | `Verifier(address)`, `VerifierAt(position)`, `VerifierSlot(address)`                     | same as `RECORD_TTL`          |
+| `INSTANCE_TTL`  | The instance (admin, identity registry, verifier count, suspended set) and the wasm code | same as `RECORD_TTL`          |
+| `TTL_THRESHOLD` | Reads and the instance: extend only below this                                           | 1,589,760 ledgers (~92 days)  |
 
 Why these values:
 
@@ -97,13 +97,13 @@ Why these values:
 
 ### What extends what
 
-| Call | Extends |
-| --- | --- |
-| Every entry point | The instance, once it is below `TTL_THRESHOLD` |
-| `attest` | Its record, the index and the verifier's `Verifier` entry, all to the same ledger |
-| `register_verifier` | The verifier's `Verifier`, `VerifierAt` and `VerifierSlot` entries, also when registering again |
-| `get`, `get_by`, `list` | The index and every record returned, each once it is below `TTL_THRESHOLD` |
-| `revoke` | The index, if entries are left in it and it is below `TTL_THRESHOLD` |
+| Call                    | Extends                                                                                         |
+| ----------------------- | ----------------------------------------------------------------------------------------------- |
+| Every entry point       | The instance, once it is below `TTL_THRESHOLD`                                                  |
+| `attest`                | Its record, the index and the verifier's `Verifier` entry, all to the same ledger               |
+| `register_verifier`     | The verifier's `Verifier`, `VerifierAt` and `VerifierSlot` entries, also when registering again |
+| `get`, `get_by`, `list` | The index and every record returned, each once it is below `TTL_THRESHOLD`                      |
+| `revoke`                | The index, if entries are left in it and it is below `TTL_THRESHOLD`                            |
 
 `get_verifier` and `list_verifiers` extend only the instance. A suspended
 verifier's records are not returned by `get` and `list`, so those calls do not
@@ -170,8 +170,8 @@ The planned flow for an external verifier is:
    resolved handle).
 3. Sign and submit attestations with `attest`.
 
-*(Only `initialize`, `admin`, and `identity_registry` are currently on `main`;
-steps 2 and 3 land in follow-up PRs.)*
+_(Only `initialize`, `admin`, and `identity_registry` are currently on `main`;
+steps 2 and 3 land in follow-up PRs.)_
 
 ## Methods and verdicts
 
@@ -179,12 +179,12 @@ Each `Attestation` records one `Method` and one `Verdict`. By design a verifier
 holds **at most one current record per `(wasm_hash, verifier, method)`** —
 re-attesting the same pair supersedes the previous record.
 
-| `Method` | `source_uri` | `source_sha256` | Notes |
-| --- | --- | --- | --- |
-| `Sep58Rebuild` | Copy of the WASM's SEP-58 `source_uri` (`""` when content-addressed) | Copy of SEP-58 `source_sha256` | `build_image` carries SEP-58 `bldimg` |
-| `Sep55Attestation` | `github:<owner>/<repo>@<commit>` (omit `@<commit>` only when absent) | `None` | Derived from SEP-55 metadata and GitHub attestation |
-| `OutOfBand` | Downloaded archive URI (or codeload URL) | SHA-256 of the downloaded bytes | For contracts built outside SEP-58/SEP-55 |
-| `UpgradeCheck` | Method-specific | Method-specific | Paired with `Passed` / `Failed` outcomes |
+| `Method`           | `source_uri`                                                         | `source_sha256`                 | Notes                                               |
+| ------------------ | -------------------------------------------------------------------- | ------------------------------- | --------------------------------------------------- |
+| `Sep58Rebuild`     | Copy of the WASM's SEP-58 `source_uri` (`""` when content-addressed) | Copy of SEP-58 `source_sha256`  | `build_image` carries SEP-58 `bldimg`               |
+| `Sep55Attestation` | `github:<owner>/<repo>@<commit>` (omit `@<commit>` only when absent) | `None`                          | Derived from SEP-55 metadata and GitHub attestation |
+| `OutOfBand`        | Downloaded archive URI (or codeload URL)                             | SHA-256 of the downloaded bytes | For contracts built outside SEP-58/SEP-55           |
+| `UpgradeCheck`     | Method-specific                                                      | Method-specific                 | Paired with `Passed` / `Failed` outcomes            |
 
 `Verdict` variants in `src/lib.rs`: `Verified`, `Mismatch`, `Unreproducible`,
 `Error`, `Passed`, `Failed`.
@@ -197,15 +197,15 @@ Reason codes referenced by `Attestation.reason` are documented in
 
 The contract declares typed events using `#[contractevent]`:
 
-| Event | Topics | Data | Description |
-|-------|--------|------|-------------|
-| `Initialized` | `[ symbol("initialized") ]` | `[ address(admin), address(identity_registry) ]` | Registry initialized. |
-| `VerifierRegistered` | `[ symbol("verifier_registered"), address(verifier) ]` | `string(handle)` | Verifier registered, or registered again under another handle. |
-| `Attested` | `[ symbol("attested"), bytes32(wasm_hash), address(verifier) ]` | `Attestation` map | Verdict signed. Replaces the verifier's earlier one for the same hash and method. |
-| `AttestationRevoked` | `[ symbol("revoked"), bytes32(wasm_hash), address(verifier) ]` | `Method` | Verdict withdrawn by its verifier. |
-| `VerifierSuspended` | `[ symbol("verifier_suspended"), address(verifier) ]` | void | Verifier suspended by the admin. |
-| `VerifierUnsuspended` | `[ symbol("verifier_unsuspended"), address(verifier) ]` | void | Suspension lifted. |
-| `AdminChanged` | `[ symbol("admin_changed") ]` | `[ address(old_admin), address(new_admin) ]` | Admin rotated. |
+| Event                 | Topics                                                          | Data                                             | Description                                                                       |
+| --------------------- | --------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `Initialized`         | `[ symbol("initialized") ]`                                     | `[ address(admin), address(identity_registry) ]` | Registry initialized.                                                             |
+| `VerifierRegistered`  | `[ symbol("verifier_registered"), address(verifier) ]`          | `string(handle)`                                 | Verifier registered, or registered again under another handle.                    |
+| `Attested`            | `[ symbol("attested"), bytes32(wasm_hash), address(verifier) ]` | `Attestation` map                                | Verdict signed. Replaces the verifier's earlier one for the same hash and method. |
+| `AttestationRevoked`  | `[ symbol("revoked"), bytes32(wasm_hash), address(verifier) ]`  | `Method`                                         | Verdict withdrawn by its verifier.                                                |
+| `VerifierSuspended`   | `[ symbol("verifier_suspended"), address(verifier) ]`           | void                                             | Verifier suspended by the admin.                                                  |
+| `VerifierUnsuspended` | `[ symbol("verifier_unsuspended"), address(verifier) ]`         | void                                             | Suspension lifted.                                                                |
+| `AdminChanged`        | `[ symbol("admin_changed") ]`                                   | `[ address(old_admin), address(new_admin) ]`     | Admin rotated.                                                                    |
 
 Every write publishes exactly one event and every read publishes none.
 
