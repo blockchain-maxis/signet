@@ -453,6 +453,37 @@ RateLimit-Remaining: 41
 RateLimit-Reset: 23
 ```
 
+## Verification endpoints
+
+*(Draft — example bodies and `/docs/api` generated tables will be finalized once `#1179`, `#1129`, `#1161`, `#1172`, and `#1176` merge.)*
+
+A verification result shows where a contract's bytecode came from, **not** that the code
+is safe, audited, or approved. Only **signed** on-chain attestations decide `status`;
+unsigned third-party reports are labelled separately and never override signed results.
+
+### Who built this contract? (`GET /api/v1/contracts/{address}/provenance`)
+
+Returns the contract's deployer, bound handle (if any), current WASM hash, and
+verification summary. When a contract is read on a different network than the identity
+registry, `bindingNetwork` identifies the network where the handle binding lives (`#1176`).
+
+- Status codes: `200`, `400` (malformed contract ID), `404` (contract not found), `503` (upstream unavailable).
+
+### Is this WASM verified? (`GET /api/v1/verify/{wasmHash}`)
+
+Returns signed attestations, separate `upgradeChecks[]`, `queriedVerifiers`,
+`failedVerifiers`, and machine-readable `unverifiedReasons[]` for a 64-hex WASM hash.
+
+- Status codes: `200` (including valid hashes with no attestations: `status: "unverified"`, `unverifiedReasons: ["no_attestations"]`), `400` (invalid `wasmHash`), `503` (on-chain source unavailable, even when unsigned reports respond).
+
+### Grant evidence (`GET /api/v1/evidence?handle={handle}&contracts={id1,id2,...}`)
+
+Returns factual deployment attribution, verification summary, 30-day activity counts,
+and plain-language `flags[]` for 1 to 20 deduplicated contract IDs. Carries no score,
+rank, pass/fail, or approval field.
+
+- Status codes: `200`, `400` (missing/bad handle, bad contract ID, or >20 contracts), `404` (unbound handle), `503` (handle lookup unavailable).
+
 ## What is not part of v1
 
 - **tRPC and `/api/cli/*`** stay for the app's own UI and for the CLI. They are
@@ -463,5 +494,7 @@ RateLimit-Reset: 23
   is an opinion that will be revised; freezing one behind an additive-only
   contract would either freeze a bad heuristic or break the contract. v1 exposes
   the facts a heuristic would be computed from, not the verdict.
+- **Scores on `/api/v1/evidence`.** Grant evidence reports verifiable facts and
+  flags per contract, never a composite score, rank, or approval verdict.
 - **Writes.** v1 has no mutating endpoints; claiming and linking happen through
   the web app and the CLI.
