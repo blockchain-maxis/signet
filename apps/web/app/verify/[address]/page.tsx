@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getVerification } from '../../../lib/verification/verify';
 import { buildUnavailableModel, buildVerdictModel } from '../../../lib/verify/verdict-model';
+import { ReasonList } from './_components/reason-list';
 import { loadCardInput } from '../../../lib/verify/card-data';
 import { verifyPageMetadata } from '../../../lib/verify/card-text';
 
@@ -75,7 +76,7 @@ export default async function VerifyVerdictPage(props: { params: Promise<{ addre
         </div>
         {isContract ? <section data-slot="deployer-card" /> : null}
         <section data-slot="signatures-list" />
-        <section data-slot="reasons-list" />
+        {result ? <ReasonList data={result.data} /> : null}
       </div>
     </main>
   );

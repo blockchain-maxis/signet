@@ -131,6 +131,17 @@ export function buildVerdictModel(
     };
   }
 
+  // The verifier failing is not a finding about the code (#1165).
+  if (signed.every((a) => a.result === 'Error')) {
+    return {
+      headline: 'The verifier hit an error and reached no verdict',
+      explanation: 'The check did not finish, so it says nothing about this bytecode.',
+      disclaimer: VERDICT_FIXED_DISCLAIMER,
+      wasmHash,
+      network,
+    };
+  }
+
   return {
     headline: 'Could not be rebuilt',
     explanation: 'Signed checks could not reproduce or complete verification for this bytecode.',
