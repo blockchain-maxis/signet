@@ -40,9 +40,38 @@ empty value counts as unset.
 | `VERIFIER_WORK_DIR`           | `<os tmpdir>/signet-verifier`         | Where sources are checked out and built.                                                  |
 | `VERIFIER_LOG_LEVEL`          | `info`                                | `debug`, `info`, `warn` or `error`.                                                       |
 | `VERIFIER_DRY_RUN`            | `false`                               | `true` runs dry even with a secret and a registry id.                                     |
+| `VERIFIER_SUBMIT_TOKEN`       | empty                                 | Turns on `POST /submissions` (out-of-band intake) with this bearer token, at least 32 characters. |
 
 `dryRun` is true when `VERIFIER_DRY_RUN=true`, when there is no secret, or when
 there is no registry id.
+
+## Out-of-band submissions
+
+Contracts built before SEP-58 carry no build metadata, so someone has to say
+where the source is and how it was built (#1153). With `VERIFIER_SUBMIT_TOKEN`
+set, the health server accepts `POST /submissions` with
+`Authorization: Bearer <token>` and a body of at most 16 KiB:
+
+```json
+{
+  "wasmHash": "<64 hex>",
+  "source": { "repo": "github:<owner>/<repo>", "commit": "<40 hex>" },
+  "build": { "image": "<image ref>", "bldopt": ["--optimize"] }
+}
+```
+
+`source` can instead be `{ "archiveUri": "https://…", "sha256": "<64 hex>" }`.
+An accepted submission is queued as an `out_of_band` job and answered `202`
+with the job id; the same submission again gets the same id. Each IP gets 10
+submissions a minute. Without the token the route does not exist (`404`).
+
+`signet-verifier submit` sends one from the command line, reading the token
+from `VERIFIER_SUBMIT_TOKEN`:
+
+```bash
+signet-verifier submit --wasm-hash <hex> --repo github:acme/token --commit <sha> \
+  --image docker.io/stellar/stellar-cli:23.0.0 --bldopt=--optimize --server https://verifier.example
+```
 
 ## The secret
 
