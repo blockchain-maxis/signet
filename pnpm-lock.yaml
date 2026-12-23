@@ -138,6 +138,9 @@ importers:
 
   apps/verifier:
     dependencies:
+      '@signet/spec':
+        specifier: workspace:*
+        version: link:../../packages/spec
       '@sigstore/bundle':
         specifier: ^5.0.1
         version: 5.0.1
