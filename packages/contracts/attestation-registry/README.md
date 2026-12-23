@@ -51,6 +51,25 @@ the on-chain WASM sha256 and the `identity_registry` read-back.
 See [`docs/SECURITY_REVIEW.md` §8](../../../docs/SECURITY_REVIEW.md#8-attestation-registry-contract)
 for the checklist PRs touching `src/lib.rs` must keep true.
 
+## Auth matrix
+
+Every write needs exactly one signature, checked with `require_auth`. Nobody
+else's works, and the signature covers all the arguments: one given for an
+attestation cannot carry another.
+
+| Write                                    | Must be signed by | Refused when signed by                 | Test                                                                             |
+| ---------------------------------------- | ----------------- | -------------------------------------- | -------------------------------------------------------------------------------- |
+| `initialize`                             | `admin`           | anyone else                            | `auth_initialize_admin_only`                                                     |
+| `register_verifier`                      | `verifier`        | the handle's previous owner, the admin | `auth_register_verifier_verifier_only`                                           |
+| `attest`                                 | `verifier`        | another registered verifier, the admin | `auth_attest_verifier_only`, `auth_attest_signature_is_bound_to_the_attestation` |
+| `revoke`                                 | `verifier`        | another verifier, the admin            | `auth_revoke_verifier_only`                                                      |
+| `suspend_verifier`, `unsuspend_verifier` | the current admin | the verifier itself, another verifier  | `auth_suspend_and_unsuspend_admin_only`                                          |
+| `set_admin`                              | the current admin | the new admin, a verifier              | `auth_set_admin_current_admin_only`                                              |
+
+The `resolve` call that `register_verifier` and `attest` make on the identity
+registry needs no signature of its own. Reads need none either
+(`reads_need_no_auth`).
+
 ## Interface
 
 Every `pub fn` currently defined in [`src/lib.rs`](./src/lib.rs):

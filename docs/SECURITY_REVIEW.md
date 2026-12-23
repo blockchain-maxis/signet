@@ -404,11 +404,17 @@ cover only the original scaffold; extend them in the PR that changes them.
       `require_auth` on the named address. A new entry point gets a row here
       and a test that it fails without that signature.
 
-| Entry point                            | Must sign     | Proof                                                                                                                              |
-| -------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `initialize(admin, identity_registry)` | `admin`       | `initialize_requires_admin_auth`; one-time: `initialize_twice_fails`; stores both: `initialize_stores_admin_and_identity_registry` |
-| `admin()`                              | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                |
-| `identity_registry()`                  | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                |
+| Entry point                                                  | Must sign     | Proof                                                                                                                                                            |
+| ------------------------------------------------------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize(admin, identity_registry)`                       | `admin`       | `initialize_requires_admin_auth`, `auth_initialize_admin_only`; one-time: `initialize_twice_fails`; stores both: `initialize_stores_admin_and_identity_registry` |
+| `admin()`                                                    | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                                              |
+| `identity_registry()`                                        | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                                              |
+| `register_verifier(verifier, handle)`                        | `verifier`    | `auth_register_verifier_verifier_only`                                                                                                                           |
+| `attest(verifier, att)`                                      | `verifier`    | `auth_attest_verifier_only`; bound to `att`: `auth_attest_signature_is_bound_to_the_attestation`                                                                 |
+| `revoke(verifier, wasm_hash, method)`                        | `verifier`    | `auth_revoke_verifier_only`                                                                                                                                      |
+| `suspend_verifier(verifier)`, `unsuspend_verifier(verifier)` | current admin | `auth_suspend_and_unsuspend_admin_only`                                                                                                                          |
+| `set_admin(new_admin)`                                       | current admin | `auth_set_admin_current_admin_only`                                                                                                                              |
+| every other read                                             | nobody        | `reads_need_no_auth`                                                                                                                                             |
 
 ### Admin powers
 
