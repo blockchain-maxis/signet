@@ -3,12 +3,12 @@ import { test, expect } from '@playwright/test';
 // End-to-end smoke coverage of the real rendered app. Run against a production
 // build via `pnpm --filter @signet/web test:e2e` (see playwright.config.ts).
 
-test('landing page renders the hero', async ({ page }) => {
+test('landing page renders the hero', { tag: '@remote' }, async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
-test('landing page contains #claim anchor for cross-site claim links', async ({ page }) => {
+test('landing page contains #claim anchor for cross-site claim links', { tag: '@remote' }, async ({ page }) => {
   await page.goto('/');
   const claimSection = page.locator('#claim');
   await expect(claimSection).toBeAttached();
@@ -17,7 +17,7 @@ test('landing page contains #claim anchor for cross-site claim links', async ({ 
   ).toBeVisible();
 });
 
-test('health endpoint reports ok or degraded', async ({ request }) => {
+test('health endpoint reports ok or degraded', { tag: '@remote' }, async ({ request }) => {
   // The route handler lives at /api/health; a bare /health falls through
   // middleware to the marketing root and returns HTML.
   const res = await request.get('/api/health');
@@ -26,12 +26,12 @@ test('health endpoint reports ok or degraded', async ({ request }) => {
   expect(['ok', 'degraded']).toContain(body.status);
 });
 
-test('unknown handle 404s', async ({ page }) => {
+test('unknown handle 404s', { tag: '@remote' }, async ({ page }) => {
   const res = await page.goto('/p/this-handle-does-not-exist');
   expect(res?.status()).toBe(404);
 });
 
-test('dashboard shows the sign-in wall when unauthenticated', async ({ page }) => {
+test('dashboard shows the sign-in wall when unauthenticated', { tag: '@remote' }, async ({ page }) => {
   await page.goto('/app');
   await expect(page.getByRole('button', { name: /sign in with wallet/i })).toBeVisible();
 });
@@ -64,7 +64,7 @@ test('/handles?q=zz renders search form and empty caption when no registry confi
   await expect(page.locator('a[href^="/p/"]')).toHaveCount(0);
 });
 
-test('closing CTA is a real connect-wallet button, not a dead link', async ({ page }) => {
+test('closing CTA is a real connect-wallet button, not a dead link', { tag: '@remote' }, async ({ page }) => {
   await page.goto('/');
   // The closing section, anchored by its headline.
   const close = page.locator('section', { hasText: 'Create your record.' });
@@ -75,12 +75,12 @@ test('closing CTA is a real connect-wallet button, not a dead link', async ({ pa
   await expect(close.getByRole('button', { name: /connect wallet/i })).toBeVisible();
 });
 
-test('how-it-works page renders', async ({ page }) => {
+test('how-it-works page renders', { tag: '@remote' }, async ({ page }) => {
   await page.goto('/how-it-works');
   await expect(page.getByRole('heading', { level: 1, name: /How Signet works/i })).toBeVisible();
 });
 
-test('landing page links to the real directory, not a demo profile', async ({ page }) => {
+test('landing page links to the real directory, not a demo profile', { tag: '@remote' }, async ({ page }) => {
   await page.goto('/');
   await expect(page.locator('a[href^="/p/"]')).toHaveCount(0);
   await expect(page.locator('a[href="/handles"]').first()).toBeAttached();
@@ -98,7 +98,7 @@ test('sitemap.xml returns only static routes when there is no DB', async ({ requ
   expect(text).not.toContain('/p/');
 });
 
-test('the legacy contract route redirects to the contract view, or the profile if malformed', async ({
+test('the legacy contract route redirects to the contract view, or the profile if malformed', { tag: '@remote' }, async ({
   request,
 }) => {
   const address = 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN';
@@ -113,7 +113,7 @@ test('the legacy contract route redirects to the contract view, or the profile i
   expect(malformed.headers()['location']).toBe('/p/alice');
 });
 
-test('/how-it-works states the limits of contract attribution', async ({ page }) => {
+test('/how-it-works states the limits of contract attribution', { tag: '@remote' }, async ({ page }) => {
   // The limits are part of the claim: later edits must not quietly drop them (#668).
   await page.goto('/how-it-works');
   const body = page.locator('main, body').first();
@@ -123,7 +123,7 @@ test('/how-it-works states the limits of contract attribution', async ({ page })
   await expect(body).toContainText("Nothing executes on Signet's servers");
 });
 
-test('/docs explains terminal linking and mentions /link approval', async ({ page }) => {
+test('/docs explains terminal linking and mentions /link approval', { tag: '@remote' }, async ({ page }) => {
   await page.goto('/docs');
   const body = page.locator('main, body').first();
   await expect(body).toContainText('/link');
@@ -131,7 +131,7 @@ test('/docs explains terminal linking and mentions /link approval', async ({ pag
   await expect(page.locator('a[href="/link"]')).toBeAttached();
 });
 
-test('profile page canonical link, social metadata and case redirect', async ({
+test('profile page canonical link, social metadata and case redirect', { tag: '@remote' }, async ({
   page,
   request,
 }) => {
@@ -148,7 +148,7 @@ test('profile page canonical link, social metadata and case redirect', async ({
   expect(handlesOgTitle).toBe('Handles · Signet');
 });
 
-test('default OpenGraph image serves a PNG and the landing page og:image resolves to one', async ({
+test('default OpenGraph image serves a PNG and the landing page og:image resolves to one', { tag: '@remote' }, async ({
   page,
   request,
 }) => {
