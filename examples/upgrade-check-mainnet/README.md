@@ -1,6 +1,6 @@
 # Mainnet Upgrade Check Walkthrough
 
-*(Draft — blocked on `#1195` `signet sandbox upgrade-check` and `#1196` `signet sandbox report`. `#1190` protocol 30 lane is already closed.)*
+_(Draft — blocked on `#1195` `signet sandbox upgrade-check` and `#1196` `signet sandbox report`. `#1190` protocol 30 lane is already closed.)_
 
 Before deploying a contract upgrade, Signet lets you replay what real users actually did with the live contract against your new WASM build. This walkthrough demonstrates a breaking change and a harmless internal refactor against a real open-source mainnet contract, pinned at a specific ledger so anyone can reproduce it offline with `signet sandbox replay`.
 
