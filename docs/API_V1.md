@@ -324,7 +324,7 @@ if any, is this `G…` wallet attributed to on this deployment?
   binding (`meta.source: "database"`). Without one, the Identity Registry's
   `lookup` answers (`meta.source: "chain"`); a hit there is the primary wallet.
 - An address linked to nothing is a **200 with `handle: null`** (and `source:
-  null`), not a 404. The address is valid and the lookup succeeded; the answer
+null`), not a 404. The address is valid and the lookup succeeded; the answer
   is that it is not linked. A 404 would read as "no such address", or be
   confused with a route the deployment does not have.
 - That answer is only given when a layer could give it: with no `Wallet` row and
@@ -349,18 +349,20 @@ portfolio. Link it to the profile:
 ```
 
 ```html
-<a href="https://signet.example/p/alice"><img src="https://signet.example/api/v1/badge/alice.svg" alt="Verified by Signet: @alice" /></a>
+<a href="https://signet.example/p/alice"
+  ><img src="https://signet.example/api/v1/badge/alice.svg" alt="Verified by Signet: @alice"
+/></a>
 ```
 
 It has four states, named in the `X-Signet-Badge-State` header:
 
-| State | Shows | When |
-| --- | --- | --- |
-| `verified` | `@alice · 3 contracts` | The handle is bound on this deployment. `N+` when the count is a lower bound; no count when no layer could list contracts. |
-| `verified` with `?contract=C…` | `@alice · deployed CAMY…EUXZ` | The contract's attribution check (the rule of the contract endpoint above) passed. |
-| `not-verified` | `@alice · contract not verified` | The handle is bound, but did not deploy `?contract=`, or it is not a contract ID. |
-| `not-found` | `not on Signet` | The registry answered that the handle is not bound. An invalid handle is never echoed. |
-| `unavailable` | `status unavailable`, grey | Signet could not check. Never a verdict either way. |
+| State                          | Shows                            | When                                                                                                                       |
+| ------------------------------ | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `verified`                     | `@alice · 3 contracts`           | The handle is bound on this deployment. `N+` when the count is a lower bound; no count when no layer could list contracts. |
+| `verified` with `?contract=C…` | `@alice · deployed CAMY…EUXZ`    | The contract's attribution check (the rule of the contract endpoint above) passed.                                         |
+| `not-verified`                 | `@alice · contract not verified` | The handle is bound, but did not deploy `?contract=`, or it is not a contract ID.                                          |
+| `not-found`                    | `not on Signet`                  | The registry answered that the handle is not bound. An invalid handle is never echoed.                                     |
+| `unavailable`                  | `status unavailable`, grey       | Signet could not check. Never a verdict either way.                                                                        |
 
 Every badge also names the deployment's network in its own segment, striped on a test
 network, so a testnet badge cannot pass for a mainnet one.
