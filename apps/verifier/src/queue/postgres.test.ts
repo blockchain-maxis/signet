@@ -1,6 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PostgresJobStore, type VerificationJobPrismaClient, type VerificationJobRow } from './postgres.ts';
+import {
+  PostgresJobStore,
+  type VerificationJobPrismaClient,
+  type VerificationJobRow,
+} from './postgres.ts';
 import { runIndexerFeed } from '../feeds/indexer.ts';
 
 test('enqueue twice uses the same dedupeKey and fail reschedules', async () => {
@@ -39,8 +43,18 @@ test('enqueue twice uses the same dedupeKey and fail reschedules', async () => {
   };
 
   const store = new PostgresJobStore(prisma);
-  await store.enqueue({ dedupeKey: 'k1', wasmHash: 'AA'.repeat(32), network: 'testnet', kind: 'verify' });
-  await store.enqueue({ dedupeKey: 'k1', wasmHash: 'AA'.repeat(32), network: 'testnet', kind: 'verify' });
+  await store.enqueue({
+    dedupeKey: 'k1',
+    wasmHash: 'AA'.repeat(32),
+    network: 'testnet',
+    kind: 'verify',
+  });
+  await store.enqueue({
+    dedupeKey: 'k1',
+    wasmHash: 'AA'.repeat(32),
+    network: 'testnet',
+    kind: 'verify',
+  });
   assert.equal(rows.size, 1);
 
   const retryAt = new Date('2026-12-23T00:00:00Z');
