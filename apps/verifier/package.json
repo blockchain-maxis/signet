@@ -1,0 +1,19 @@
+{
+  "name": "@signet/verifier",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Verifier handle registration and eligibility checks.",
+  "scripts": {
+    "build": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/chain/register.test.ts\""
+  },
+  "dependencies": {
+    "@signet/types": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.3",
+    "tsx": "^4.23.15",
+    "vitest": "3.2.7"
+  }
+}

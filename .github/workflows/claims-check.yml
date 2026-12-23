@@ -1,0 +1,30 @@
+name: Claims Check
+
+on:
+  schedule:
+    - cron: '0 6 * * *'  # daily at 6 UTC
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - ARCHITECTURE.md
+      - CHANGELOG.md
+      - docs/claims.json
+
+jobs:
+  claims-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install dependencies (needed for live checks)
+        run: pnpm install --frozen-lockfile
+
+      - name: Live claims check
+        run: node scripts/check-claims.mjs
