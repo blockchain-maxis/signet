@@ -1,7 +1,8 @@
 import { writeFile } from 'node:fs/promises';
 import { loadConfig } from './config.js';
 import { logger, setLogLevel } from './logger.js';
-import { connectDb, disconnectDb, prisma } from './db.js';
+import { connectDb, createLockClient, disconnectDb, prisma } from './db.js';
+import { advisoryLock, runOnce, withTickLock } from './run-once.js';
 import { createHorizonServer, sleep } from './stellar.js';
 import { createSorobanRpcServer } from './soroban-rpc.js';
 import { createContractExecutableReader } from './contract-executable.js';
@@ -11,12 +12,19 @@ import { runAttestationWorker } from './workers/attestation.js';
 import { runOperationsWorker } from './workers/operations.js';
 import { runInvocationsWorker } from './workers/invocations.js';
 import { runPruningWorker } from './workers/prune.js';
+import { rollUpContractUsage } from './workers/usage.js';
 import { runExecutableRefreshWorker } from './workers/executable-refresh.js';
-import { idleUntilNextTick, recordHeartbeatFailure, runTick } from './tick.js';
+import { idleUntilNextTick, recordHeartbeatFailure, runTick, type TickSummary } from './tick.js';
+import { IndexerMetrics, refreshCursorLag, startMetricsServer } from './metrics.js';
 
 let shuttingDown = false;
 let shuttingDownPrisma = false;
 let lastPrunedAt = 0;
+
+// Set only when INDEXER_METRICS_PORT is: with the endpoint off, nothing is
+// counted and no extra RPC call is made.
+let metrics: IndexerMetrics | undefined;
+let closeMetricsServer: (() => Promise<void>) | undefined;
 
 /** Max time (ms) to wait for a graceful shutdown before force-exiting. */
 const SHUTDOWN_TIMEOUT_MS = 10_000;
@@ -59,10 +67,10 @@ async function tick(
   horizon: ReturnType<typeof createHorizonServer>,
   soroban: ReturnType<typeof createSorobanRpcServer>,
   config: ReturnType<typeof loadConfig>,
-): Promise<void> {
+): Promise<TickSummary> {
   // The order the workers run in, what each is for, and the isolation between
   // them are in `runTick`. This only binds each one to its clients and store.
-  await runTick({
+  const summary = await runTick({
     attestation: () => runAttestationWorker(soroban, config),
     deployment: () =>
       runDeploymentWorker(horizon, config, prisma, createContractExecutableReader(soroban)),
@@ -75,7 +83,10 @@ async function tick(
     prune:
       Date.now() - lastPrunedAt >= config.pruneIntervalMs
         ? async () => {
-            const res = await runPruningWorker(prisma, config);
+            // Each contract is rolled up just before its rows over the cap go (#1235).
+            const res = await runPruningWorker(prisma, config, new Date(), {
+              rollUpUsage: (contractId, at) => rollUpContractUsage(prisma, contractId, at),
+            });
             lastPrunedAt = Date.now();
             return res;
           }
@@ -88,7 +99,15 @@ async function tick(
       });
     },
     heartbeat: prisma.indexerHeartbeat,
+    metrics,
   });
+  if (metrics) {
+    await refreshCursorLag(metrics, {
+      latestLedger: async () => (await soroban.getLatestLedger()).sequence,
+      cursors: () => prisma.indexerCursor.findMany({ select: { id: true, lastLedger: true } }),
+    });
+  }
+  return summary;
 }
 
 async function main(): Promise<void> {
@@ -108,8 +127,38 @@ async function main(): Promise<void> {
 
   await connectDb();
 
+  if (config.metricsPort !== null) {
+    metrics = new IndexerMetrics();
+    const server = await startMetricsServer({
+      metrics,
+      port: config.metricsPort,
+      host: config.metricsHost,
+      livenessMaxAgeMs: config.livenessMaxAgeMs,
+    });
+    closeMetricsServer = server.close;
+  }
+
   const horizon = createHorizonServer(config.horizonUrl);
   const soroban = createSorobanRpcServer(config.rpcUrl);
+  const lockClient = createLockClient(config.databaseUrl);
+  const lock = advisoryLock(lockClient);
+
+  // One-shot: a single tick and exit, with no idle loop or signal handling. A
+  // signal ends the process as usual, which also releases the lock.
+  if (config.runOnce) {
+    let code = 1;
+    try {
+      code = await runOnce({ lock, tick: () => tick(horizon, soroban, config), markAlive });
+    } catch (err) {
+      logger.error({ error: String(err) }, 'tick.error');
+      await recordHeartbeatFailure(prisma.indexerHeartbeat, 'tick', err);
+    } finally {
+      await lockClient.$disconnect();
+      await disconnectDb();
+    }
+    // Exit explicitly: client libraries can leave handles that keep Node alive.
+    process.exit(code);
+  }
 
   // Graceful shutdown
   function onSignal(signal: string) {
@@ -128,10 +177,11 @@ async function main(): Promise<void> {
     // Main loop
     while (!shuttingDown) {
       try {
-        await tick(horizon, soroban, config);
+        await withTickLock(lock, () => tick(horizon, soroban, config));
         // Only a completed tick refreshes liveness; a throw leaves it to go stale.
         // A worker that fails no longer throws out of the tick, so this is every
-        // tick unless something outside the workers breaks.
+        // tick unless something outside the workers breaks. A tick skipped
+        // because another process holds the lock counts: this loop is turning.
         await markAlive();
       } catch (err) {
         logger.error({ error: String(err) }, 'tick.error');
@@ -148,6 +198,7 @@ async function main(): Promise<void> {
       });
     }
   } finally {
+    await lockClient.$disconnect();
     await gracefulShutdown();
   }
 }
@@ -165,6 +216,12 @@ async function gracefulShutdown(): Promise<void> {
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS);
   forceExit.unref();
+
+  try {
+    await closeMetricsServer?.();
+  } catch (err) {
+    logger.warn({ error: String(err) }, 'metrics.closeFailed');
+  }
 
   try {
     await disconnectDb();
