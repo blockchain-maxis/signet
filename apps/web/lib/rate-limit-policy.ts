@@ -63,6 +63,8 @@ export const LIMITS = {
   read: 60,
   /** Public v1 REST API read-only endpoints (anonymous per-IP budget). */
   v1Read: 60,
+  /** Attestations for one wasm hash, which may cost contract reads. */
+  v1Verify: 60,
   /**
    * Public v1 REST API read-only endpoints (keyed tier, higher budget).
    * Configurable via API_KEY_RATE_LIMIT_PER_MIN env var (default: 300).

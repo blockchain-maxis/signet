@@ -463,5 +463,16 @@ RateLimit-Reset: 23
   is an opinion that will be revised; freezing one behind an additive-only
   contract would either freeze a bad heuristic or break the contract. v1 exposes
   the facts a heuristic would be computed from, not the verdict.
+- **Draft #1945 compatibility.** `GET /api/contract-verification/wasms/{wasm_hash}.json`
+  answers in the shape of the draft Contract Verification Registry API
+  ([stellar-protocol#1944](https://github.com/stellar/stellar-protocol/pull/1944)),
+  so a client of that draft can read Signet's signers unchanged. It follows the
+  draft rather than the rules in this document, and changes when the draft does.
+  - Only signed records are served. A hash nobody signed for is a 404 with no body.
+  - The hash must be lowercase, and a bad one gets the draft's 400 body.
+  - `out_of_band: true` marks a result that is not a SEP-58 rebuild.
+  - A signed mismatch without a rebuilt hash is served as `unverified`, because
+    the draft requires that hash on a mismatch. `/api/v1/verify/{wasmHash}` keeps
+    it as `mismatched`.
 - **Writes.** v1 has no mutating endpoints; claiming and linking happen through
   the web app and the CLI.
