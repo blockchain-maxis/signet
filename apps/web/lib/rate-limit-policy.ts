@@ -63,6 +63,7 @@ export const LIMITS = {
   read: 60,
   /** Public v1 REST API read-only endpoints (anonymous per-IP budget). */
   v1Read: 60,
+  /** Attestations for one wasm hash, which may cost contract reads. */
   /** Verify and provenance: a simulation, an event query and third-party fetches per call. */
   v1Verify: 30,
   /** Evidence: one call can do that for up to 20 contracts. */
