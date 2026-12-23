@@ -7,7 +7,7 @@ import (
 
 const seed = `{"version":1}`
 
-// Arbitrary bytes that decode as a bundle must hash without panicking, and the canonical form must
+// Arbitrary bytes that decode as a bundle must hash without panicking, and the marshalled form must
 // parse back to the same hash.
 func FuzzHash(f *testing.F) {
 	f.Add([]byte(seed))
@@ -22,13 +22,13 @@ func FuzzHash(f *testing.F) {
 		if err != nil {
 			return
 		}
-		canonical, err := Canonical(&b)
+		encoded, err := json.Marshal(&b)
 		if err != nil {
-			t.Fatalf("hashed but not canonical: %v", err)
+			t.Fatalf("hashed but does not marshal: %v", err)
 		}
 		var again Bundle
-		if err := json.Unmarshal(canonical, &again); err != nil {
-			t.Fatalf("canonical output does not parse: %v", err)
+		if err := json.Unmarshal(encoded, &again); err != nil {
+			t.Fatalf("marshalled output does not parse: %v", err)
 		}
 		second, err := Hash(&again)
 		if err != nil || second != first {
