@@ -14,16 +14,13 @@ import {
 
 function fakeStore(initial: StoredAttestationRow[] = []) {
   const verifiers = new Map<string, VerifierRecord>();
-  const rows = new Map<string, StoredAttestationRow>(
-    initial.map((r) => [r.id, { ...r }]),
-  );
+  const rows = new Map<string, StoredAttestationRow>(initial.map((r) => [r.id, { ...r }]));
 
   const store: BackfillAttestationsStore = {
     upsertVerifier: async (v) => {
       verifiers.set(v.address, v);
     },
-    findAttestationsForHash: async (hash) =>
-      [...rows.values()].filter((r) => r.wasmHash === hash),
+    findAttestationsForHash: async (hash) => [...rows.values()].filter((r) => r.wasmHash === hash),
     insertAttestation: async (row) => {
       rows.set(row.id, { ...row });
     },
@@ -31,8 +28,7 @@ function fakeStore(initial: StoredAttestationRow[] = []) {
       const existing = rows.get(id);
       if (existing) existing.revokedAt = revokedAt;
     },
-    listKnownWasmHashes: async () =>
-      [...new Set([...rows.values()].map((r) => r.wasmHash))],
+    listKnownWasmHashes: async () => [...new Set([...rows.values()].map((r) => r.wasmHash))],
   };
 
   return { store, verifiers, rows };
@@ -145,12 +141,7 @@ test('--from-ledger below RPC oldest retained ledger exits 1 with both numbers',
 });
 
 test('parseBackfillArgs parses flags cleanly', () => {
-  const p = parseBackfillArgs([
-    '--from-state',
-    '--hash',
-    'AABB',
-    '--hashes-from-db',
-  ]);
+  const p = parseBackfillArgs(['--from-state', '--hash', 'AABB', '--hashes-from-db']);
   assert.equal(p.mode, 'from-state');
   assert.deepEqual(p.hashes, ['aabb']);
   assert.equal(p.hashesFromDb, true);

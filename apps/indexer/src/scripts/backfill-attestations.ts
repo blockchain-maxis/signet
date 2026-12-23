@@ -51,9 +51,7 @@ export interface BackfillAttestationsRpc {
   listVerifiers(): Promise<VerifierRecord[]>;
   listAttestations(wasmHash: string): Promise<AttestationRecord[]>;
   getOldestRetainedLedger(): Promise<number | null>;
-  replayEventsFromLedger(
-    startLedger: number,
-  ): Promise<AttestationRecord[]>;
+  replayEventsFromLedger(startLedger: number): Promise<AttestationRecord[]>;
 }
 
 export interface ParsedArgs {
@@ -104,7 +102,9 @@ export function parseBackfillArgs(argv: string[]): ParsedArgs {
   return { mode, fromLedger, hashes, hashesFile, hashesFromDb };
 }
 
-export function stateRowId(r: Pick<AttestationRecord, 'wasmHash' | 'verifier' | 'method' | 'ledger'>): string {
+export function stateRowId(
+  r: Pick<AttestationRecord, 'wasmHash' | 'verifier' | 'method' | 'ledger'>,
+): string {
   return `state:${r.wasmHash}:${r.verifier}:${r.method}:${r.ledger}`;
 }
 
@@ -117,7 +117,12 @@ export async function runFromState(deps: {
   rpc: BackfillAttestationsRpc;
   hashes: string[];
   now?: () => Date;
-}): Promise<{ verifiersUpserted: number; inserted: number; skippedEventSourced: number; revoked: number }> {
+}): Promise<{
+  verifiersUpserted: number;
+  inserted: number;
+  skippedEventSourced: number;
+  revoked: number;
+}> {
   const now = (deps.now ?? (() => new Date()))();
   const verifiers = await deps.rpc.listVerifiers();
   for (const v of verifiers) {
@@ -137,10 +142,7 @@ export async function runFromState(deps: {
     for (const rec of onChain) {
       onChainKeys.add(recordKey(rec));
       const sameLedgerExisting = existing.find(
-        (e) =>
-          e.verifier === rec.verifier &&
-          e.method === rec.method &&
-          e.ledger === rec.ledger,
+        (e) => e.verifier === rec.verifier && e.method === rec.method && e.ledger === rec.ledger,
       );
       if (sameLedgerExisting) {
         skippedEventSourced++;
@@ -191,9 +193,7 @@ export async function runFromLedger(deps: {
 
   const events = await deps.rpc.replayEventsFromLedger(deps.fromLedger);
   for (const rec of events) {
-    const id = rec.txHash
-      ? `tx:${rec.txHash}:${rec.verifier}:${rec.method}`
-      : stateRowId(rec);
+    const id = rec.txHash ? `tx:${rec.txHash}:${rec.verifier}:${rec.method}` : stateRowId(rec);
     await deps.store.insertAttestation({ ...rec, id, revokedAt: null });
   }
   return { ok: true, replayed: events.length };
