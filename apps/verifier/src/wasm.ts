@@ -55,7 +55,13 @@ export async function resolveWasm(
     try {
       const instance = await deps.fetchWasmHash(trimmed, config);
       if (instance.executableType === 'stellar_asset') {
-        return { ok: false, kind: 'stellar_asset', contractId: trimmed, network: config.network, transient: false };
+        return {
+          ok: false,
+          kind: 'stellar_asset',
+          contractId: trimmed,
+          network: config.network,
+          transient: false,
+        };
       }
       const bytes = await deps.fetchWasmByHash(instance.wasmHash.toLowerCase(), config);
       return {

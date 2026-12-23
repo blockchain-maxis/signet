@@ -143,10 +143,7 @@ export async function fetchContractSpec(
  * Read raw contract WASM bytes directly from their immutable contract-code entry,
  * enforcing the size cap and verifying SHA-256 identity against `wasmHash`.
  */
-export async function fetchWasmByHash(
-  wasmHash: string,
-  opts: FetchOptions,
-): Promise<Uint8Array> {
+export async function fetchWasmByHash(wasmHash: string, opts: FetchOptions): Promise<Uint8Array> {
   if (!/^[0-9a-f]{64}$/i.test(wasmHash)) throw new TypeError('Invalid WASM hash');
   const hash = wasmHash.toLowerCase();
   const server = opts.server ?? createBoundedRpcServer(opts);
