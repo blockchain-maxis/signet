@@ -20,6 +20,7 @@ const CONFIG: IndexerConfig = {
   eventWindowLedgers: 8_000,
   operationsRetentionDays: 90,
   snapshotsRetentionDays: 30,
+  usageRetentionDays: 0,
   captureInvocations: true,
   invocationsMaxPerContract: 1000,
   pruneIntervalMs: 3_600_000,
