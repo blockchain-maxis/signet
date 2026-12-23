@@ -16,10 +16,22 @@ mitigation for confirmed high-severity issues within 30 days.
   properties it must keep (who signs what, what the admin can and cannot do,
   handle rules, storage/TTL, event layout, error codes) are listed in
   [`docs/SECURITY_REVIEW.md` §7](docs/SECURITY_REVIEW.md#7-identity-registry-contract).
+- The `attestation-registry` Soroban contract (`packages/contracts/attestation-registry/`).
+  A signed verdict proves where bytecode came from — it is not a security audit
+  and not an approval to use the contract.
+- The verifier worker (`apps/verifier/`). Review invariants are listed in
+  [`docs/SECURITY_REVIEW.md` §9](docs/SECURITY_REVIEW.md#9-verifier-worker).
 - The web application and its API (`apps/web/`)
 - The indexer (`apps/indexer/`)
 
 ## Hardening notes for operators
+
+### Running a verifier
+
+Operators running an independent verifier should follow the sandbox and key
+isolation guidance in `docs/VERIFIER.md` (added by #1160) — keep the signing
+key out of build containers and restrict build images to pinned, allowlisted
+digests.
 
 - **`SIGNET_AUTH_SECRET`** must be set (≥16 random chars) in production —
   the app refuses the dev fallback when `NODE_ENV=production`. Rotate it to
@@ -72,16 +84,17 @@ This is the right lever for exactly one situation: `SIGNET_AUTH_SECRET` leaked
 or was rotated, so every session really is suspect. The variable is checked on
 every request, so no restart is needed.
 
-  ```bash
-  export SIGNET_SESSIONS_VALID_AFTER=$(node -e "console.log(Date.now())")
-  ```
+```bash
+export SIGNET_SESSIONS_VALID_AFTER=$(node -e "console.log(Date.now())")
+```
 
-  For Docker Compose deployments, set the variable in your environment or
-  `.env` file and recreate the containers:
+For Docker Compose deployments, set the variable in your environment or
+`.env` file and recreate the containers:
 
-  ```bash
-  SIGNET_SESSIONS_VALID_AFTER=$(node -e "console.log(Date.now())") docker compose up -d --force-recreate
-  ```
+```bash
+SIGNET_SESSIONS_VALID_AFTER=$(node -e "console.log(Date.now())") docker compose up -d --force-recreate
+```
+
 - The default rate limiter is per-instance; back it with a shared store
   (`setRateLimitStore`) for multi-instance deployments.
 - Security headers (HSTS, …) are set in `apps/web/next.config.js`; the CSP is

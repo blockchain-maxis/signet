@@ -144,6 +144,9 @@ type Cycle struct {
 	Expected  []Expected `json:"expected"`
 	// Keys are every key a footprint read this cycle, base64 XDR.
 	Keys []string `json:"keys"`
+	// Report is the cycle's upgrade report, kept as written so that an export can carry it.
+	// Absent in logs from before it was recorded.
+	Report json.RawMessage `json:"report,omitempty"`
 }
 
 // Log appends a session's records.
@@ -465,8 +468,9 @@ func Build(s Session, builds map[string]Wasm, cycles []Cycle, cached []fork.Entr
 }
 
 // WithReport makes b a version 2 bundle carrying r, src and the network's
-// name, and rehashes it. signet dev (#1210) and the upgrade check (#1195)
-// call it once they have a report; until then export writes version 1.
+// name, and rehashes it. The upgrade check (#1195) calls it with its
+// report; signet dev will too (#1210), and until then export writes
+// version 1.
 func (b *Bundle) WithReport(r Report, src *Source, networkName string) error {
 	b.Version = Version
 	b.Report = &r
