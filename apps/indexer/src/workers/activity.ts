@@ -1,4 +1,5 @@
 import { logger } from '../logger.js';
+import { rollUpContractUsage, type UsageInvocation, type UsageStore } from './usage.js';
 
 const SNAPSHOT_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -22,11 +23,8 @@ export interface ContractSnapshotCreate {
   totalIsFloor: boolean;
 }
 
-/** The `ContractInvocation` columns the counts are derived from. */
-export interface ActivityInvocation {
-  txHash: string;
-  createdAt: Date;
-}
+/** The `ContractInvocation` columns the counts and the daily roll-up are derived from. */
+export type ActivityInvocation = UsageInvocation;
 
 /**
  * The persistence surface the worker needs — the injectable seam that keeps
@@ -40,7 +38,7 @@ export interface ActivityInvocation {
  * Counts come from `ContractInvocation` (#417), not Horizon: Horizon rejects
  * `forAccount(C…)` with HTTP 400, so that path only ever produced zeros.
  */
-export interface ActivityStore {
+export interface ActivityStore extends UsageStore {
   contract: {
     findMany: (args: {
       include: { snapshots: { orderBy: { capturedAt: 'desc' }; take: 1 } };
@@ -49,18 +47,13 @@ export interface ActivityStore {
   contractSnapshot: {
     create: (args: { data: ContractSnapshotCreate }) => Promise<unknown>;
   };
-  contractInvocation: {
-    findMany: (args: {
-      where: { contractId: string };
-      select: { txHash: true; createdAt: true };
-    }) => Promise<ActivityInvocation[]>;
-  };
 }
 
 export async function runActivityWorker(
   store: ActivityStore,
   config: { invocationsMaxPerContract?: number } = {},
-): Promise<{ snapshotsWritten: number }> {
+  now: Date = new Date(),
+): Promise<{ snapshotsWritten: number; usageDaysWritten: number }> {
   const contracts = await store.contract.findMany({
     include: {
       snapshots: {
@@ -72,27 +65,28 @@ export async function runActivityWorker(
   // 0 (or unset) means the prune worker keeps every row, so no total is a floor.
   const cap = config.invocationsMaxPerContract ?? 0;
   let snapshotsWritten = 0;
+  let usageDaysWritten = 0;
 
   for (const contract of contracts) {
     const lastSnapshot = contract.snapshots[0];
 
     // Skip if snapshot is fresh
     if (lastSnapshot) {
-      const age = Date.now() - lastSnapshot.capturedAt.getTime();
+      const age = now.getTime() - lastSnapshot.capturedAt.getTime();
       if (age < SNAPSHOT_TTL_MS) continue;
     }
 
     try {
       const rows = await store.contractInvocation.findMany({
         where: { contractId: contract.id },
-        select: { txHash: true, createdAt: true },
+        select: { txHash: true, createdAt: true, ledger: true, sourceAccount: true, successful: true },
       });
 
       // Not captured yet: there is nothing to measure, and a zero row would
       // read as "nobody calls this contract".
       if (rows.length === 0) continue;
 
-      const cutoff24h = Date.now() - 24 * 60 * 60 * 1000;
+      const cutoff24h = now.getTime() - 24 * 60 * 60 * 1000;
       const allTxs = new Set<string>();
       const recentTxs = new Set<string>();
       let lastActivity = rows[0]!.createdAt;
@@ -121,6 +115,18 @@ export async function runActivityWorker(
         { contract: contract.address, txCountTotal: allTxs.size, txCount24h: recentTxs.size },
         'activity.refreshed',
       );
+
+      // The daily roll-up (#1235), from the rows already read. Its own try: a
+      // failed roll-up must not cost the snapshot, and the prune worker rolls a
+      // contract up again before it deletes any of its rows.
+      try {
+        usageDaysWritten += await rollUpContractUsage(store, contract.id, now, rows);
+      } catch (error) {
+        logger.warn(
+          { contract: contract.address, error: error instanceof Error ? error.message : String(error) },
+          'activity.usageFailed',
+        );
+      }
     } catch (error) {
       // Writes nothing: a failed read must not become a zero-count snapshot.
       logger.warn(
@@ -130,5 +136,5 @@ export async function runActivityWorker(
     }
   }
 
-  return { snapshotsWritten };
+  return { snapshotsWritten, usageDaysWritten };
 }

@@ -50,6 +50,8 @@ const (
 	strkeyAccount  = 6 << 3  // G
 	strkeyMuxed    = 12 << 3 // M
 	strkeyContract = 2 << 3  // C
+	// stellar-strkey 1.0.1, typ::MUXED_CONTRACT (CAP-84).
+	strkeyMuxedContract = 22 << 3 // W
 )
 
 // requireContract refuses anything but a valid contract strkey (C...), and
@@ -61,6 +63,8 @@ func requireContract(address string) error {
 		return nil
 	case ok && (version == strkeyAccount || version == strkeyMuxed):
 		return &inputError{fmt.Sprintf("%s is an account address, not a contract — pass the contract's C… address", address)}
+	case ok && version == strkeyMuxedContract:
+		return &inputError{fmt.Sprintf("%s is a muxed contract address; pass the C… address it wraps", address)}
 	default:
 		return &inputError{fmt.Sprintf("%q is not a contract address (C…, 56 characters)", address)}
 	}

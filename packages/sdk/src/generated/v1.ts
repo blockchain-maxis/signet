@@ -325,6 +325,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/verify/{wasmHash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who verified the code behind a WASM hash
+         * @description Signed verification records and upgrade checks for one WASM hash. Only signed records decide status, and a signed Mismatch wins over Verified. With no verification source configured the answer is unverified with the reason registry_not_configured. When an on-chain source cannot be read, a 503, never an 'unverified' that reads as checked. Not cached.
+         */
+        get: operations["getVerification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1817,6 +1837,82 @@ export interface operations {
                 };
             };
             /** @description A standard v1 error. Missing contracts and embedded specs have distinct details.reason. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wasmHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed records and the status they add up to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            attestations: Record<string, never>[];
+                            failedVerifiers: Record<string, never>[];
+                            queriedVerifiers: Record<string, never>[];
+                            registry: {
+                                contractId: string;
+                                network: string;
+                            } | null;
+                            /** @constant */
+                            schemaVersion: "1.0";
+                            /** @enum {string} */
+                            status: "verified" | "mismatched" | "unverified";
+                            unverifiedReasons: string[];
+                            updatedAt: string | null;
+                            upgradeChecks: Record<string, never>[];
+                            wasmHash: string;
+                        };
+                    };
+                };
+            };
+            /** @description Not a 64-character hexadecimal WASM hash. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal server error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The on-chain verification source could not be read. */
             503: {
                 headers: {
                     [name: string]: unknown;

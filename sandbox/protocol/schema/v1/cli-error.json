@@ -34,10 +34,12 @@
           "type": "string"
         },
         "code": {
-          "type": "string"
+          "type": "string",
+          "description": "Machine-readable failure code when available. Known CLI codes include simulator error codes, API CliFailureCode values, and \"no_lane\" (exit 11, kind \"host_unsupported\") when no simulator lane runs a network's protocol or a bundle's recorded lane."
         },
         "detail": {
-          "type": "object"
+          "type": "object",
+          "description": "Structured failure context. For code \"no_lane\", contains { network, network_protocol, lanes, direction } for a network mismatch or { bundle_lane, lanes, direction } for a bundle mismatch, where direction is \"ahead\", \"behind\", or \"gap\"."
         }
       },
       "required": ["kind", "exitCode", "message"],

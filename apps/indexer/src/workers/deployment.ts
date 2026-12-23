@@ -133,7 +133,15 @@ export interface DeploymentStore {
     upsert: (args: {
       where: { contractId_wasmHash: { contractId: string; wasmHash: string } };
       update: Record<string, never>;
-      create: { contractId: string; wasmHash: string; observedLedger: number };
+      create: {
+        contractId: string;
+        wasmHash: string;
+        observedLedger: number;
+        upgradeTxHash: string;
+        upgradeLedger: number;
+        upgradedBy: string;
+        attribution: 'deploy';
+      };
     }) => Promise<unknown>;
   };
 }
@@ -285,6 +293,12 @@ async function handleOperation(
             contractId: created.id,
             wasmHash: executable.wasmHash,
             observedLedger: ledgerSeq,
+            // The first version is the deployed code, so the deploy transaction
+            // and its sender are who put it there (#1233).
+            upgradeTxHash: txHash,
+            upgradeLedger: ledgerSeq,
+            upgradedBy: wallet.pubkey,
+            attribution: 'deploy',
           },
         });
       }
