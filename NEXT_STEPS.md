@@ -43,7 +43,7 @@ The codebase is deploy-ready. What's left to reach a live 8/10 MVP is operationa
    `INDEXER_REGISTRY_CONTRACT_ID`.
 2. **Provision Postgres + run the indexer** — `apps/indexer/Dockerfile` runs
    `migrate deploy` then starts the worker. Point it at a managed Postgres.
-3. **Wire a monitoring/error-tracking provider** to `/health` + the structured
+3. **Wire a monitoring/error-tracking provider** to `/api/health` + the structured
    logs (Sentry/OTel keys).
 4. **Commission a contract audit** before mainnet.
 
@@ -51,7 +51,7 @@ The codebase is deploy-ready. What's left to reach a live 8/10 MVP is operationa
 
 - **Attestation worker** — reads `claimed`/`released` events → DB (5 tests).
 - **DB migration** — initial migration committed; `pnpm db:deploy` applies it.
-- **Observability** — `/health` probe, structured JSON logger, per-request ids,
+- **Observability** — `/api/health` probe, structured JSON logger, per-request ids,
   per-ip rate limiting on the API.
 - **Wallet session auth (SIWS)** — challenge/verify/logout routes + HMAC session;
   the dashboard is gated behind a real sign-in wall (`lib/auth.ts`, 5 tests).
