@@ -9,6 +9,10 @@ test('exports Contract model with new wasm fields and ContractWasmVersion', () =
     wasmHash: 'a'.repeat(64),
     observedAt: new Date(),
     observedLedger: 123456,
+    upgradeTxHash: null,
+    upgradeLedger: null,
+    upgradedBy: null,
+    attribution: null,
   };
 
   const contract: Contract = {

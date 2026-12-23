@@ -43,6 +43,11 @@ static NETWORK_CONFIG_ENTRIES: LazyLock<Value> = LazyLock::new(|| {
 
 static CALLEE_WASM_BASE64: LazyLock<String> = LazyLock::new(|| BASE64.encode(CALLEE_WASM));
 
+/// Ledger protocols of every built lane, for the smoke test.
+pub fn built_lanes() -> Vec<u32> {
+    crate::lanes::LaneRegistry::builtin().supported()
+}
+
 /// `framing`: arbitrary bytes into the line reader, at a small limit (so
 /// over-long lines are common) and at the real one. Every line it yields
 /// fits the limit and holds no newline, and the reader always ends.

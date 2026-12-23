@@ -19,15 +19,16 @@ Usage:
   signet sandbox [command]
 
 Available Commands:
-  call        Call a contract function on a fork, locally
-  doctor      Check the simulator's protocol lanes against the networks, and the tools signet dev uses
-  export      Write a signet dev session as a repro bundle
-  fidelity    Compare the local host with the network's simulateTransaction
-  fork        Pin a fork of a deployed contract at the network's latest ledger
-  forks       List, remove and refresh cached forks
-  replay      Re-run a repro bundle offline and compare with what it recorded
-  session     Manage named call sessions
-  state       List a fork's storage entries for its contract
+  call          Call a contract function on a fork, locally
+  doctor        Check the simulator's protocol lanes against the networks, and the tools signet dev uses
+  export        Write a signet dev session as a repro bundle
+  fidelity      Compare the local host with the network's simulateTransaction
+  fork          Pin a fork of a deployed contract at the network's latest ledger
+  forks         List, remove and refresh cached forks
+  replay        Re-run a repro bundle offline and compare with what it recorded
+  session       Manage named call sessions
+  state         List a fork's storage entries for its contract
+  upgrade-check Replay a live contract's recent real calls against a built WASM
 
 Flags:
       --drift string                when an entry fetched for the fork changed on-chain after the fork ledger: warn, fail (exit 6), or refork (pin the latest ledger and run once more) (default "warn")

@@ -7,8 +7,11 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
+    "tick:once": "INDEXER_RUN_ONCE=true tsx src/index.ts",
     "dev:seed": "tsx src/dev-seed.ts",
     "backfill:operations": "tsx src/scripts/backfill-operations.ts",
+    "backfill:attestations": "tsx src/scripts/backfill-attestations.ts",
+    "status": "tsx src/scripts/status.ts",
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --config ../../eslint.config.js",
