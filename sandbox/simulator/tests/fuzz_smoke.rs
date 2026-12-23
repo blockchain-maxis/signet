@@ -97,6 +97,23 @@ fn dispatch_survives_its_corpus_and_mutations() {
 #[test]
 fn xdr_params_survive_their_corpus_and_mutations() {
     run("xdr_params", fuzzing::xdr_params, 300);
+
+    // Ensure mutations explicitly reach every built protocol lane (#1216).
+    let lanes = signet_simulator::lanes::LaneRegistry::builtin().supported();
+    let seeds = corpus("xdr_params");
+    let mut rng = Rng(0x5eed_0000_0000_0030);
+    for (idx, _lane) in lanes.iter().enumerate() {
+        for _ in 0..50 {
+            let seed = &seeds[rng.below(seeds.len())];
+            let mut mutated = mutate(&mut rng, seed, &seeds);
+            if mutated.is_empty() {
+                mutated.push(idx as u8);
+            } else {
+                mutated[0] = idx as u8;
+            }
+            fuzzing::xdr_params(&mutated);
+        }
+    }
 }
 
 #[test]
