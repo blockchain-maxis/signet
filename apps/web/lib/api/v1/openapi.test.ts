@@ -56,7 +56,9 @@ test('schema validation: Error and ErrorEnvelope enforce closed error codes', ()
   const doc = getOpenApiDocument();
   ajv.addSchema({ ...doc, $id: 'https://signet.local/openapi.json' });
 
-  const validateError = ajv.getSchema('https://signet.local/openapi.json#/components/schemas/Error');
+  const validateError = ajv.getSchema(
+    'https://signet.local/openapi.json#/components/schemas/Error',
+  );
   assert.ok(validateError);
 
   // Valid error

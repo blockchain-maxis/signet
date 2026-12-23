@@ -10,6 +10,7 @@ package bundle
 
 import (
 	"bufio"
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -26,8 +28,16 @@ import (
 	"github.com/blockchain-maxis/signet/cli/internal/fork"
 )
 
-// Version is the bundle format version.
-const Version = 1
+// Version is the newest bundle format version this signet reads and
+// writes. Version 2 (#1194) is version 1 plus a report, an optional source
+// and the network's name, and its bundleHash is over the parsed document
+// (canonical.go), so other languages can reproduce it.
+const Version = 2
+
+// VersionV1 is the first bundle format. Its bundleHash is defined by
+// encoding/json round-tripping the typed struct; it is kept only so v1
+// bundles keep verifying.
+const VersionV1 = 1
 
 // DefaultMaxSize is the export size cap.
 const DefaultMaxSize = 25 << 20
@@ -134,6 +144,9 @@ type Cycle struct {
 	Expected  []Expected `json:"expected"`
 	// Keys are every key a footprint read this cycle, base64 XDR.
 	Keys []string `json:"keys"`
+	// Report is the cycle's upgrade report, kept as written so that an export can carry it.
+	// Absent in logs from before it was recorded.
+	Report json.RawMessage `json:"report,omitempty"`
 }
 
 // Log appends a session's records.
@@ -306,11 +319,79 @@ type Bundle struct {
 		Deployed Wasm `json:"deployed"`
 		Local    Wasm `json:"local"`
 	} `json:"wasm"`
-	Calls      []Call     `json:"calls"`
-	Overrides  []Override `json:"overrides"`
-	Expected   []Expected `json:"expected"`
-	Simulator  Simulator  `json:"simulator"`
-	BundleHash string     `json:"bundleHash,omitempty"`
+	Calls     []Call     `json:"calls"`
+	Overrides []Override `json:"overrides"`
+	Expected  []Expected `json:"expected"`
+	Simulator Simulator  `json:"simulator"`
+	// Source is where the local build came from, when known (v2).
+	Source *Source `json:"source,omitempty"`
+	// Report is what the session found (v2, required there).
+	Report     *Report `json:"report,omitempty"`
+	BundleHash string  `json:"bundleHash,omitempty"`
+}
+
+// Source is the commit a local build was made from.
+type Source struct {
+	Repo   string `json:"repo"`
+	Commit string `json:"commit"`
+	Path   string `json:"path,omitempty"`
+}
+
+// Report is a v2 bundle's account of the session, the parts of
+// ci-report.json a reader needs and none of its timing, so the same session
+// always gives the same bytes.
+type Report struct {
+	Summary map[string]int `json:"summary"`
+	Replays []Replay       `json:"replays"`
+	Spec    []Finding      `json:"spec"`
+	Layout  []Finding      `json:"layout"`
+	FailOn  []string       `json:"fail_on"`
+	// Result is passed or failed.
+	Result string `json:"result"`
+}
+
+// Replay is one call's replay in a report.
+type Replay struct {
+	Name     string `json:"name"`
+	Source   string `json:"source"` // saved or real
+	Tx       string `json:"tx,omitempty"`
+	Ledger   uint32 `json:"ledger,omitempty"`
+	Function string `json:"function"`
+	// Group is expected, a diff class, low-fidelity, or "" with no
+	// differences.
+	Group       string       `json:"group"`
+	Failed      bool         `json:"failed"`
+	Differences []Difference `json:"differences"`
+	Verdict     *Verdict     `json:"verdict,omitempty"`
+	Fidelity    *Fidelity    `json:"fidelity,omitempty"`
+}
+
+// Difference is one difference between a call's two sides, with its class.
+type Difference struct {
+	Class string `json:"class"`
+	Text  string `json:"text"`
+}
+
+// Verdict is whether a call met its expect.
+type Verdict struct {
+	Expect string `json:"expect"`
+	Pass   bool   `json:"pass"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Fidelity is whether a real transaction's replay matched what the chain
+// recorded.
+type Fidelity struct {
+	High   bool   `json:"high"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Finding is an interface change or a storage layout finding.
+type Finding struct {
+	Name   string `json:"name"`
+	Class  string `json:"class,omitempty"`
+	Reason string `json:"reason"`
+	Failed bool   `json:"failed"`
 }
 
 // configSetting reports whether a LedgerKey (base64 XDR) is a
@@ -342,7 +423,7 @@ func Build(s Session, builds map[string]Wasm, cycles []Cycle, cached []fork.Entr
 			read[k] = true
 		}
 	}
-	b := &Bundle{Version: Version, CreatedBy: s.CreatedBy, Network: Network{Passphrase: s.Network.Passphrase, Protocol: s.Network.Protocol}}
+	b := &Bundle{Version: VersionV1, CreatedBy: s.CreatedBy, Network: Network{Passphrase: s.Network.Passphrase, Protocol: s.Network.Protocol}}
 	b.Fork.Contract, b.Fork.Ledger, b.Fork.Consistent = s.Contract, s.Fork.Ledger, s.Fork.Consistent
 	b.Fork.Drifted = []string{}
 	b.LedgerInfo.Sequence, b.LedgerInfo.Timestamp = s.Fork.Ledger, s.Fork.Timestamp
@@ -386,9 +467,26 @@ func Build(s Session, builds map[string]Wasm, cycles []Cycle, cached []fork.Entr
 	return b, nil
 }
 
-// Canonical is b's canonical JSON: keys sorted, no whitespace, without
-// bundleHash.
-func Canonical(b *Bundle) ([]byte, error) {
+// WithReport makes b a version 2 bundle carrying r, src and the network's
+// name, and rehashes it. The upgrade check (#1195) calls it with its
+// report; signet dev will too (#1210), and until then export writes
+// version 1.
+func (b *Bundle) WithReport(r Report, src *Source, networkName string) error {
+	b.Version = Version
+	b.Report = &r
+	b.Source = src
+	b.Network.Name = networkName
+	hash, err := Hash(b)
+	if err != nil {
+		return err
+	}
+	b.BundleHash = hash
+	return nil
+}
+
+// canonicalV1 is a v1 bundle's canonical JSON: keys sorted, no whitespace,
+// without bundleHash, through encoding/json and the typed struct.
+func canonicalV1(b *Bundle) ([]byte, error) {
 	c := *b
 	c.BundleHash = ""
 	raw, err := json.Marshal(c)
@@ -402,14 +500,77 @@ func Canonical(b *Bundle) ([]byte, error) {
 	return json.Marshal(v) // maps marshal with sorted keys
 }
 
-// Hash is the sha256 of b's canonical JSON.
+// Hash is b's bundleHash: for version 2 the sha256 of the canonical form
+// of the document b encodes to, for version 1 the legacy algorithm.
 func Hash(b *Bundle) (string, error) {
-	raw, err := Canonical(b)
+	if b.Version == VersionV1 {
+		raw, err := canonicalV1(b)
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.Sum256(raw)
+		return hex.EncodeToString(sum[:]), nil
+	}
+	doc, err := json.Marshal(b)
 	if err != nil {
 		return "", err
 	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
+	return HashDocument(doc)
+}
+
+// ReadError is why Decode refused a file: Kind is invalid, version or
+// edited.
+type ReadError struct {
+	Kind string
+	Msg  string
+}
+
+func (e *ReadError) Error() string { return e.Msg }
+
+// Decode reads a repro bundle of version 1 or 2, refusing one whose
+// bundleHash does not match its content or that has a field the format
+// does not allow. A version 2 bundle's hash is checked over the document
+// as written, not over a typed re-encoding, so nothing the struct drops can
+// slip past it.
+func Decode(raw []byte) (*Bundle, error) {
+	var head struct {
+		Version json.RawMessage `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &head); err != nil {
+		return nil, &ReadError{"invalid", fmt.Sprintf("not a repro bundle: %v", err)}
+	}
+	version, err := strconv.Atoi(string(head.Version))
+	if err != nil || (version != VersionV1 && version != Version) {
+		return nil, &ReadError{"version", fmt.Sprintf("bundle version %s; this signet reads versions %d and %d", head.Version, VersionV1, Version)}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var b Bundle
+	if err := dec.Decode(&b); err != nil {
+		if strings.Contains(err.Error(), "unknown field") {
+			return nil, &ReadError{"edited", fmt.Sprintf("has been edited: it has a field bundle version %d does not allow (%v)", version, err)}
+		}
+		return nil, &ReadError{"invalid", fmt.Sprintf("not a repro bundle: %v", err)}
+	}
+	var hash string
+	if version == VersionV1 {
+		if b.Report != nil || b.Source != nil || b.Network.Name != "" {
+			return nil, &ReadError{"edited", "has been edited: it has a field bundle version 1 does not allow (report, source or network.name)"}
+		}
+		hash, err = Hash(&b)
+	} else {
+		if b.Report == nil {
+			return nil, &ReadError{"invalid", "not a repro bundle: version 2 requires a report"}
+		}
+		hash, err = HashDocument(raw)
+	}
+	if err != nil {
+		return nil, &ReadError{"invalid", fmt.Sprintf("not a repro bundle: %v", err)}
+	}
+	if hash != b.BundleHash {
+		return nil, &ReadError{"edited", fmt.Sprintf("has been edited: its bundleHash %s does not match its content (%s)", b.BundleHash, hash)}
+	}
+	return &b, nil
 }
 
 // TooLargeError is an export over the cap, with what takes the room.

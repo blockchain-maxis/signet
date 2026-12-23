@@ -1,0 +1,59 @@
+name: Indexer tick
+
+# A fallback for while the indexer has no container host: run one tick every
+# few minutes. GitHub's cron is best-effort and can be late or skip a run, so
+# this is not a replacement for a hosted container. See docs/INDEXER.md §4.
+#
+# OPT-IN, like deploy.yml: the job is gated on
+# `vars.INDEXER_CRON_ENABLED == 'true'`, so it no-ops on forks and until you set
+#   - repository variable  INDEXER_CRON_ENABLED = "true"
+#   - environment secret   DATABASE_URL (production Postgres, direct connection)
+# and any INDEXER_* variables or secrets that differ from the defaults.
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indexer-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    name: run one indexer tick
+    if: ${{ vars.INDEXER_CRON_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6.1.1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install the indexer and its workspace dependencies
+        run: pnpm install --frozen-lockfile --filter "@signet/indexer..."
+
+      - name: Generate the Prisma client
+        run: pnpm --filter @signet/db run generate
+
+      - name: Run one tick
+        run: pnpm --filter @signet/indexer tick:once
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          # An unset variable arrives as an empty string, which the indexer
+          # would read as a value, so each one carries its default here.
+          INDEXER_NETWORK: ${{ vars.INDEXER_NETWORK || 'testnet' }}
+          INDEXER_HORIZON_URL: ${{ secrets.INDEXER_HORIZON_URL || 'https://horizon-testnet.stellar.org' }}
+          INDEXER_RPC_URL: ${{ secrets.INDEXER_RPC_URL || 'https://soroban-testnet.stellar.org' }}
+          INDEXER_REGISTRY_CONTRACT_ID: ${{ vars.INDEXER_REGISTRY_CONTRACT_ID }}
+          INDEXER_EVENT_WINDOW_LEDGERS: ${{ vars.INDEXER_EVENT_WINDOW_LEDGERS || '8000' }}
+          INDEXER_LOG_LEVEL: ${{ vars.INDEXER_LOG_LEVEL || 'info' }}

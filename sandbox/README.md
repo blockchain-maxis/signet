@@ -16,7 +16,7 @@ killing the process.
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `simulator/` | The `signet-simulator` binary, over a library (`src/lib.rs`) the fuzz targets also drive                                                                          |
 | `protocol/`  | JSON Schemas (`schema/v1/`) and golden NDJSON transcripts for every message in `docs/CLI_RUST_BRIDGE.md`; `check-transcripts.mjs` validates one against the other |
-| `fuzz/`      | cargo-fuzz targets and their seed corpus ([Fuzzing](#fuzzing)); excluded from default members, so plain `cargo` skips it                                         |
+| `fuzz/`      | cargo-fuzz targets and their seed corpus ([Fuzzing](#fuzzing)); excluded from default members, so plain `cargo` skips it                                          |
 
 ## Message loop
 
@@ -73,11 +73,11 @@ people wrote, so its parsers are fuzzed (#525). Three
 [cargo-fuzz](https://rust-fuzz.github.io/book/cargo-fuzz.html) targets in
 `fuzz/`, whose bodies live in `simulator/src/fuzzing.rs`:
 
-| Target | Input |
-| --- | --- |
-| `framing` | arbitrary bytes into the NDJSON line reader |
-| `dispatch` | arbitrary lines into the envelope dispatcher, after the handshake, with a stub ledger (every fetch finds the stream closed) |
-| `xdr_params` | arbitrary bytes as every request parameter that decodes XDR, in one of the lanes (the first byte picks) |
+| Target       | Input                                                                                                                       |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `framing`    | arbitrary bytes into the NDJSON line reader                                                                                 |
+| `dispatch`   | arbitrary lines into the envelope dispatcher, after the handshake, with a stub ledger (every fetch finds the stream closed) |
+| `xdr_params` | arbitrary bytes as every request parameter that decodes XDR, in one of the lanes (the first byte picks)                     |
 
 cargo-fuzz needs a nightly toolchain:
 
@@ -144,6 +144,13 @@ A contributor can build one lane for speed:
 cargo test --no-default-features --features lane-p30
 ```
 
+CI builds every lane that way too (#1193): the `sandbox-lanes` job runs
+`cargo clippy -- -D warnings` and `cargo test` with each lane in
+`simulator/lanes.toml` alone, so code gated on two lanes, or on one, cannot
+break a single-lane build unnoticed. A test that depends on which lanes are
+built is gated on them with `cfg(feature = ...)`, or reads them from
+`LaneRegistry::builtin()`. The benchmarks run on the newest lane alone.
+
 Size, linux x64 release, stripped: three lanes 15,680,072 bytes. The first
 measurements (#593) were 10,437,224 for two lanes and 6,808,440 for protocol 28
 alone. CI's `signet-simulator size budget` job fails above 19,600,090 bytes (the
@@ -178,5 +185,16 @@ When a network announces protocol N:
    registry goldens (`docs/SANDBOX.md`, "Registry goldens").
 6. Update the protocol numbers in this file and in `docs/SANDBOX.md`,
    "Protocol support", and check the size budget.
+
+### Retiring lane p28
+
+No public network has run protocol 28 since October 2026. Remove together: the pins in
+`sandbox/Cargo.toml`, the `lane-p28` feature, `simulator/src/lanes/p28/`, its `BUILTIN` entry and
+its `lanes.toml` entry. These still depend on the lane and must move to a newer one first:
+
+- the `lane-p28` gates in `simulator/src/simulate.rs` and `simulator/tests/simulate.rs`;
+- the fuzzing that alternates protocols 28 and 29;
+- the committed bundle `sandbox/fixtures/bundles/registry-count.json`;
+- the `lane p28` text in `docs/SANDBOX.md` and the tutorial.
 
 - `sandbox/Cargo.lock` is committed and CI builds with `--locked`.
