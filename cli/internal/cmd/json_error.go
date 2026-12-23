@@ -54,9 +54,15 @@ func JSONError(err error) CliError {
 //   - simulator.Error carries Code, Detail and Stderr (as detail.stderr)
 //   - simulator.StartError carries Stderr (as detail.stderr)
 //   - api.Error carries Code (spec.CliFailureCode)
+//   - laneError carries Code "no_lane" and structured lane mismatch detail
 func extractErrorDetails(err error) (string, map[string]any) {
 	var code string
 	var detail map[string]any
+
+	var lErr *laneError
+	if errors.As(err, &lErr) {
+		return "no_lane", lErr.detail
+	}
 
 	var simErr *simulator.Error
 	if errors.As(err, &simErr) {
