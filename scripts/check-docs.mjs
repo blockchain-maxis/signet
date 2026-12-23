@@ -200,6 +200,12 @@ const NOT_ENV_IDENTIFIERS = new Set([
   'BASE_FEE', // @stellar/stellar-sdk constant
   'MAX_BATCH_SIZE', // identity-registry contract constant
   'MAX_HANDLE_LEN', // identity-registry contract constant
+  'RECORD_TTL', // attestation-registry contract constant
+  'INDEX_TTL', // attestation-registry contract constant
+  'VERIFIER_TTL', // attestation-registry contract constant
+  'INSTANCE_TTL', // attestation-registry contract constant
+  'TTL_THRESHOLD', // attestation-registry contract constant
+  'INVOKE_HOST_FUNCTION_ENTRY_ARCHIVED', // Stellar result code, not env
   'DB_OPERATIONS_PER_WALLET', // apps/web/lib/profiles.ts — bounded read, not config
   'HORIZON_MAX_RECORDS', // apps/web/lib/server/horizon.ts — bounded read, not config
   'MAX_WASM_BYTES', // packages/spec — parser limit, not config
@@ -603,6 +609,7 @@ function resolveAlias(p) {
  * the pages under it.
  */
 const PAGE_ROUTE_ALLOW = [
+  { prefix: '/evidence', reason: 'listed once its evidence loader lands' },
   { prefix: '/verify', reason: 'paste box; listed once the verdict page it redirects to ships' },
   { prefix: '/app', reason: 'the signed-in dashboard, not a public page' },
   { prefix: '/profile', reason: 'legacy profile paths, kept so old links resolve' },
@@ -620,7 +627,11 @@ const PAGE_ROUTE_ALLOW = [
 
 /** Site paths docs describe before they ship. Remove an entry once its route exists. */
 const PLANNED_ROUTES = [
-  { path: '/evidence', reason: 'Signet Verify (P)' },
+  {
+    path: '/api/v1/contracts/{address}/provenance',
+    reason: 'planned, marked so in API_V1.md (#1162)',
+  },
+  { path: '/api/v1/evidence', reason: 'planned, marked so in API_V1.md (#1172)' },
   { path: '/upgrade/{bundle_hash}', reason: 'Signet Verify (P)' },
   {
     path: '/api/v2',

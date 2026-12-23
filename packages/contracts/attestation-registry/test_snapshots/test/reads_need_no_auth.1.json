@@ -347,7 +347,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 518400
+        "live_until": 2073600
       },
       {
         "entry": {
@@ -486,7 +486,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 518400
+        "live_until": 2073600
       },
       {
         "entry": {
@@ -546,7 +546,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 518400
+        "live_until": 2073600
       },
       {
         "entry": {
@@ -573,7 +573,34 @@
           },
           "ext": "v0"
         },
-        "live_until": 518400
+        "live_until": 2073600
+      },
+      {
+        "entry": {
+          "last_modified_ledger_seq": 0,
+          "data": {
+            "contract_data": {
+              "ext": "v0",
+              "contract": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFCT4",
+              "key": {
+                "vec": [
+                  {
+                    "symbol": "VerifierSlot"
+                  },
+                  {
+                    "address": "CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAITA4"
+                  }
+                ]
+              },
+              "durability": "persistent",
+              "val": {
+                "u32": 0
+              }
+            }
+          },
+          "ext": "v0"
+        },
+        "live_until": 2073600
       },
       {
         "entry": {
@@ -633,7 +660,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 518400
+        "live_until": 2073600
       },
       {
         "entry": {
@@ -821,7 +848,7 @@
           },
           "ext": "v0"
         },
-        "live_until": 518400
+        "live_until": 2073600
       },
       {
         "entry": {
