@@ -57,7 +57,7 @@ Three layers, in the `contracts` CI job's `cargo test` run:
   writes a committed snapshot under `identity-registry/test_snapshots/`, so a
   change in observable behaviour (an SDK or protocol upgrade included) shows up
   as a reviewable diff.
-- **Property tests** (`identity-registry/src/property_test.rs`) — the *rules*
+- **Property tests** (`identity-registry/src/property_test.rs`) — the _rules_
   those cases are examples of, checked by `proptest` against generated input:
   handle validation against an independent oracle over arbitrary byte strings,
   `resolve_batch` either side of `MAX_BATCH_SIZE`, and the invariant that
@@ -81,6 +81,21 @@ Three layers, in the `contracts` CI job's `cargo test` run:
 When a property fails, proptest shrinks the input to a minimal counter-example
 and records its seed in `identity-registry/proptest-regressions/`. Commit that
 file: it turns the failure into a permanent regression case.
+
+## Spec and TypeScript bindings
+
+[`attestation-registry/spec.json`](./attestation-registry/spec.json) and
+[`packages/attestation-registry-client`](../attestation-registry-client) are
+generated from the attestation registry's wasm. **A PR that changes that
+contract's interface, or the doc comments on it, regenerates them:**
+
+```bash
+(cd packages/contracts && stellar contract build)
+node scripts/generate-attestation-bindings.mjs
+```
+
+This needs stellar-cli 25.2.0. The `contracts` CI job runs the script with
+`--check` and fails when the committed files do not match the contract.
 
 ## Size budget
 
