@@ -144,6 +144,8 @@ export interface RebuildConfig {
   sandboxFlags?: () => string[];
   /** #1141's reader, to diff the rebuilt wasm's meta on a mismatch. */
   readMeta?: (wasm: Uint8Array) => RebuildMeta;
+  /** Keys passed back through `--meta`. Defaults to `META_PASSBACK_KEYS`; the out-of-band tier (#1153) passes only what a submission lists. */
+  passbackKeys?: ReadonlySet<string>;
   /** Environment the engine process gets. Defaults to `process.env`; only engine-related variables are kept. */
   env?: NodeJS.ProcessEnv;
 }
@@ -169,10 +171,13 @@ function numberFromEnv(raw: string | undefined, fallback: number): number {
 }
 
 /** The `--meta k=v` arguments, in on-wasm order. Each value stays one argv element. */
-export function metaArgs(entries: RebuildMeta['entries']): string[] {
+export function metaArgs(
+  entries: RebuildMeta['entries'],
+  keys: ReadonlySet<string> = META_PASSBACK_KEYS,
+): string[] {
   const args: string[] = [];
   for (const [key, value] of entries) {
-    if (META_PASSBACK_KEYS.has(key)) args.push('--meta', `${key}=${value}`);
+    if (keys.has(key)) args.push('--meta', `${key}=${value}`);
   }
   return args;
 }
@@ -184,6 +189,7 @@ export function buildArgv(opts: {
   toolchain: string;
   meta: RebuildMeta;
   sandboxFlags?: string[];
+  passbackKeys?: ReadonlySet<string>;
 }): string[] {
   const { sep58 } = opts.meta;
   return [
@@ -199,7 +205,7 @@ export function buildArgv(opts: {
     sep58.bldimg as string,
     ...(sep58.bldarg.length > 0 ? sep58.bldarg : ['contract', 'build']),
     ...sep58.bldopt,
-    ...metaArgs(opts.meta.entries),
+    ...metaArgs(opts.meta.entries, opts.passbackKeys),
   ];
 }
 
@@ -390,6 +396,7 @@ export async function rebuildSep58(
       toolchain,
       meta,
       sandboxFlags: config.sandboxFlags?.(),
+      passbackKeys: config.passbackKeys,
     });
     evidence.argv = argv;
     const build = await run(engine, argv, env, rebuildTimeoutMs, async () => {

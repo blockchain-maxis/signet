@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 
+import { configureFakeEngine, fakeEngineLog, installFakeEngine } from './fake-engine.ts';
 import {
   buildArgv,
   metaArgs,
@@ -13,38 +14,6 @@ import {
   type RebuildConfig,
   type RebuildMeta,
 } from './sep58.ts';
-
-// A fake container engine. It logs every argv (and the environment it was
-// given) to log.ndjson and follows config.json, both next to the script. The
-// build step writes config.outputs under the mounted source.
-const FAKE_ENGINE = `#!/usr/bin/env node
-const fs = require('fs');
-const path = require('path');
-const dir = path.dirname(process.argv[1]);
-const cfg = JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8'));
-const args = process.argv.slice(2);
-fs.appendFileSync(path.join(dir, 'log.ndjson'), JSON.stringify({ args, env: Object.keys(process.env).sort() }) + '\\n');
-const exit = (code, err) => { if (err) process.stderr.write(err); process.exit(code); };
-if (args[0] === 'info') exit(cfg.info ?? 0, 'Cannot connect to the Docker daemon');
-if (args[0] === 'pull') exit(cfg.pull ?? 0, 'manifest unknown');
-if (args[0] === 'kill') exit(0);
-if (args[0] === 'run' && args.includes('--entrypoint')) {
-  process.stdout.write(cfg.toolchain ?? '1.84.0-x86_64-unknown-linux-gnu (default)\\n');
-  exit(cfg.toolchain === '' ? 1 : 0);
-}
-if (args[0] === 'run') {
-  if (cfg.build === 'hang') { setInterval(() => {}, 1000); return; }
-  if (cfg.build === 'fail') exit(101, 'error[E0425]: cannot find value');
-  const mount = args[args.indexOf('-v') + 1];
-  const src = mount.slice(0, mount.lastIndexOf(':/source'));
-  for (const [rel, body] of Object.entries(cfg.outputs ?? {})) {
-    fs.mkdirSync(path.dirname(path.join(src, rel)), { recursive: true });
-    fs.writeFileSync(path.join(src, rel), body);
-  }
-  exit(0);
-}
-exit(2, 'unexpected ' + args.join(' '));
-`;
 
 const IMG = 'docker.io/stellar/stellar-cli@sha256:' + 'a'.repeat(64);
 const SRC_SHA = 'b'.repeat(64);
@@ -64,10 +33,7 @@ beforeEach(async () => {
   sourceDir = join(work, 'src');
   await mkdir(engineDir);
   await mkdir(sourceDir);
-  const engine = join(engineDir, 'docker');
-  await writeFile(engine, FAKE_ENGINE);
-  await chmod(engine, 0o755);
-  await configure({});
+  await installFakeEngine(engineDir);
   cleanedUp = 0;
 });
 
@@ -75,22 +41,8 @@ afterEach(async () => {
   await rm(work, { recursive: true, force: true });
 });
 
-async function configure(cfg: Record<string, unknown>): Promise<void> {
-  await writeFile(join(engineDir, 'config.json'), JSON.stringify(cfg));
-}
-
-async function engineLog(): Promise<{ args: string[]; env: string[] }[]> {
-  try {
-    const text = await readFile(join(engineDir, 'log.ndjson'), 'utf8');
-    return text
-      .trim()
-      .split('\n')
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
-  } catch {
-    return [];
-  }
-}
+const configure = (cfg: Record<string, unknown>) => configureFakeEngine(engineDir, cfg);
+const engineLog = () => fakeEngineLog(engineDir);
 
 function meta(
   over: Partial<RebuildMeta['sep58']> = {},
