@@ -335,6 +335,10 @@ if any, is this `G…` wallet attributed to on this deployment?
 It replaces `GET /api/cli/whoami`, which older CLIs still call; that route now
 answers with a `Deprecation` header naming this one.
 
+### Who verified this code?
+
+`GET /api/v1/verify/{wasmHash}` returns the signed verification records and upgrade checks for one WASM hash. Only signed records decide `status` (`verified`, `mismatched` or `unverified`), and a signed mismatch wins over a verified. `unverifiedReasons` says why when it is not verified. Until a verification source is configured the answer is `unverified` with `registry_not_configured`. When the on-chain source cannot be read, the response is a 503. The response is not cached.
+
 ### Badge
 
 `GET /api/v1/badge/{handle}.svg` (#656) is a "Verified by Signet" badge for a README or

@@ -9,6 +9,7 @@ const PRODUCTION_DIRS = [
   'apps/web/components',
   'apps/web/lib',
   'apps/indexer/src',
+  'apps/verifier/src',
   'packages/sdk/src',
   'packages/types/src',
   'packages/db/src',
