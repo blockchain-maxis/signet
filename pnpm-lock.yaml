@@ -137,6 +137,10 @@ importers:
         version: 3.2.7(@types/node@20.19.41)(jiti@1.21.7)(jsdom@27.4.0(@noble/hashes@2.4.0)(bufferutil@4.1.0)(utf-8-validate@6.0.6))(tsx@4.23.15)
 
   apps/verifier:
+    dependencies:
+      '@signet/spec':
+        specifier: workspace:*
+        version: link:../../packages/spec
     devDependencies:
       '@types/node':
         specifier: ^20.16.0
