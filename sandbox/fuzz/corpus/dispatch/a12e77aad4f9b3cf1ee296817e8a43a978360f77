@@ -6,4 +6,6 @@
 {"version":1,"id":"rb-ok","type":"ledger_rollback","checkpoint":"cp-1"}
 {"version":1,"id":"rb-zero","type":"ledger_rollback","checkpoint":"cp-0"}
 {"version":1,"id":"rb-missing","type":"ledger_rollback","checkpoint":"cp-99"}
+{"version":1,"id":"delete","type":"ledger_apply","entries":[{"key_xdr":"AAAAB5NplsdLfTg8VuwXSFexWSfN0pR4xpCdozK03si2czX+","entry_xdr":null}]}
+{"version":1,"id":"get-deleted","type":"ledger_get","keys_xdr":["AAAAB5NplsdLfTg8VuwXSFexWSfN0pR4xpCdozK03si2czX+","AAAABgAAAAEkVJ0dfCUbS+muuiL8rmRUioX7jeL9k0Y+hV4EQDfLRAAAABQAAAAB"]}
 {"version":1,"id":"bye","type":"shutdown"}

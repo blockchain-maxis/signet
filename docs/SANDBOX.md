@@ -332,20 +332,22 @@ Fast feedback is the point of signet dev, and `cargo` build time is outside
 it, so the targets cover everything else (#638), for a warm fork of a
 registry-sized contract with 20 replays:
 
-| Step                                                           | Target   | Laptop         | CI runner      |
-| -------------------------------------------------------------- | -------- | -------------- | -------------- |
-| swap: back to `base`, build swapped in                         | ≤ 20 ms  | 0.22 ms        | 0.04 ms        |
-| A and B: 20 replays on each side, each from `base`             | ≤ 300 ms | 109 ms         | 13.5 ms        |
-| diff of one call                                               | ≤ 20 ms  | 0.95 ms        | 0.08 ms        |
-| cold start from a cached fork: spawn, handshake, `ledger_open` | ≤ 500 ms | 5.3 ms         | 0.73 ms        |
-| one `claim`, without a trace / with one (#541)                 |          | 3.27 / 4.16 ms | 0.40 / 0.51 ms |
+| Step                                                           | Target   | Laptop (p28)   | CI runner (p30) |
+| -------------------------------------------------------------- | -------- | -------------- | --------------- |
+| swap: back to `base`, build swapped in                         | ≤ 20 ms  | 0.22 ms        | 0.06 ms         |
+| A and B: 20 replays on each side, each from `base`             | ≤ 300 ms | 109 ms         | 19.6 ms         |
+| diff of one call                                               | ≤ 20 ms  | 0.95 ms        | 0.16 ms         |
+| cold start from a cached fork: spawn, handshake, `ledger_open` | ≤ 500 ms | 5.3 ms         | 1.06 ms         |
+| one `claim`, without a trace / with one (#541)                 |          | 3.27 / 4.16 ms | 0.58 / 0.72 ms  |
 
 Measured with `cargo bench -p signet-simulator --bench cycle
---no-default-features --features lane-p28` (medians, through the real binary
-over stdio, on the registry at p28): the laptop is an Intel Core i5-6300U with
-4 threads and 16 GB, rustc 1.97.1; the CI runner is GitHub's `ubuntu-latest`
-(the `sandbox benchmarks` job). The replays mix `count`, `resolve` and
-`claim`. Capturing a trace adds about 27% to a call on both, which is why the reloader asks
+--no-default-features --features <lane>` (medians, through the real binary
+over stdio, on the registry at that lane's protocol). The CI runner is GitHub's
+`ubuntu-latest` (the `sandbox benchmarks` job), on the newest lane in
+`sandbox/simulator/lanes.toml`, now p30 (#1193); its column is the committed
+baseline. The laptop is an Intel Core i5-6300U with 4 threads and 16 GB, rustc
+1.97.1, measured on p28 and not since. The replays mix `count`, `resolve` and
+`claim`. Capturing a trace adds about 26-27% to a call on both, which is why the reloader asks
 for one only when the local UI's Diagram view needs it.
 
 `signet dev --timings=json` writes the same breakdown for a real session to
@@ -554,7 +556,7 @@ There are two ways to run it:
 This repository runs the example on itself (the `sandbox-e2e` CI job, #641):
 signet and signet-simulator built from source, the registry built from
 `packages/contracts/identity-registry`, `signet dev --ci` on
-`sandbox/testdata/registry.bundle.json` with the RPC pointed at a closed
+`sandbox/testdata/registry.bundle.json` (a protocol 30 fork) with the RPC pointed at a closed
 port, then again after a patch to `count`'s return, which must exit 10 with
 `count` failing in the JUnit file.
 
@@ -585,11 +587,58 @@ build against someone's repro. A bundle recorded on a lane this simulator does
 not run exits `11`, and an edited one (its `bundleHash` no longer matches)
 exits `2`. `--stream` writes every call's full results as NDJSON: CI replays
 the committed bundles in `sandbox/fixtures/bundles/` on Linux x64 and arm64,
-macOS arm64 and Windows x64 and checks the streams are byte-identical.
+macOS arm64 and Windows x64 and checks the streams are byte-identical. There
+is one per lane that matters: `registry-count.json` on protocol 28 and
+`registry-count-p30.json` on protocol 30, the protocol the networks run
+(#1191). Both, and `sandbox/testdata/registry.bundle.json` (now p30), are
+written by the CLI's own tests from a recorded testnet fork, with
+`SIGNET_UPDATE_BUNDLES=1 go test ./internal/cmd` in `cli/`.
 
 Fork data is public chain state, but overrides and saved-call arguments are
 whatever you typed; export says so, and the bundle is worth reading before it
 is shared.
+
+### Bundle versions and the canonical form
+
+A bundle's `version` is 1 or 2 (#1194). Version 2 is version 1 plus:
+
+- `report`, required: what the session found, following `ci-report.json`'s
+  `summary`, `replays[]` (with each replay's ledger, function, diff classes,
+  verdict and, for a real transaction, whether the replay was high- or
+  low-fidelity and why), the interface (`spec`) and storage-layout (`layout`)
+  findings, `fail_on` and `result` (`passed` or `failed`). There is no timing
+  and no build log, so the same session always gives the same bytes;
+- `source`, optional: `{ repo, commit, path }` for the local build;
+- `network.name`, when known.
+
+`signet sandbox replay` reads both versions. Writing `report` from `signet dev`
+is #1210 and from the upgrade check #1195; until then export writes version 1.
+A bundle with a field the format does not allow is refused as edited, because
+a field the reader drops is a field the hash would not cover.
+
+A version 2 `bundleHash` is the sha256 of the bundle's canonical form. It is
+computed over the parsed document without its top-level `bundleHash`, never
+over a re-encoding of some typed struct, so any language can reproduce it:
+
+- The input is UTF-8 JSON. Duplicate keys and unpaired surrogate escapes are
+  refused.
+- Object keys are sorted by code point. For UTF-8 that is byte order; it is
+  not JavaScript's default UTF-16 sort.
+- No insignificant whitespace.
+- Strings escape only `"`, `\` and the controls below U+0020: `\b`, `\f`, `\n`,
+  `\r` and `\t`, else `\u00xx` in lowercase hex. There is no HTML escaping,
+  and U+2028 and U+2029 are written as they are.
+- Numbers are written exactly as they appear in the input. A `u64` such as
+  `18446744073709551615` is never rounded through a float, and `1.0` stays
+  `1.0`.
+
+[`sandbox/protocol/check-bundle-hash.mjs`](../sandbox/protocol/check-bundle-hash.mjs)
+implements this in Node, independently of the Go code, and CI runs it over the
+vectors in
+[`sandbox/protocol/testdata/bundle-hash/`](../sandbox/protocol/testdata/bundle-hash/).
+Version 1 hashes came from Go's `encoding/json` re-encoding the typed bundle,
+which turns integer arguments into floats and escapes `<`, `>` and `&`. They are
+kept only so existing version 1 bundles keep verifying.
 
 ## Localnet
 
@@ -705,10 +754,37 @@ exits `10`; `--summary` appends a Markdown table.
 
 The `Sandbox fidelity` workflow runs it nightly against the registry on
 testnet (`count`, `resolve`, and `claim` of a fresh handle as a preview) and
-can be dispatched by hand. Its `ledger_protocol` input runs the local side on
-another lane; on these calls the p28 and p29 hosts agree exactly, so a lane
-the network is not on does not show as a difference here, and a lane the
-simulator lacks fails the run instead.
+can be dispatched by hand. `resolve` of a handle nobody holds returns nothing,
+which is still a valid comparison: the default `aquawolf` is in that state. When
+the repository variable `MAINNET_RPC_URL` is set, the run also compares
+`decimals`, `resolution` and `base` on the Reflector price oracle
+(`CAFJZQWS…34DLN`) on mainnet, and otherwise prints a notice.
+
+Measured on protocol 30 (21 December 2026), local and RPC agree on return
+value, auth and footprint, and the resource fees match to the stroop:
+
+| network | call | local fee | RPC fee | delta |
+| --- | --- | ---: | ---: | ---: |
+| testnet | `count` | 6300 | 6300 | 0 |
+| testnet | `resolve` | 6521 | 6521 | 0 |
+| testnet | `claim` | 1323941 | 1323941 | 0 |
+| mainnet | `decimals` | 6383 | 6383 | 0 |
+| mainnet | `resolution` | 6391 | 6391 | 0 |
+| mainnet | `base` | 6467 | 6467 | 0 |
+
+A fee such as `claim`'s depends on the ledger's state at the time, so compare
+the two columns of one run, not runs with each other.
+
+The `ledger_protocol` input runs the local side on another lane, and a lane the
+simulator lacks fails the run. On this testnet registry, lane 29 no longer
+runs at all: the host cannot build a budget from protocol 30's network
+configuration (`cannot create budget from network configuration`), so the run
+exits `2` before comparing anything. The CLI words that refusal as "has no
+function", which is misleading.
+
+The local side forks once and then reuses its cache. Run against a fresh fork
+(as CI does) before reading a difference as a disagreement: a stale fork shows
+old values, such as a lower `count`.
 
 ## Registry goldens
 
@@ -746,7 +822,7 @@ code instead of the message:
 | `8`   | an approval was rejected                                                                                                                     |                                                                                          |
 | `9`   | the wallet is already linked elsewhere                                                                                                       |                                                                                          |
 | `10`  | a difference: a `--fail-on` class in `signet dev --ci`, a replay that missed its `expect`, a bundle replay or a fidelity check that differs  | a finding, not a failure: read the report                                                |
-| `11`  | the network runs a ledger protocol the simulator has no lane for, or a bundle was recorded on one                                            | upgrade `@signet/cli` (the message says which way)                                       |
+| `11`  | the network runs a ledger protocol the simulator has no lane for, or a bundle was recorded on one (`code: "no_lane"` under `--json`) | if ahead, run `npm install -g @signet/cli@latest` then `signet sandbox doctor`; if behind or a bundle lane mismatch, use an older `@signet/cli` release or set `SIGNET_SIMULATOR_PATH` |
 | `12`  | the contract failed to build                                                                                                                 | the compiler's first error is shown                                                      |
 | `13`  | the simulator itself failed, not a contract call inside it                                                                                   | see [a simulator crash](#a-simulator-crash)                                              |
 | `14`  | the contract's WASM carries no interface spec                                                                                                | build it with `contractspecv0` (the SDK does by default)                                 |
