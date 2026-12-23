@@ -57,7 +57,7 @@ pnpm stack:down   # stop the stack
 Synthetic demo profiles are not seeded into fresh databases. To seed a real on-chain claim into your local database:
 
 1. Deploy any contract to testnet with the `stellar` CLI.
-2. Claim a handle at `/claim` on testnet.
+2. Claim a handle on testnet, from the landing page's claim section (`/#claim`).
 3. Run:
    ```bash
    pnpm dev:seed --handle <your-handle>
@@ -88,6 +88,12 @@ is merged.** Prefer scoping to the package you changed for a faster loop.
 | Test | `pnpm test` | `pnpm --filter @signet/web test` | `cargo test --locked --manifest-path sandbox/Cargo.toml` |
 | Build | `pnpm build` | `pnpm --filter @signet/web build` | `cargo build --release --locked --manifest-path sandbox/Cargo.toml` |
 | Format check | `make check-fmt` | — | `cargo fmt --all --check --manifest-path sandbox/Cargo.toml` |
+
+**Preview deployments** run the read-only `@remote` Playwright subset via
+`.github/workflows/preview-e2e.yml` whenever Vercel posts a successful `Preview`
+deployment status. To run the same read-only checks locally against any deployed
+URL (skipping the local `webServer` and `globalSetup`), pass `E2E_BASE_URL`:
+`E2E_BASE_URL=https://signet-web-pearl.vercel.app pnpm --filter @signet/web exec playwright test --grep @remote`.
 
 Those `pnpm` commands only cover the TypeScript workspace. **The CLI (`cli/`,
 Go), the sandbox simulator (`sandbox/`, Rust) and the Soroban contracts

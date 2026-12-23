@@ -17,6 +17,7 @@ import { ALLOW_HTTP, SOROBAN_RPC_URL, STELLAR_NETWORK } from '../chain.ts';
 import { classifySpecError, withFlattenedViews, type SpecFailure } from '../contract-overview.ts';
 import { logger } from '../logger.ts';
 import { PrismaSpecCache, SPEC_SCHEMA_VERSION, isStale } from './spec-store.ts';
+import { timed } from './timing.ts';
 
 /** Deadline for the whole interface resolution, so a slow RPC cannot stall the page. */
 const RESOLVE_TIMEOUT_MS = 6_000;
@@ -115,9 +116,16 @@ export interface ContractSpecDeps {
  * @param deps - test seams; defaults are the real resolver and caches.
  * @returns the spec with its source, or a serialisable failure. Never throws.
  */
-export async function loadContractSpec(
+export function loadContractSpec(
   request: ContractSpecRequest,
   deps: ContractSpecDeps = {},
+): Promise<ContractSpecResult> {
+  return timed('contract.spec', () => readContractSpec(request, deps));
+}
+
+async function readContractSpec(
+  request: ContractSpecRequest,
+  deps: ContractSpecDeps,
 ): Promise<ContractSpecResult> {
   const start = Date.now();
   let decodeFailedLogged = false;

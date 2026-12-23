@@ -7,6 +7,8 @@ export function staticRoutes(now: Date, base = appUrl()): MetadataRoute.Sitemap 
   return [
     { url: `${base}/`, lastModified: now, priority: 1 },
     { url: `${base}/handles`, lastModified: now, priority: 0.8 },
+    { url: `${base}/verify`, lastModified: now, priority: 0.8 },
+    { url: `${base}/evidence`, lastModified: now, priority: 0.7 },
     { url: `${base}/how-it-works`, lastModified: now, priority: 0.7 },
     { url: `${base}/docs`, lastModified: now, priority: 0.5 },
   ];

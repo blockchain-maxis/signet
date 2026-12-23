@@ -51,6 +51,7 @@ import {
 } from './server/contract-cache.ts';
 import { xdr, StrKey } from '@stellar/stellar-sdk';
 import { logger } from './logger.ts';
+import { timed } from './server/timing.ts';
 
 /** A contract attributed to a handle, ready to render. */
 export interface AttributedContract {
@@ -492,5 +493,5 @@ export async function attributeContractWithDeps(
  */
 export const attributeContract = cache(
   (handle: string, address: string): Promise<Attribution> =>
-    attributeContractWithDeps(handle, address),
+    timed('contract.attribution', () => attributeContractWithDeps(handle, address)),
 );

@@ -5,7 +5,8 @@ name: Sandbox fidelity
 # through RPC simulateTransaction, compared on return value, auth, footprint
 # and resource fee (within 10%). Nightly, not per change, because it depends
 # on testnet. A difference fails the run and is in its summary; nothing is
-# opened automatically.
+# opened automatically. When the repository variable MAINNET_RPC_URL is set,
+# read-only calls on one mainnet Wasm contract are compared too.
 
 on:
   schedule:
@@ -30,7 +31,7 @@ concurrency:
 
 jobs:
   fidelity:
-    name: local host vs simulateTransaction (testnet)
+    name: local host vs simulateTransaction
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -72,4 +73,26 @@ jobs:
             --call count \
             --call "resolve={\"handle\":\"$RESOLVE_HANDLE\"}" \
             --call "claim={\"handle\":\"$handle\",\"wallet\":\"GCRRSYF5JBFPXHN5DCG65A4J3MUYE53QMQ4XMXZ3CNKWFJIJJTGMH6MZ\"}" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+      # The Reflector price oracle (external CEX and DEX feed): a Wasm
+      # contract, not a Stellar Asset Contract, widely used, and these three
+      # functions only read. Nothing is signed or submitted.
+      - name: Compare on mainnet
+        if: ${{ !cancelled() }}
+        working-directory: cli
+        env:
+          SIGNET_SIMULATOR_PATH: ${{ github.workspace }}/sandbox/target/debug/signet-simulator
+          SIGNET_SIMULATOR_TIMEOUT: 180s
+          MAINNET_RPC_URL: ${{ vars.MAINNET_RPC_URL }}
+        run: |
+          if [ -z "${MAINNET_RPC_URL:-}" ]; then
+            echo "::notice::MAINNET_RPC_URL is not set: mainnet was not compared"
+            exit 0
+          fi
+          go run ./cmd/signet sandbox fidelity CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN \
+            --network mainnet --rpc-url "$MAINNET_RPC_URL" \
+            --call decimals \
+            --call resolution \
+            --call base \
             --summary "$GITHUB_STEP_SUMMARY"

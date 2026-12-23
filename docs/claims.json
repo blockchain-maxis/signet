@@ -1,0 +1,50 @@
+[
+  {
+    "id": "contract-registry-testnet-id",
+    "doc": "README.md",
+    "text": "CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN",
+    "kind": "contract",
+    "network": "testnet",
+    "contractId": "CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN"
+  },
+  {
+    "id": "contract-registry-testnet-wasm-hash",
+    "doc": "CHANGELOG.md",
+    "text": "936996c74b7d383c56ec174857b15927cdd29478c6909da332b4dec8b67335fe",
+    "kind": "contract",
+    "network": "testnet",
+    "contractId": "CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN",
+    "wasmHash": "936996c74b7d383c56ec174857b15927cdd29478c6909da332b4dec8b67335fe"
+  },
+  {
+    "id": "signet-live-url",
+    "doc": "README.md",
+    "text": "https://signet-web-pearl.vercel.app",
+    "kind": "url",
+    "url": "https://signet-web-pearl.vercel.app",
+    "status": 200
+  },
+  {
+    "id": "cli-not-on-npm",
+    "doc": "README.md",
+    "text": "Not published to npm yet",
+    "kind": "npm",
+    "package": "@signet/cli",
+    "present": false
+  },
+  {
+    "id": "sdk-not-on-npm",
+    "doc": "README.md",
+    "kind": "npm",
+    "package": "@signet/sdk",
+    "present": false
+  },
+  {
+    "id": "judge-quickstart-verify-url",
+    "doc": "docs/JUDGE_QUICKSTART.md",
+    "text": "https://signet-web-pearl.vercel.app/verify",
+    "kind": "url",
+    "url": "https://signet-web-pearl.vercel.app/verify",
+    "status": 200
+  }
+]
