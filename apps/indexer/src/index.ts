@@ -1,3 +1,4 @@
+import { scopedId } from './cursor-id';
 import { writeFile } from 'node:fs/promises';
 import { loadConfig } from './config.js';
 import { logger, setLogLevel } from './logger.js';
@@ -82,9 +83,9 @@ async function tick(
         : undefined,
     saveCursor: async (highestLedger) => {
       await prisma.indexerCursor.upsert({
-        where: { id: 'main' },
+        where: { id: scopedId(config.network, 'main') },
         update: { lastLedger: highestLedger },
-        create: { id: 'main', lastLedger: highestLedger },
+        create: { id: scopedId(config.network, 'main'), lastLedger: highestLedger },
       });
     },
     heartbeat: prisma.indexerHeartbeat,
