@@ -15,7 +15,7 @@ func post(t *testing.T, url, body string) (int, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	reply, _ := io.ReadAll(res.Body)
 	return res.StatusCode, string(reply)
 }

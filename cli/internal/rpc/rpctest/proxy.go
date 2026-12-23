@@ -47,7 +47,7 @@ func Recorder(upstream string, out io.Writer) http.Handler {
 			http.Error(w, err.Error(), http.StatusBadGateway)
 			return
 		}
-		defer res.Body.Close()
+		defer func() { _ = res.Body.Close() }()
 		reply, err := io.ReadAll(res.Body)
 		if err != nil || res.StatusCode != http.StatusOK || !json.Valid(reply) {
 			http.Error(w, "upstream failed", http.StatusBadGateway)
