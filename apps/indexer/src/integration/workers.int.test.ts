@@ -8,6 +8,7 @@ import { runDeploymentWorker } from '../workers/deployment.js';
 import { runInvocationsWorker, type SorobanInvocationsRpc } from '../workers/invocations.js';
 import { runActivityWorker } from '../workers/activity.js';
 import { runPruningWorker } from '../workers/prune.js';
+import { advisoryLock, singleConnectionUrl, withTickLock } from '../run-once.js';
 import type { ReadExecutable } from '../contract-executable.js';
 
 const dbUrl = process.env.INDEXER_TEST_DATABASE_URL;
@@ -440,5 +441,45 @@ test('Indexer workers integration with real migrated Postgres', { skip: !shouldR
       where: { id: recentSnapshot.id },
     });
     assert.ok(recentSnapRow, 'Recent snapshot must remain');
+  });
+
+  await t.test('two concurrent ticks: exactly one runs its workers', async () => {
+    // Two clients with one connection each, as two indexer processes have.
+    const client = () =>
+      new PrismaClient({
+        datasources: { db: { url: singleConnectionUrl(dbUrl!) } },
+        log: ['error'],
+      });
+    const clients = [client(), client()] as const;
+    let ran = 0;
+    let finishFirst!: () => void;
+    const held = new Promise<void>((resolve) => (finishFirst = resolve));
+    let started!: () => void;
+    const firstStarted = new Promise<void>((resolve) => (started = resolve));
+    try {
+      const first = withTickLock(advisoryLock(clients[0]), async () => {
+        ran += 1;
+        started();
+        await held;
+      });
+      await firstStarted;
+      const second = await withTickLock(advisoryLock(clients[1]), async () => {
+        ran += 1;
+      });
+      finishFirst();
+      assert.deepEqual(second, { skipped: true });
+      assert.equal((await first).skipped, false);
+      assert.equal(ran, 1);
+
+      // Released afterwards, so the next tick runs.
+      const third = await withTickLock(advisoryLock(clients[1]), async () => {
+        ran += 1;
+      });
+      assert.equal(third.skipped, false);
+      assert.equal(ran, 2);
+    } finally {
+      finishFirst();
+      await Promise.all(clients.map((c) => c.$disconnect()));
+    }
   });
 });
