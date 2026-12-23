@@ -125,7 +125,55 @@ The **executable-refresh** worker ensures contracts have their current WASM hash
 - On each tick, it queries `Contract` rows where `wasmHashCheckedAt` is `null` (backfill) or older than `INDEXER_EXECUTABLE_REFRESH_MS` (default 6h).
 - Instance keys are batched in calls to Soroban RPC `getLedgerEntries` with at most 100 keys per request.
 - When an updated WASM hash is detected, it logs `deployments.wasmChanged` (`{ contract, from, to }`), updates `Contract.wasmHash`, and upserts a `ContractWasmVersion` history row (`observedLedger` records the RPC tip when the hash was noticed).
+- Before writing that row it tries to find **who upgraded the contract**; see [Upgrade attribution](#upgrade-attribution) below.
 - When an instance is archived or missing from the RPC, the previous hash is preserved and `wasmHashCheckedAt` is bumped so the worker does not get stuck in a tight retry loop.
+
+#### Upgrade attribution
+
+Each `ContractWasmVersion` row can say which transaction put that code there: `upgradeTxHash`, `upgradeLedger`, `upgradedBy` (the transaction's source account) and `attribution`. The four are set together or not at all.
+
+- **`attribution = 'deploy'`.** The first row, written at discovery, is the deployed code. It carries the deploy transaction and the deployer, the same `deployTxHash` and `deployerPubkey` as the `Contract` row.
+- **`attribution = 'invocation'`.** When the refresh worker sees a new hash, it looks for the upgrade among the transactions the invocations worker already captured:
+  1. It takes the contract's successful `ContractInvocation` rows created since the previous `wasmHashCheckedAt` whose `changed` keys include the instance entry (`new Contract(address).getFootprint()`), newest first, at most 10.
+  2. It fetches each with `getTransaction` and reads the instance entry from the result meta, before and after the transaction.
+  3. The first candidate whose executable was **not** the new hash before and **is** after supplies the fields.
+  - A key match alone is not enough: instance-storage writes touch the same entry. Checking the "after" side alone is not enough either, since a storage write made after the upgrade also leaves the new hash in place.
+- **Otherwise the fields stay null; they are never guessed.** The version row is still written. This happens when:
+  - no candidate confirms (`executableRefresh.upgradeUnattributed`);
+  - a candidate's `getTransaction` fails or comes back `NOT_FOUND`. The search stops there, because a newer transaction that can't be read could be the upgrade (`executableRefresh.attributionFailed`).
+
+Blind spots. An upgrade stays unattributed when:
+- **its transaction was never captured.** Invocations are found through events (`workers/invocations.ts`), so an upgrade transaction that emits no event for the contract has no `ContractInvocation` row. The same goes for every upgrade while `INDEXER_CAPTURE_INVOCATIONS` is off.
+- **its transaction is older than the RPC's retention** when the refresh runs.
+- **it was captured only after the refresh saw the new hash.** The invocations worker runs earlier in the same tick, so this needs it to be behind.
+
+Rows written before #1233 keep null fields.
+### Daily usage (`ContractUsageDaily`)
+
+`ContractInvocation` rows do not last: each contract keeps only its newest `INDEXER_INVOCATIONS_MAX_PER_CONTRACT` (1,000 by default). So counts "over time" (the grant-reviewer evidence, #1172) come from `ContractUsageDaily`, one row per contract and UTC day. Each row holds:
+- `invocations`: distinct transactions;
+- `failedInvocations`;
+- `distinctSourceAccounts`;
+- `firstLedger` and `lastLedger`;
+- `partial`.
+
+**How it is filled:**
+- **Each activity run.** The activity worker recomputes every day the contract still has rows for, whole, from those rows. Days whose numbers would not change are not written.
+- **Before pruning.** The prune worker rolls a contract up **just before** it deletes that contract's rows over the cap, so a day is never pruned before it is rolled up. This matters because the activity worker skips a contract with a fresh snapshot, and runs before the invocations worker in each tick. If that roll-up fails, the contract's rows are left for the next pass (`prune.usageRollupFailed`).
+- **Merging with what is stored.** A recomputed day is merged with the stored one: counts and `lastLedger` keep the larger value, `firstLedger` the smaller. A day whose oldest rows have been pruned therefore keeps the counts it had while they existed, instead of shrinking. Rerunning on the same rows writes nothing.
+
+**`partial` days.** A day is `partial`, so its counts are a lower bound, when:
+- it is today;
+- it is the contract's first captured day (capture began during it, or before);
+- a `ContractInvocationGap` may fall inside it. Ledgers don't map to days exactly, so a day's ledgers are taken to run from after the previous captured day's last ledger to before the next one's first, and a gap between two days marks both.
+
+**Limits:**
+- `distinctSourceAccounts` counts **transaction source accounts**. Calls a relayer submits for its users count once, as the relayer.
+- Only captured calls are counted. Invocations are found through events (`workers/invocations.ts`), so a call that emits no event for the contract is missed. So is every call while `INDEXER_CAPTURE_INVOCATIONS=false`.
+- **A fee-bumped transaction is not captured at all today.** The invocations worker cannot read a fee-bump envelope, and skips it as `invocations.malformedTxStructure`. Its calls are not counted.
+- A `partial` day is a lower bound. So is any day before the table existed: it starts from the rows still stored when it is first filled.
+
+The rows are never pruned by the other retention settings. `INDEXER_USAGE_RETENTION_DAYS` (default `0`, keep them all) sets how many days to keep.
 
 ---
 
@@ -284,15 +332,51 @@ requires a restart.
 | `INDEXER_EVENT_WINDOW_LEDGERS` | `8000`                                                      | Cold-start lookback, in ledgers. Must be an integer of at least `1`. Larger values silently under-scan against the public RPC (see §Cold start).                                                   |
 | `INDEXER_OPERATIONS_RETENTION_DAYS` | `90`                                                   | Maximum age in days for indexed `Operation` rows, and for `ContractInvocationGap` rows by `detectedAt` (§1). `0` disables pruning and retains indefinitely. Must be an integer of at least `0`. |
 | `INDEXER_SNAPSHOTS_RETENTION_DAYS`  | `30`                                                   | Maximum age in days for `ContractSnapshot` rows. `0` disables pruning and retains indefinitely. Must be an integer of at least `0`.                                                                |
+| `INDEXER_USAGE_RETENTION_DAYS`      | `0`                                                    | Days of `ContractUsageDaily` rows to keep. `0` (the default) keeps them all; no other retention setting prunes them.                                                                               |
 | `INDEXER_CAPTURE_INVOCATIONS`       | `true`                                                 | When `false`, disables the invocations worker and skips `ContractInvocation` indexing.                                                                                                            |
 | `INDEXER_INVOCATIONS_MAX_PER_CONTRACT` | `1000`                                              | Cap on the number of `ContractInvocation` rows kept per contract. Must be an integer of at least `1` (see [#965](https://github.com/blockchain-maxis/signet/issues/965)).                           |
 | `INDEXER_PRUNE_INTERVAL_MS`         | `3600000`                                              | Interval between background pruning passes in milliseconds (default: 1h). Must be an integer of at least `60000` (1 min).                                                                         |
 | `INDEXER_EXECUTABLE_REFRESH_MS`     | `21600000`                                             | Interval between executable refresh passes in milliseconds (default: 6h). Must be an integer of at least `60000` (1 min).                                                                         |
 | `INDEXER_LIVENESS_FILE`             | `/tmp/indexer-alive`                                   | File path written at the end of every tick, whose mtime is read by Docker `HEALTHCHECK`.                                                                                                           |
+| `INDEXER_LIVENESS_MAX_AGE_MS`       | `120000`                                               | How long without a finished tick before the indexer counts as unhealthy, for the Docker `HEALTHCHECK` and `GET /healthz`. Must be an integer of at least `1000`.                                |
+| `INDEXER_METRICS_PORT`              | unset (off)                                            | Port for the opt-in [metrics endpoint](#metrics): `GET /metrics` and `GET /healthz`. `0` picks a free port. Must be an integer from `0` to `65535`.                                             |
+| `INDEXER_METRICS_HOST`              | `127.0.0.1`                                            | Address the metrics endpoint binds to. Set `0.0.0.0` only where a scraper on another host needs it and the port is not public.                                                                |
 
 > The indexer reads `INDEXER_HORIZON_URL` / `INDEXER_RPC_URL`, **not** the
 > `STELLAR_HORIZON_URL` / `SOROBAN_RPC_URL` pair used by the web app and the deploy
 > script. Setting only the latter leaves the indexer silently pointed at testnet.
+
+### Metrics
+
+The `tick.summary` line ([§5](#5-reading-the-logs)) needs a log pipeline before it can be
+graphed or alerted on. Where there is none, set `INDEXER_METRICS_PORT` and the indexer serves
+the same numbers from `node:http` (no extra dependency), bound to `INDEXER_METRICS_HOST`:
+
+- `GET /metrics`: the Prometheus text format (`text/plain; version=0.0.4`).
+- `GET /healthz`: `200` when the last tick finished within `INDEXER_LIVENESS_MAX_AGE_MS`,
+  `503` before the first tick and once one is overdue. The body is
+  `{"ok","lastTickAgeMs","maxAgeMs"}`. Like the liveness file, it says the loop is turning,
+  not that the workers succeeded.
+
+Everything is in memory and starts from zero on a restart. With the endpoint off nothing is
+counted, and the extra cursor-lag read below is not made.
+
+| Metric                                                     | Type    | Meaning                                                                                                             |
+| ---------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| `signet_indexer_ticks_total`                               | counter | Ticks finished.                                                                                                     |
+| `signet_indexer_tick_duration_seconds`                     | gauge   | How long the last tick took (`durationMs` of `tick.summary`).                                                       |
+| `signet_indexer_last_tick_timestamp_seconds`               | gauge   | Unix time the last tick finished. `time() - this` is the staleness `/healthz` checks.                              |
+| `signet_indexer_<count>_total`                             | counter | One per `tick.summary` count, summed over ticks: `wallets_scanned`, `events_decoded`, `contracts_found`, `wallets_stopped`, `ops_upserted`, `invocations_upserted`, `gaps_recorded`, `snapshots_written`, `wasm_changed`, `ops_pruned`, `snapshots_pruned`, `invocations_pruned`, `pairings_pruned`, `gaps_pruned`. |
+| `signet_indexer_worker_failures_total{worker}`             | counter | Calls of each worker that threw (`worker.failed`), `0` for every worker that ran. `worker="cursor"` is the save of the `main` cursor. |
+| `signet_indexer_worker_last_success_timestamp_seconds{worker}` | gauge | Unix time each worker last finished without throwing.                                                             |
+| `signet_indexer_cursor_lag_ledgers{cursor}`                | gauge   | Soroban RPC's latest ledger minus each `IndexerCursor.lastLedger`, read after every tick. A failed read logs `metrics.cursorLagFailed` and keeps the last values. |
+
+Good first alerts: `time() - signet_indexer_last_tick_timestamp_seconds > 120`,
+`increase(signet_indexer_worker_failures_total[15m]) > 0`, and a
+`signet_indexer_cursor_lag_ledgers` that keeps growing.
+
+The endpoint has no authentication. Keep it on `127.0.0.1`, or on a private network that
+only the scraper can reach. The Dockerfile leaves `EXPOSE` commented out for that reason.
 
 ---
 
@@ -324,6 +408,33 @@ A healthy first minute looks like this:
 {"ts":"…","lvl":"info","msg":"db.connected"}
 {"ts":"…","lvl":"info","msg":"tick.summary","walletsScanned":0,"eventsDecoded":0,"contractsFound":0,"opsUpserted":0,"snapshotsWritten":0,"failedWorkers":[],"durationMs":1841}
 ```
+
+### Scheduled one-shot
+
+`pnpm --filter @signet/indexer tick:once` (which sets `INDEXER_RUN_ONCE` to `true`) connects, runs one
+tick, refreshes liveness, disconnects and exits: `0` when `failedWorkers` on `tick.summary`
+is empty, `1` otherwise. There is no idle loop. Pruning runs on every one-shot, because
+nothing remembers the last pass.
+
+Every tick, in both modes, takes a Postgres advisory lock, so a scheduled run cannot
+overlap a container or another run. When another process holds it the tick is skipped with
+`tick.lockHeld`, and a one-shot exits `0`. The lock belongs to a database session: use a
+direct or session-mode connection string, not a transaction-mode pooler.
+
+`.github/workflows/indexer-tick.yml` runs this every 10 minutes while there is no container
+host. It is a fallback, not a replacement for one: GitHub's cron is best-effort and can be
+late. To turn it on, set:
+
+| kind | name | value |
+| --- | --- | --- |
+| repository variable | `INDEXER_CRON_ENABLED` | `true` |
+| `production` environment secret | `DATABASE_URL` | the production database |
+| secret, optional | `INDEXER_HORIZON_URL`, `INDEXER_RPC_URL` | default: public testnet |
+| variable, optional | `INDEXER_NETWORK`, `INDEXER_REGISTRY_CONTRACT_ID`, `INDEXER_EVENT_WINDOW_LEDGERS`, `INDEXER_LOG_LEVEL` | default: see §3 |
+
+On the web side, `INDEXER_STALE_AFTER_MS` must exceed the cron interval plus a tick, or
+health will flap. The default of 10 minutes equals the interval, so raise it, for example to
+`1800000` (30 minutes).
 
 ### In Docker
 
@@ -430,14 +541,23 @@ worker deleted.
 | `executableRefresh.rpcFailed`                      | **error**                     | Soroban RPC `getLedgerEntries` batch call failed during executable refresh. Remaining batches still run.                                                                       | Isolated → ignore. Repeating → Soroban RPC issue.                                                                       |
 | `executableRefresh.contractFailed`                 | **error**                     | Failed to persist updated WASM hash or bump check timestamp for a contract in the database.                                                                                    | Database connectivity or constraint failure. Contract retried next tick.                                                |
 | `executableRefresh.invalidAddress`                 | **warn**                      | Contract address could not be parsed into a `ContractData` ledger key.                                                                                                          | Check contract address format in database.                                                                              |
+| `executableRefresh.attributionFailed`              | **warn**                      | Looking up who upgraded a contract failed: a candidate `getTransaction` threw or was not `SUCCESS`, or the candidate query failed. Carries `contract`, `txHash`.                | The version row is still written, unattributed. Repeating → Soroban RPC issue.                                          |
+| `executableRefresh.upgradeUnattributed`            | info                          | A new hash was recorded but no captured transaction confirmed the upgrade. Carries `contract`, `to`, `candidates`.                                                              | Expected for upgrades with no event for the contract (§1, Upgrade attribution).                                         |
+| `executableRefresh.metaUndecodable`                | debug                         | A candidate transaction's result meta did not decode; it is skipped.                                                                                                            | None.                                                                                                                   |
 | `prune.summary`                                    | info                          | Retention cleanup completed. Carries `opsPruned`, `snapshotsPruned`, `invocationsPruned`, `pairingsPruned`, `gapsPruned`.                                                      | Informational. Confirms pruning is maintaining table retention bounds.                                                  |
 | `prune.operations_failed`                          | **error**                     | Deleting expired `Operation` records past retention cutoff failed.                                                                                                             | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.snapshots_failed`                           | **error**                     | Deleting expired `ContractSnapshot` records past retention cutoff failed.                                                                                                      | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.invocations_failed`                         | **error**                     | Deleting excess `Invocation` records exceeding per-contract cap failed.                                                                                                        | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.pairings_failed`                            | **error**                     | Deleting expired unlinked pairings failed.                                                                                                                                     | Check database connectivity and permissions. Retries next tick.                                                         |
 | `prune.gaps_failed`                                | **error**                     | Deleting `ContractInvocationGap` rows detected before the operations retention cutoff failed.                                                                                  | Check database connectivity and permissions. Retries next tick.                                                         |
+| `prune.usageRollupFailed`                          | **warn**                      | Rolling a contract up into `ContractUsageDaily` failed just before its rows over the cap were to be deleted, so **none of its rows were deleted**. Carries `contractId`.       | Self-heals next pass. Repeating → database issue.                                                                       |
+| `prune.usage_failed`                               | **error**                     | Deleting `ContractUsageDaily` days past `INDEXER_USAGE_RETENTION_DAYS` failed.                                                                                                 | Retried next pass.                                                                                                      |
 | `liveness.writeFailed`                             | **warn**                      | Writing liveness heartbeat file (`INDEXER_LIVENESS_FILE`) failed. Indexing continues unaffected.                                                                                | Check write permissions and available disk space at the configured path.                                                |
+| `metrics.listening`                                | info                          | The [metrics endpoint](#metrics) is serving; fields `host`, `port`.                                                                                                             | —                                                                                                                       |
+| `metrics.cursorLagFailed`                          | **warn**                      | Reading the latest ledger or the cursors for `signet_indexer_cursor_lag_ledgers` failed. The previous values stay.                                                             | Same causes as a failing attestation worker: Soroban RPC or the database.                                              |
+| `metrics.closeFailed`                              | **warn**                      | Closing the metrics endpoint at shutdown failed. Shutdown continues.                                                                                                            | —                                                                                                                       |
 | `activity.storeFailed` | **warn** | Reading invocations or writing the snapshot failed for one contract; **nothing is written** for it this tick. | Self-heals next tick; persistent means a database problem. |
+| `activity.usageFailed` | **warn** | The daily usage roll-up failed for one contract; its snapshot was still written.                              | Self-heals: the next run, or the prune worker before it deletes, rolls the contract up again. |
 | `worker.failed`                                    | **error**                     | A worker threw. Carries `worker` and `error`. It counts as zero this tick and is named in `failedWorkers`; the workers after it still run.                                     | Read `error`. It clears when the cause does; a repeat with no outage behind it is a bug.                                |
 | `tick.pendingCheckFailed`                          | **warn**                      | The check for a just-linked wallet, made every 2 s between ticks, could not query the database. The sleep carries on.                                                          | Isolated → ignore. Repeating → the database is unreachable; the next tick says so too.                                  |
 | `tick.error`                                       | **error**                     | Something outside the workers threw and the tick was abandoned; the loop continues. A worker's own failure is `worker.failed`, not this.                                       | Read the `error` field; persistent → restart.                                                                           |
@@ -493,6 +613,18 @@ both.
 ---
 
 ## 6. Troubleshooting
+
+Start with the status command (reads Prisma and Soroban RPC only):
+
+```bash
+pnpm --filter @signet/indexer status          # human-readable
+pnpm --filter @signet/indexer status --json   # for scripts
+docker exec <container> pnpm --filter @signet/indexer status
+```
+
+Exit codes: `0` healthy, `1` `tick` stale beyond `INDEXER_STALE_AFTER_MS` (default 10 min),
+`2` a worker is failing (`lastFailureAt` newer than `lastSuccessAt`), `3` an event cursor
+is outside the RPC's retention window.
 
 | Symptom                                                                                                     | Cause                                                                                                                                                             | Fix                                                                                                                                                                                                           |
 | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
