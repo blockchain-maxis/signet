@@ -1,0 +1,51 @@
+name: Preview E2E
+
+# Runs the read-only (@remote) Playwright suite against each successful Vercel
+# preview deployment so real env vars, CSP, RPC and CDN behaviour are checked
+# before merge. Posts nothing to the PR beyond this check run.
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  preview-e2e:
+    name: Preview read-only e2e (@remote)
+    runs-on: ubuntu-latest
+    if: >-
+      github.event.deployment_status.state == 'success' &&
+      startsWith(github.event.deployment_status.environment, 'Preview')
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --filter @signet/web...
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @signet/web exec playwright install --with-deps chromium
+
+      - name: Run read-only @remote specs against preview
+        run: pnpm --filter @signet/web exec playwright test --grep @remote
+        env:
+          E2E_BASE_URL: ${{ github.event.deployment_status.target_url }}
+          # Optional Vercel Protection Bypass for Automation secret; sent as
+          # `x-vercel-protection-bypass` by apps/web/playwright.config.ts:
+          # https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: preview-playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
