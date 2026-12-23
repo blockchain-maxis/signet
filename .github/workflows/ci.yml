@@ -113,6 +113,12 @@ jobs:
       - name: Check contract error sync
         run: node scripts/check-contract-errors.mjs
 
+      # Fails when packages/contracts/attestation-registry/reasons.json,
+      # packages/types/src/attestation-reasons.ts, and REASONS.md drift apart,
+      # or when a frozen reason code's slug changes.
+      - name: Check attestation reason-code sync
+        run: node scripts/check-attestation-reasons.mjs
+
       # Fails when the generated Go mirror of WALLET_SOURCES
       # (packages/types/generated/wallet_source.go) drifts from its TypeScript
       # source of truth (packages/types/src/wallet-source.ts). No Go toolchain
