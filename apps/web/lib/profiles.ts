@@ -67,24 +67,50 @@ export type Operation = {
 export { isValidHandle };
 
 /**
+ * A handle lookup, and whether every layer it asked gave an answer.
+ *
+ * `answered` is what lets the profile route remember a result across requests
+ * (#1119, `./profile-cache.ts`): a binding the database or the registry
+ * returned, or the registry saying "unbound", is an answer. A lookup that fell
+ * through an unavailable layer is not: the database threw, the RPC was
+ * unreachable or returned an error, or the registry is not configured. Its
+ * result is still served, but it must not be remembered, or an outage would
+ * outlive its cause.
+ */
+export interface ProfileResolution {
+  profile: Profile | null;
+  answered: boolean;
+}
+
+/**
  * Resolve a handle's profile with an optional injected database seam, so the
  * released-handle rule is testable without Postgres.
  */
+export async function resolveProfileWithDeps(
+  handle: string,
+  deps: ProfileDeps = {},
+): Promise<ProfileResolution> {
+  if (!isValidHandle(handle)) return { profile: null, answered: true };
+  // Prefer the database (indexer-synced bindings, plus the off-chain display
+  // fields the other layers can't supply) when one is configured. No DB, or no
+  // live profile in it, falls through to the chain layer for a released handle.
+  const fromDb = await timed('handle.db', () => lookupDbProfile(handle, deps.db));
+  if (fromDb.profile) return fromDb;
+  // A handle can be bound on-chain long before the indexer syncs it into the
+  // database — or with no database at all. Ask the registry directly so it
+  // renders instead of 404ing.
+  const fromChain = await timed('handle.chain', () => lookupChainProfile(handle));
+  // A chain answer reached because the database failed lacks the display
+  // fields the database would have supplied, so it is not an answer either.
+  return { profile: fromChain.profile, answered: fromDb.answered && fromChain.answered };
+}
+
+/** `resolveProfileWithDeps` without the provenance: the profile, or null. */
 export async function getProfileWithDeps(
   handle: string,
   deps: ProfileDeps = {},
 ): Promise<Profile | null> {
-  if (!isValidHandle(handle)) return null;
-  // Prefer the database (indexer-synced bindings, plus the off-chain display
-  // fields the other layers can't supply) when one is configured.
-  // `safeDbProfile` returns null whenever there's no DB or no live profile, so
-  // this falls through to the chain layer for a released handle.
-  const fromDb = await timed('handle.db', () => safeDbProfile(handle, deps.db));
-  if (fromDb) return fromDb;
-  // A handle can be bound on-chain long before the indexer syncs it into the
-  // database — or with no database at all. Ask the registry directly so it
-  // renders instead of 404ing.
-  return timed('handle.chain', () => safeChainProfile(handle));
+  return (await resolveProfileWithDeps(handle, deps)).profile;
 }
 
 /**
@@ -167,7 +193,11 @@ export function liveProfileWhere(handle: string) {
  * Postgres.
  */
 export interface ProfilesDb {
-  /** The live profile at `handle`, or null when the database has none. */
+  /**
+   * The live profile at `handle`, or null when the database has none or none
+   * is configured. The one method that throws on a failed query, so a caller
+   * can tell an outage from "no row"; `safeDbProfile` turns that into null.
+   */
   findProfile: (handle: string) => Promise<Profile | null>;
   /** Every handle in the database whose profile is live. */
   listHandles: () => Promise<string[]>;
@@ -392,33 +422,40 @@ export async function safeDbProfile(
   db: ProfilesDb = defaultProfilesDb,
 ): Promise<Profile | null> {
   if (!isValidHandle(handle)) return null;
+  return (await lookupDbProfile(handle, db)).profile;
+}
+
+/** The database layer of `resolveProfileWithDeps`: a failed query is no answer. */
+async function lookupDbProfile(
+  handle: string,
+  db: ProfilesDb = defaultProfilesDb,
+): Promise<ProfileResolution> {
   try {
-    return await db.findProfile(handle.toLowerCase());
+    return { profile: await db.findProfile(handle.toLowerCase()), answered: true };
   } catch {
-    return null;
+    return { profile: null, answered: false };
   }
 }
 
-/** Prisma implementation of `ProfilesDb.findProfile`; live profiles only. */
+/**
+ * Prisma implementation of `ProfilesDb.findProfile`; live profiles only. Throws
+ * when the database is configured but the query fails.
+ */
 async function dbFindProfile(handle: string): Promise<Profile | null> {
   if (!process.env.DATABASE_URL) return null;
-  try {
-    const { prisma } = await import('@signet/db');
-    const row = await prisma.profile.findFirst({
-      where: liveProfileWhere(handle),
-      include: { wallets: { where: { isPrimary: true, source: 'onchain' }, take: 1 } },
-    });
-    if (!row) return null;
-    return {
-      name: row.displayName ?? row.handle,
-      wallet: row.wallets[0]?.pubkey ?? '',
-      bio: row.bio ?? '',
-      joined: row.createdAt.toISOString().slice(0, 10),
-      source: 'database',
-    };
-  } catch {
-    return null;
-  }
+  const { prisma } = await import('@signet/db');
+  const row = await prisma.profile.findFirst({
+    where: liveProfileWhere(handle),
+    include: { wallets: { where: { isPrimary: true, source: 'onchain' }, take: 1 } },
+  });
+  if (!row) return null;
+  return {
+    name: row.displayName ?? row.handle,
+    wallet: row.wallets[0]?.pubkey ?? '',
+    bio: row.bio ?? '',
+    joined: row.createdAt.toISOString().slice(0, 10),
+    source: 'database',
+  };
 }
 
 /** Prisma implementation of `ProfilesDb.listHandles`; live profiles only. */
@@ -481,7 +518,17 @@ const SIMULATION_SOURCE = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
  * and inventing a date would be worse than omitting one.
  */
 export async function safeChainProfile(handle: string): Promise<Profile | null> {
-  if (!isValidHandle(handle) || !isRegistryConfigured()) return null;
+  return (await lookupChainProfile(handle)).profile;
+}
+
+/**
+ * The chain layer of `resolveProfileWithDeps`. The registry answered when the
+ * simulation came back: bound, unbound or archived. No configured registry, an
+ * unreachable RPC or a simulation error is no answer.
+ */
+async function lookupChainProfile(handle: string): Promise<ProfileResolution> {
+  if (!isValidHandle(handle)) return { profile: null, answered: true };
+  if (!isRegistryConfigured()) return { profile: null, answered: false };
 
   try {
     const { rpc, Account, BASE_FEE, Contract, TransactionBuilder, nativeToScVal, scValToNative } =
@@ -504,22 +551,29 @@ export async function safeChainProfile(handle: string): Promise<Profile | null> 
     // carry `transactionData` — a preamble without it names nothing to restore.
     if (rpc.Api.isSimulationRestore(sim)) {
       return {
-        name: handle,
-        wallet: '',
-        bio: '',
-        joined: '',
-        source: 'chain',
-        archived: true,
+        profile: {
+          name: handle,
+          wallet: '',
+          bio: '',
+          joined: '',
+          source: 'chain',
+          archived: true,
+        },
+        answered: true,
       };
     }
-    if (rpc.Api.isSimulationError(sim) || !sim.result) return null;
+    if (rpc.Api.isSimulationError(sim) || !sim.result) return { profile: null, answered: false };
 
+    // `resolve` returned: a wallet, or None for an unbound handle.
     const wallet = decodeResolvedAddress(scValToNative(sim.result.retval));
-    if (!wallet) return null;
+    if (!wallet) return { profile: null, answered: true };
 
-    return { name: handle, wallet, bio: '', joined: '', source: 'chain' };
+    return {
+      profile: { name: handle, wallet, bio: '', joined: '', source: 'chain' },
+      answered: true,
+    };
   } catch {
-    return null;
+    return { profile: null, answered: false };
   }
 }
 

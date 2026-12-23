@@ -1,8 +1,8 @@
 /**
  * @file apps/web/lib/server/contract-cache.ts
  *
- * Caching for the contract route (#458). Every cache the route uses is listed
- * here, with its key, its lifetime and why.
+ * Caching for the contract route (#458) and the profile route (#1119). Every
+ * cache either route uses is listed here, with its key, its lifetime and why.
  *
  * **The HTML itself is never cached.** The route is `force-dynamic`: the root
  * layout reads the CSP nonce through `headers()`, so full-page caching is
@@ -32,10 +32,16 @@
  * | Attribution, a miss        | address + handle + network       | 30 s      | Short on purpose: a deployment the indexer has just recorded must appear quickly. In-process, because the data cache has one lifetime per entry and a hit and a miss need two. |
  * | Live instance WASM hash    | address + network                | 60 s      | An upgrade changes the hash without changing the address, so this is the one value that can go stale; a minute (plus one render) bounds it. Next's data cache. |
  * | Horizon fallback fetches   | the Horizon URL                  | 300 s     | `next: { revalidate: 300 }` on the fetches themselves (`lib/server/horizon.ts`, `getResultMetaXdr`). |
+ * | Profile, a bound handle    | registry + handle                | 60 s      | Every view of `/p/{handle}` resolves the handle before it can send a byte (`generateMetadata` and the page share one), and each resolution is a database query or an RPC simulation. A binding moves only when its owner rebinds, so a minute (plus one render) bounds a stale wallet. Next's data cache, tagged `profile:{handle}` (`getCachedProfile`, `lib/profile-cache.ts`). |
+ * | Profile, a miss            | registry + handle                | 15 s      | A handle claimed a moment ago must render quickly. In-process, like the attribution miss, and for the same reason. |
  *
  * Never cached, in any layer: "the database is unavailable" (an outage must not
  * look like a verdict), and a failed live read. A cache that remembered those
- * would keep serving a stale failure after the cause was gone.
+ * would keep serving a stale failure after the cause was gone. For a profile
+ * that means any lookup that fell through a failed database query, an
+ * unreachable RPC or a simulation error (`ProfileResolution.answered`). An
+ * archived binding is not cached either: restoring it from the page must show
+ * on the next load, not a minute later.
  *
  * `unstable_cache` is what the issue specifies and is still supported, but the
  * Next 16 docs say `use cache` replaces it. `use cache` needs Cache Components,
@@ -48,10 +54,17 @@
 export const ATTRIBUTION_HIT_TTL_SECONDS = 300;
 export const ATTRIBUTION_MISS_TTL_SECONDS = 30;
 export const LIVE_INSTANCE_TTL_SECONDS = 60;
+export const PROFILE_HIT_TTL_SECONDS = 60;
+export const PROFILE_MISS_TTL_SECONDS = 15;
 
 /** The tag every cached entry about one contract carries. */
 export function contractTag(address: string): string {
   return `contract:${address}`;
+}
+
+/** The tag a cached profile carries: `revalidateTag(profileTag(h))` drops it. */
+export function profileTag(handle: string): string {
+  return `profile:${handle}`;
 }
 
 /** What a cached computation returns: the value, and whether it may be remembered. */
