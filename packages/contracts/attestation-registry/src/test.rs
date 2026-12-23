@@ -6,7 +6,10 @@ use super::*;
 use identity_registry::{IdentityRegistry, IdentityRegistryClient};
 use soroban_sdk::{
     map,
-    testutils::{Address as _, Events, Ledger, MockAuth, MockAuthInvoke},
+    testutils::{
+        storage::{Instance as _, Persistent as _},
+        Address as _, Events, Ledger, MockAuth, MockAuthInvoke,
+    },
     vec, xdr, Address, Env, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
 
@@ -1227,4 +1230,265 @@ fn set_admin_emits_event() {
         ],
         vec![&f.env, f.admin.clone(), new_admin].into_val(&f.env),
     );
+}
+
+// ── storage lifetime (#1132) ────────────────────────────────────────────────
+
+/// `max_entry_ttl` on testnet and mainnet, read from both on 2026-12-23.
+const NETWORK_MAX_ENTRY_TTL: u32 = 3_110_400;
+/// Mainnet's `min_persistent_entry_ttl`, read on the same day.
+const MAINNET_MIN_PERSISTENT_TTL: u32 = 2_073_600;
+/// Testnet's.
+const TESTNET_MIN_PERSISTENT_TTL: u32 = 120_960;
+
+impl Fixture {
+    /// Move `ledgers` ahead.
+    fn age(&self, ledgers: u32) {
+        let now = self.env.ledger().sequence();
+        self.env.ledger().set_sequence_number(now + ledgers);
+    }
+
+    /// Age entries at full TTL to just below the threshold, where the next
+    /// access extends them.
+    fn age_below_threshold(&self) {
+        self.age(RECORD_TTL - TTL_THRESHOLD + 1);
+    }
+
+    fn instance_ttl(&self) -> u32 {
+        self.env.as_contract(&self.client.address, || {
+            self.env.storage().instance().get_ttl()
+        })
+    }
+
+    fn ttl(&self, key: DataKey) -> u32 {
+        self.env.as_contract(&self.client.address, || {
+            self.env.storage().persistent().get_ttl(&key)
+        })
+    }
+
+    /// The TTL of `verifier`'s `Sep58Rebuild` record for `hash(1)`.
+    fn record_ttl(&self, verifier: &Address) -> u32 {
+        self.ttl(DataKey::Record(
+            self.hash(1),
+            verifier.clone(),
+            Method::Sep58Rebuild,
+        ))
+    }
+
+    fn index_ttl(&self) -> u32 {
+        self.ttl(DataKey::Index(self.hash(1)))
+    }
+}
+
+#[test]
+fn ttls_fit_the_network_limits() {
+    let quarter = 92 * DAY_LEDGERS;
+    for ttl in [RECORD_TTL, INDEX_TTL, VERIFIER_TTL, INSTANCE_TTL] {
+        assert!(ttl < NETWORK_MAX_ENTRY_TTL);
+        assert!(ttl > TTL_THRESHOLD);
+    }
+    assert!(TTL_THRESHOLD >= quarter);
+}
+
+#[test]
+fn every_entry_point_keeps_the_instance_alive() {
+    // `initialize` is what gives the instance its lifetime in the first place.
+    assert_eq!(Fixture::new().instance_ttl(), INSTANCE_TTL);
+
+    // One fresh registry per entry point: `alice` is a verifier with a record,
+    // `mallory` a suspended one, and the instance is due an extension.
+    let check = |name: &str, call: &dyn Fn(&Fixture, &Address, &Address)| {
+        let f = Fixture::new();
+        let alice = f.verifier("alice");
+        let mallory = f.verifier("mallory");
+        f.attest(&alice);
+        f.client.suspend_verifier(&mallory);
+        f.age_below_threshold();
+        assert!(f.instance_ttl() < TTL_THRESHOLD, "fixture for {name}");
+
+        call(&f, &alice, &mallory);
+        assert_eq!(f.instance_ttl(), INSTANCE_TTL, "{name}");
+    };
+
+    check("admin", &|f, _, _| {
+        f.client.admin();
+    });
+    check("identity_registry", &|f, _, _| {
+        f.client.identity_registry();
+    });
+    check("set_admin", &|f, alice, _| f.client.set_admin(alice));
+    check("suspend_verifier", &|f, alice, _| {
+        f.client.suspend_verifier(alice)
+    });
+    check("unsuspend_verifier", &|f, _, mallory| {
+        f.client.unsuspend_verifier(mallory)
+    });
+    check("register_verifier", &|f, alice, _| {
+        f.client.register_verifier(alice, &f.string("alice"))
+    });
+    check("attest", &|f, alice, _| f.attest(alice));
+    check("revoke", &|f, alice, _| {
+        f.client.revoke(alice, &f.hash(1), &Method::Sep58Rebuild)
+    });
+    check("get", &|f, _, _| {
+        f.client.get(&f.hash(1));
+    });
+    // Finding nothing is still someone using the registry.
+    check("get, unknown hash", &|f, _, _| {
+        assert!(f.client.get(&f.hash(9)).is_empty());
+    });
+    check("get_by", &|f, alice, _| {
+        f.client.get_by(&f.hash(1), alice, &Method::Sep58Rebuild);
+    });
+    check("list", &|f, _, _| {
+        f.client.list(&f.hash(1), &0, &1);
+    });
+    check("get_verifier", &|f, alice, _| {
+        f.client.get_verifier(alice);
+    });
+    check("verifier_count", &|f, _, _| {
+        f.client.verifier_count();
+    });
+    check("list_verifiers", &|f, _, _| {
+        f.client.list_verifiers(&0, &1);
+    });
+}
+
+#[test]
+fn attest_aligns_record_and_index_ttl() {
+    let f = Fixture::new();
+    let alice = f.verifier("alice");
+    let bob = f.verifier("bob");
+    let ttls = |verifier: &Address| {
+        [
+            f.record_ttl(verifier),
+            f.index_ttl(),
+            f.ttl(DataKey::Verifier(verifier.clone())),
+        ]
+    };
+
+    // The registration is older than the record and still above the threshold,
+    // so only an unconditional extension brings the two level.
+    f.age(1_000);
+    f.attest(&alice);
+    assert_eq!(ttls(&alice), [RECORD_TTL; 3]);
+
+    // A second verifier renews the shared index, not the first one's record.
+    f.age(1_000);
+    f.attest(&bob);
+    assert_eq!(ttls(&bob), [RECORD_TTL; 3]);
+    assert_eq!(f.record_ttl(&alice), RECORD_TTL - 1_000);
+
+    // Attesting again levels an old record with everything else.
+    f.attest(&alice);
+    assert_eq!(ttls(&alice), [RECORD_TTL; 3]);
+}
+
+#[test]
+fn register_verifier_extends_its_entries() {
+    let f = Fixture::new();
+    f.verifier("alice");
+    let bob = f.verifier("bob");
+    let ttls = || {
+        [
+            f.ttl(DataKey::Verifier(bob.clone())),
+            f.ttl(DataKey::VerifierSlot(bob.clone())),
+            f.ttl(DataKey::VerifierAt(1)),
+        ]
+    };
+    assert_eq!(ttls(), [VERIFIER_TTL; 3]);
+
+    f.age(1_000);
+    f.client.register_verifier(&bob, &f.string("bob"));
+    assert_eq!(ttls(), [VERIFIER_TTL; 3]);
+    // Only its own slot.
+    assert_eq!(f.ttl(DataKey::VerifierAt(0)), VERIFIER_TTL - 1_000);
+}
+
+#[test]
+fn get_extends_returned_records() {
+    let check = |name: &str, read: &dyn Fn(&Fixture, &Address)| {
+        let f = Fixture::new();
+        let alice = f.verifier("alice");
+        let mallory = f.verifier("mallory");
+        f.attest(&alice);
+        f.attest(&mallory);
+        f.client.suspend_verifier(&mallory);
+
+        // Above the threshold a read costs no rent.
+        f.age(RECORD_TTL - TTL_THRESHOLD - 1);
+        read(&f, &alice);
+        assert_eq!(f.record_ttl(&alice), TTL_THRESHOLD + 1, "{name}");
+        assert_eq!(f.index_ttl(), TTL_THRESHOLD + 1, "{name}");
+
+        // Below it, the index and what was returned are extended.
+        f.age(2);
+        read(&f, &alice);
+        assert_eq!(f.record_ttl(&alice), RECORD_TTL, "{name}");
+        assert_eq!(f.index_ttl(), INDEX_TTL, "{name}");
+        // A suspended verifier's record is not returned, so it keeps ageing.
+        assert_eq!(f.record_ttl(&mallory), TTL_THRESHOLD - 1, "{name}");
+    };
+
+    check("get", &|f, _| {
+        assert_eq!(f.client.get(&f.hash(1)).len(), 1);
+    });
+    check("get_by", &|f, alice| {
+        let method = Method::Sep58Rebuild;
+        assert!(f.client.get_by(&f.hash(1), alice, &method).is_some());
+    });
+    check("list", &|f, _| {
+        assert_eq!(f.client.list(&f.hash(1), &0, &1).len(), 1);
+    });
+}
+
+/// The index is live, one record behind it has archived.
+///
+/// Since SDK 23 the test host does what the network does since protocol 23
+/// (CAP-66): it restores the archived record and the read succeeds. It is not
+/// an error, and above all not a shorter list that looks complete. Before
+/// protocol 23 the same read failed.
+#[test]
+fn untouched_record_archives_after_ttl() {
+    // A restored entry starts at the network's minimum. Testnet's is below the
+    // threshold, so `get` extends the record on top; mainnet's is above it.
+    for (network_minimum, ttl_after_get) in [
+        (TESTNET_MIN_PERSISTENT_TTL, RECORD_TTL),
+        (MAINNET_MIN_PERSISTENT_TTL, MAINNET_MIN_PERSISTENT_TTL - 1),
+    ] {
+        let f = Fixture::new();
+        f.env.ledger().set_min_persistent_entry_ttl(network_minimum);
+        let alice = f.verifier("alice");
+        let bob = f.verifier("bob");
+        f.attest(&alice);
+        let signed = f.client.get(&f.hash(1)).get(0);
+
+        // Bob attests late enough to renew the instance as well as the index,
+        // and leaves Alice's record alone.
+        let bob_attests_after = RECORD_TTL - TTL_THRESHOLD + 1;
+        f.age(bob_attests_after);
+        f.attest(&bob);
+
+        // Alice's record is live through its last ledger...
+        f.age(RECORD_TTL - bob_attests_after);
+        assert_eq!(f.record_ttl(&alice), 0);
+        // ...and archived one later, while all else that `get` reads is not.
+        f.age(1);
+        let left = bob_attests_after - 1;
+        assert_eq!(f.instance_ttl(), left);
+        assert_eq!(f.index_ttl(), left);
+        assert_eq!(f.record_ttl(&bob), left);
+
+        let records = f.client.get(&f.hash(1));
+        // The restore is the one write of a call that otherwise only reads.
+        assert_eq!(f.env.cost_estimate().resources().write_entries, 1);
+        assert_eq!(records.len(), 2);
+        assert_eq!(records.get(0), signed);
+        assert_eq!(records.get(1).unwrap().verifier, bob);
+        assert_eq!(f.record_ttl(&alice), ttl_after_get);
+
+        // Live again, so the next read restores nothing.
+        f.client.get(&f.hash(1));
+        assert_eq!(f.env.cost_estimate().resources().write_entries, 0);
+    }
 }

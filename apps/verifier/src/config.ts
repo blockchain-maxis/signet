@@ -45,6 +45,8 @@ export interface VerifierConfig {
   rebuildTimeoutMs: number;
   workDir: string;
   logLevel: LogLevel;
+  /** `VERIFIER_SUBMIT_TOKEN`; null turns `POST /submissions` off. */
+  submitToken: string | null;
   /**
    * True when nothing will be submitted: `VERIFIER_DRY_RUN=true`, or no
    * secret, or no registry id.
@@ -170,6 +172,12 @@ export function loadConfig(env: Env = process.env): VerifierConfig {
     fail(`Invalid VERIFIER_LOG_LEVEL: "${logLevel}". Expected one of: ${LOG_LEVELS.join(', ')}.`);
   }
 
+  // Never echoed: the message names the variable, not the value.
+  const submitToken = read(env, 'VERIFIER_SUBMIT_TOKEN') ?? null;
+  if (submitToken !== null && submitToken.length < 32) {
+    fail('VERIFIER_SUBMIT_TOKEN is too short: use at least 32 random characters.');
+  }
+
   return {
     sourceNetwork,
     sourceRpcUrl,
@@ -183,6 +191,7 @@ export function loadConfig(env: Env = process.env): VerifierConfig {
     rebuildTimeoutMs: intEnv(env, 'VERIFIER_REBUILD_TIMEOUT_MS', 900_000, { min: 60_000 }),
     workDir: read(env, 'VERIFIER_WORK_DIR') ?? path.join(os.tmpdir(), 'signet-verifier'),
     logLevel,
+    submitToken,
     dryRun: booleanEnv(env, 'VERIFIER_DRY_RUN') || !signer || !attestationRegistryId,
   };
 }
