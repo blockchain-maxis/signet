@@ -149,7 +149,13 @@ export function submissionsHandler(deps: SubmissionsDeps) {
     }
     const parsed = parseSubmission(raw);
     if (!parsed.ok) return send(400, { error: 'invalid_submission', problems: parsed.errors });
-    const job = await deps.enqueue(submissionJob(parsed.value, deps.network), now());
-    return send(202, { id: job.id, state: job.state });
+    // The server does not catch a rejected handler, so a store failure is
+    // answered here instead of ending the process.
+    try {
+      const job = await deps.enqueue(submissionJob(parsed.value, deps.network), now());
+      return send(202, { id: job.id, state: job.state });
+    } catch {
+      return send(503, { error: 'queue_unavailable' });
+    }
   };
 }
