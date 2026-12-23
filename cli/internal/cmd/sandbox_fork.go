@@ -247,6 +247,51 @@ func callSimulator(ctx context.Context, sim *simulator.Client, typ string, param
 }
 
 // checkLanes refuses a network running a ledger protocol the simulator has
+// laneError is returned when the simulator has no lane for a network's
+// protocol or a bundle's recorded lane. It wraps exitcode.ErrHostUnsupported
+// (exit 11) and carries code "no_lane" plus structured detail for --json.
+type laneError struct {
+	msg    string
+	detail map[string]any
+}
+
+func (e *laneError) Error() string {
+	return fmt.Sprintf("%s: %s", exitcode.ErrHostUnsupported, e.msg)
+}
+
+func (e *laneError) Unwrap() error { return exitcode.ErrHostUnsupported }
+
+func laneDirection(protocol int, sorted []int) string {
+	if len(sorted) == 0 {
+		return "gap"
+	}
+	switch {
+	case protocol > sorted[len(sorted)-1]:
+		return "ahead"
+	case protocol < sorted[0]:
+		return "behind"
+	default:
+		return "gap"
+	}
+}
+
+func newNetworkLaneError(network string, protocol int, lanes []int) *laneError {
+	sorted := slices.Sorted(slices.Values(lanes))
+	if sorted == nil {
+		sorted = []int{}
+	}
+	return &laneError{
+		msg: laneMismatch(network, protocol, sorted),
+		detail: map[string]any{
+			"network":          network,
+			"network_protocol": protocol,
+			"lanes":            sorted,
+			"direction":        laneDirection(protocol, sorted),
+		},
+	}
+}
+
+// checkLanes refuses to run the simulator against a network whose protocol it has
 // no lane for (#591), before anything is fetched: a wrong host would answer
 // with plausible numbers, which is worse than no answer. The message says
 // which way the network has moved and what to install.
@@ -258,7 +303,7 @@ func checkLanes(network string, protocol int, ack simulator.HelloAck) error {
 	if slices.Contains(lanes, protocol) {
 		return nil
 	}
-	return fmt.Errorf("%w: %s", exitcode.ErrHostUnsupported, laneMismatch(network, protocol, lanes))
+	return newNetworkLaneError(network, protocol, lanes)
 }
 
 // laneMismatch says why a network's protocol has no lane: the network is
@@ -266,16 +311,16 @@ func checkLanes(network string, protocol int, ack simulator.HelloAck) error {
 func laneMismatch(network string, protocol int, lanes []int) string {
 	sorted := slices.Sorted(slices.Values(lanes))
 	if len(sorted) == 0 {
-		return fmt.Sprintf("this signet-simulator reports no lanes, so it cannot run %s's protocol %d", network, protocol)
+		return fmt.Sprintf("this signet-simulator reports no lanes, so it cannot run %s's protocol %d. Run npm install -g @signet/cli@latest, then signet sandbox doctor to check; see docs/SANDBOX.md#protocol-support.", network, protocol)
 	}
 	supports := laneRange(sorted)
 	switch {
 	case protocol > sorted[len(sorted)-1]:
-		return fmt.Sprintf("%s is on protocol %d; this signet-simulator supports %s. Upgrade @signet/cli (or build from main); see docs/SANDBOX.md#protocol-support.", network, protocol, supports)
+		return fmt.Sprintf("%s is on protocol %d; this signet-simulator supports %s. Run npm install -g @signet/cli@latest, then signet sandbox doctor to check; see docs/SANDBOX.md#protocol-support.", network, protocol, supports)
 	case protocol < sorted[0]:
-		return fmt.Sprintf("%s is on protocol %d; this signet-simulator supports %s, which is newer. Use an older @signet/cli release that has a protocol %d lane; see docs/SANDBOX.md#protocol-support.", network, protocol, supports, protocol)
+		return fmt.Sprintf("%s is on protocol %d; this signet-simulator supports %s, which is newer. Use an older @signet/cli release with a protocol %d lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs protocol %d; see docs/SANDBOX.md#protocol-support.", network, protocol, supports, protocol, protocol)
 	default:
-		return fmt.Sprintf("%s is on protocol %d; this signet-simulator supports %s but has no lane for %d; see docs/SANDBOX.md#protocol-support.", network, protocol, supports, protocol)
+		return fmt.Sprintf("%s is on protocol %d; this signet-simulator supports %s but has no lane for %d. Use an @signet/cli release with a protocol %d lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs protocol %d; see docs/SANDBOX.md#protocol-support.", network, protocol, supports, protocol, protocol, protocol)
 	}
 }
 

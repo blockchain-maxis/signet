@@ -8,12 +8,7 @@ import { clientIp } from '../../security.ts';
 import { isValidStellarAddress, STELLAR_ADDR_RE } from '../../stellar-address.ts';
 
 export type V1ErrorCode =
-  | 'bad_request'
-  | 'unauthorized'
-  | 'not_found'
-  | 'rate_limited'
-  | 'unavailable'
-  | 'internal';
+  'bad_request' | 'unauthorized' | 'not_found' | 'rate_limited' | 'unavailable' | 'internal';
 
 export const HTTP_STATUS_BY_CODE: Record<V1ErrorCode, number> = {
   bad_request: 400,
@@ -519,8 +514,7 @@ export interface V1OperationsOffsetCursor {
 }
 
 export type V1OperationsCursor =
-  | { type: 'keyset'; createdAt: string; id: string }
-  | { type: 'offset'; offset: number };
+  { type: 'keyset'; createdAt: string; id: string } | { type: 'offset'; offset: number };
 
 /**
  * Decodes and validates cursor payload specifically for /api/v1/profiles/{handle}/operations.

@@ -11,6 +11,7 @@ import (
 
 	"github.com/blockchain-maxis/signet/cli/internal/dev"
 	"github.com/blockchain-maxis/signet/cli/internal/exitcode"
+	"github.com/blockchain-maxis/signet/cli/internal/output"
 	"github.com/blockchain-maxis/signet/cli/internal/realtx"
 	"github.com/blockchain-maxis/signet/cli/internal/simulator"
 )
@@ -183,6 +184,22 @@ func (r *ciReport) buildFailed(took time.Duration, err error) {
 	r.Build.DurationMS, r.Build.Error = ms(took), err.Error()
 	r.Summary, r.Replays, r.Spec, r.Layout = map[string]int{}, []ciReplay{}, []ciFinding{}, []ciFinding{}
 	r.Result, r.ExitCode = "build_failed", exitcode.BuildFailed
+}
+
+// finish ends a --ci run (signet dev's, and signet sandbox upgrade-check's,
+// #1195): it writes the report and the JUnit file, prints result, and
+// exits 10 when an item failed --fail-on.
+func (r *ciReport) finish(printer *output.Printer, flags ciFlags, result any) error {
+	if err := r.write(flags); err != nil {
+		return err
+	}
+	if err := printer.Result(result, nil); err != nil {
+		return err
+	}
+	if n := r.failures(); n > 0 {
+		return &diffFoundError{n}
+	}
+	return nil
 }
 
 // write writes the report and the JUnit file, where asked for.

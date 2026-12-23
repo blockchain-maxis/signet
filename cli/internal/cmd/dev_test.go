@@ -283,6 +283,46 @@ func exportRegistrySessionWith(t *testing.T, e *callEnv, calls string) string {
 	return out
 }
 
+// committedBundleP30 is the same session on a protocol 30 ledger (#1191):
+// the networks run p30, and a p30 host runs the registry's soroban-sdk 29
+// build. The same CI matrix replays it next to the p28 one.
+// SIGNET_UPDATE_BUNDLES=1 rewrites it from the same fixture fork.
+var committedBundleP30 = filepath.Join("..", "..", "..", "sandbox", "fixtures", "bundles", "registry-count-p30.json")
+
+func TestTheP30BundleReplaysOfflineOnTheP30Lane(t *testing.T) {
+	e := newCallEnv(t)
+	committed, _ := filepath.Abs(committedBundleP30)
+	if os.Getenv("SIGNET_UPDATE_BUNDLES") == "1" {
+		e.rpc.mu.Lock()
+		e.rpc.override["getLatestLedger"] = map[string]any{"id": "x", "protocolVersion": 30, "sequence": 4887004, "closeTime": "1790458607"}
+		e.rpc.mu.Unlock()
+		raw, err := os.ReadFile(exportRegistrySession(t, e))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(committed, raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(committed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bundle.Bundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Network.Protocol != 30 || b.Simulator.Lane != 30 {
+		t.Fatalf("the p30 bundle is protocol %d on lane %d", b.Network.Protocol, b.Simulator.Lane)
+	}
+	// No RPC: the replay must not fetch.
+	e.rpc.srv.Close()
+	stdout, stderr, err := e.cli("sandbox", "replay", committed, "--stream", filepath.Join(t.TempDir(), "s.ndjson"))
+	if err != nil || !strings.Contains(stdout, "count  A AAAAAwAAAAI=  B AAAAAwAAAAI=  ✓") {
+		t.Fatalf("replay: %v\n%s%s", err, stdout, stderr)
+	}
+}
+
 func TestDevReplayRunsABundleOfflineAndComparesIt(t *testing.T) {
 	e := newCallEnv(t)
 	committed, _ := filepath.Abs(committedBundle)

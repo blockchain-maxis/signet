@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -133,36 +135,56 @@ gives the same bytes on every platform, which CI checks.`,
 	return cmd
 }
 
-// loadBundle reads a repro bundle, refusing another version or an edited
-// one.
+// loadBundle reads a repro bundle of a version this signet reads,
+// refusing an edited one.
 func loadBundle(path string) (*bundle.Bundle, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, &inputError{err.Error()}
 	}
-	var b bundle.Bundle
-	if err := json.Unmarshal(raw, &b); err != nil {
-		return nil, &inputError{fmt.Sprintf("%s is not a repro bundle: %v", path, err)}
+	b, err := bundle.Decode(raw)
+	if err != nil {
+		var re *bundle.ReadError
+		if errors.As(err, &re) && re.Kind == "edited" {
+			return nil, &inputError{fmt.Sprintf("%s %s", path, re.Msg)}
+		}
+		return nil, &inputError{fmt.Sprintf("%s is %s", path, err)}
 	}
-	if b.Version != bundle.Version {
-		return nil, &inputError{fmt.Sprintf("%s is bundle version %d; this signet reads version %d", path, b.Version, bundle.Version)}
-	}
-	if hash, err := bundle.Hash(&b); err != nil || hash != b.BundleHash {
-		return nil, &inputError{fmt.Sprintf("%s has been edited: its bundleHash %s does not match its content (%s)", path, b.BundleHash, hash)}
-	}
-	return &b, nil
+	return b, nil
 }
 
 // requireLane refuses a bundle recorded on a lane this simulator lacks.
 func requireLane(ack simulator.HelloAck, lane int) error {
+	lanes := make([]int, 0, len(ack.Lanes))
 	var have []string
 	for _, l := range ack.Lanes {
 		if l.LedgerProtocol == lane {
 			return nil
 		}
+		lanes = append(lanes, l.LedgerProtocol)
 		have = append(have, fmt.Sprintf("p%d", l.LedgerProtocol))
 	}
-	return fmt.Errorf("%w: the bundle was recorded on lane p%d, which this signet-simulator does not run (it runs %s)", exitcode.ErrHostUnsupported, lane, strings.Join(have, ", "))
+	sorted := slices.Sorted(slices.Values(lanes))
+	if sorted == nil {
+		sorted = []int{}
+	}
+	dir := laneDirection(lane, sorted)
+	base := fmt.Sprintf("the bundle was recorded on lane p%d, which this signet-simulator does not run (it runs %s)", lane, strings.Join(have, ", "))
+	var hint string
+	switch dir {
+	case "ahead":
+		hint = ". Run npm install -g @signet/cli@latest, then signet sandbox doctor to check."
+	default:
+		hint = fmt.Sprintf(". Use an @signet/cli release with a p%d lane, or set SIGNET_SIMULATOR_PATH to a simulator binary that runs lane p%d.", lane, lane)
+	}
+	return &laneError{
+		msg: base + hint,
+		detail: map[string]any{
+			"bundle_lane": lane,
+			"lanes":       sorted,
+			"direction":   dir,
+		},
+	}
 }
 
 // replayBundle opens the bundle's ledger with fetching denied, applies its

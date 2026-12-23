@@ -51,6 +51,8 @@ type devSession struct {
 	view dev.RenderOptions
 	// timings receives --timings=json's lines (#638); nil without it.
 	timings io.Writer
+	// wasm names the cycles' WASM when signet did not build it (#1195).
+	wasm string
 }
 
 // storedCycle is a cycle as the UI fetches it.
@@ -211,7 +213,7 @@ func (s *devSession) runCycle(ctx context.Context, wasmPath string, build time.D
 	if n := s.manifest.DriftedEntries; n > 0 {
 		s.publish("drift", map[string]int{"count": n})
 	}
-	progress(strings.TrimSuffix(dev.Render(dev.Frame{Build: build, Cycle: &cycle}, s.view), "\n"))
+	progress(strings.TrimSuffix(dev.Render(dev.Frame{Build: build, Cycle: &cycle, Wasm: s.wasm}, s.view), "\n"))
 	t := cycle.Timing
 	s.writeTiming(cycleTiming{
 		Event: "cycle", Cycle: id, BuildMS: ms(build), InstallMS: ms(t.Install), SwapMS: ms(t.Swap),
