@@ -371,7 +371,12 @@ real transactions after the saved calls (#635, #636). They are found three
 ways, each counted in the startup line:
 
 - **events**: `getEvents` for the contract over the RPC's retention window,
-  which finds every transaction that emitted an event;
+  which finds every transaction that emitted an event. They are read newest
+  first, in spans of ledgers that double from the newest 16, and only until
+  there are `recent_transactions` to replay, so a busy contract replays its
+  latest calls and not the oldest in the window. When that stops short of the
+  window, the startup line says how far it read: `events read for the newest
+  48 of the window's 121000 ledgers (4898966–4899013)`;
 - **scan** (`--scan-ledgers N`): `getTransactions` over the newest N ledgers,
   each decoded by the simulator, for the ones that emitted nothing. It is off
   by default, as it decodes every transaction in those ledgers;
