@@ -6,6 +6,7 @@ import {
   formatCount,
   formatStatsWindow,
 } from '@/lib/profiles';
+import { getProfileContracts } from '@/lib/profile-contracts';
 import { getProfileState } from '@/lib/profile-state';
 
 export const runtime = 'nodejs';
@@ -20,6 +21,12 @@ export default async function OgImage({ params }: { params: Promise<{ handle: st
   const result = profile ? await getOperationsResult(handle) : null;
   const stats = result ? await getProfileStats(handle, result.operations) : null;
   const state = profile ? getProfileState(profile) : 'no-wallet';
+  const deployed = profile && state !== 'archived' ? await getProfileContracts(handle) : null;
+  // `none` means no layer answered, which is not the same as zero contracts.
+  const contractCount =
+    deployed && deployed.source !== 'none'
+      ? formatCount(deployed.contracts.length, deployed.truncated)
+      : '—';
   // A capped record renders as "412+" rather than "412": the card is the most
   // widely reshared surface, so it must not state a lower bound as a total.
   // Aggregated stats are exact for their represented scope even when the
@@ -51,7 +58,7 @@ export default async function OgImage({ params }: { params: Promise<{ handle: st
 
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <div style={{ fontSize: 88, fontWeight: 700, letterSpacing: -2 }}>{name}</div>
-          <div style={{ fontSize: 30, color: '#8a8779', marginTop: 8 }}>@{handle}</div>
+          <div style={{ fontSize: 30, color: '#8a8779', marginTop: 8 }}>{`@${handle}`}</div>
         </div>
 
         {state === 'archived' ? (
@@ -65,12 +72,10 @@ export default async function OgImage({ params }: { params: Promise<{ handle: st
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', gap: 64, fontSize: 26, color: '#b8b5a8' }}>
+          <div style={{ display: 'flex', gap: 56, fontSize: 22, color: '#b8b5a8' }}>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
-              <span style={{ fontSize: 56, color: '#f5f4ee' }}>{stats?.reputation ?? 0}</span>
-              <span style={{ color: '#5e5b51' }}>
-                {statsWindow ? `REPUTATION · ${statsWindow.toUpperCase()}` : 'REPUTATION'}
-              </span>
+              <span style={{ fontSize: 56, color: '#f5f4ee' }}>{contractCount}</span>
+              <span style={{ color: '#5e5b51' }}>CONTRACTS DEPLOYED</span>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column' }}>
               <span style={{ fontSize: 56, color: '#f5f4ee' }}>
