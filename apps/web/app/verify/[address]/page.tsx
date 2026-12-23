@@ -1,11 +1,36 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getVerification } from '../../../lib/verification/verify';
 import { buildUnavailableModel, buildVerdictModel } from '../../../lib/verify/verdict-model';
+import { loadCardInput } from '../../../lib/verify/card-data';
+import { verifyPageMetadata } from '../../../lib/verify/card-text';
 
 export const dynamic = 'force-dynamic';
 
 const CONTRACT_ID_RE = /^C[A-Z2-7]{55}$/;
 const WASM_HASH_RE = /^[0-9a-fA-F]{64}$/;
+
+/**
+ * Its own title, description and card (#1171), so a shared verdict link does
+ * not inherit the site-wide defaults. The text comes from the same selection
+ * as the card in `opengraph-image.tsx`, and the card image is added by Next
+ * from that file, to Open Graph and to the Twitter card.
+ */
+export async function generateMetadata(props: {
+  params: Promise<{ address: string }>;
+}): Promise<Metadata> {
+  const { address } = await props.params;
+  if (!CONTRACT_ID_RE.test(address) && !WASM_HASH_RE.test(address)) return {};
+  const { title, description } = verifyPageMetadata(address, await loadCardInput(address));
+  const url = `/verify/${address}`;
+  return {
+    title,
+    description,
+    alternates: { canonical: url },
+    openGraph: { title, description, url, type: 'website' },
+    twitter: { card: 'summary_large_image', title, description },
+  };
+}
 
 /**
  * Verdict page `/verify/[address]` (#1163).

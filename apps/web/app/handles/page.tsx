@@ -1,4 +1,4 @@
-import { SignetMonogram } from '../(marketing)/components/signet-monogram';
+import { SiteNav } from '../p/[handle]/_components/site-nav';
 import { listDirectory } from '@/lib/directory';
 import { directoryEmptyState } from '@/lib/directory-copy';
 
@@ -101,31 +101,7 @@ export default async function HandlesPage({
 
   return (
     <div className="relative min-h-screen bg-[#0a0908] text-[#f5f4ee]">
-      <nav className="flex items-center justify-between border-b border-[#1f1d19] px-8 py-6 md:px-14">
-        <a href="/" className="flex items-center gap-3">
-          <SignetMonogram className="h-5 w-5 text-[#f5f4ee]" />
-          <span className="text-[14px] font-medium tracking-tight">Signet</span>
-        </a>
-        <div
-          className="hidden gap-8 text-[11px] uppercase tracking-[0.22em] text-[#8a8779] md:flex"
-          style={{ fontFamily: 'var(--font-mono)' }}
-        >
-          <a href="/" className="transition-colors hover:text-[#f5f4ee]">
-            Home
-          </a>
-          <a href="/how-it-works" className="transition-colors hover:text-[#f5f4ee]">
-            How it works
-          </a>
-        </div>
-        <a
-          href="/#claim"
-          className="text-[11px] uppercase tracking-[0.22em] text-[#f5f4ee]"
-          style={{ fontFamily: 'var(--font-mono)' }}
-        >
-          <span className="border-b border-[#8b1a1a] pb-1">Claim yours</span>
-          <span className="ml-1.5 text-[#8b1a1a]">→</span>
-        </a>
-      </nav>
+      <SiteNav />
 
       <header className="border-b border-[#1f1d19] px-8 py-16 md:px-14 md:py-20">
         <div className="max-w-5xl">
