@@ -278,7 +278,8 @@ fn cycle(c: &mut Criterion) {
     let a = side(&sim.ok(replay(&contract, 2)));
     sim.ok(json!({ "type": "ledger_rollback", "checkpoint": base }));
     let b_side = side(&sim.ok(replay(&contract, 5)));
-    let request = json!({ "type": "diff_results", "ledger_protocol": sim.lane, "a": a, "b": b_side });
+    let request =
+        json!({ "type": "diff_results", "ledger_protocol": sim.lane, "a": a, "b": b_side });
     let check = sim.ok(request.clone());
     assert_eq!(check["empty"], false, "{check}");
     group.bench_function("diff", |b| b.iter(|| sim.ok(request.clone())));
