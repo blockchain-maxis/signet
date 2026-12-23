@@ -22,6 +22,12 @@ entries asked for.
   `generate-calls.mjs` writes it; the test server answers `getLedgerEntries`
   from it as well as from the recordings.
 
+- `calls-transactions.json` is not a recording either: three successful
+  invocations of that `counter_v1` (get, increment, get), signed by a key
+  derived from a fixed label, with v4 metas carrying what the fork returns
+  (0, 1, 0) and no events. `generate-calls.mjs` writes it too; the
+  `signet sandbox upgrade-check` tests (#1195) serve it as `getTransactions`.
+
 - `snapshot.json` is a `stellar snapshot create` file (soroban-ledger-snapshot's
   `LedgerSnapshot` JSON) of the same entries: the recorded `getLedgerEntries`
   answers above, each decoded with `stellar xdr decode --type LedgerEntryData`

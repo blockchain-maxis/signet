@@ -220,56 +220,29 @@ func runDev(cmd *cobra.Command, args []string, path, pkg string, ci bool, deboun
 	if ci && ciOpts.bundle != "" {
 		return runDevBundle(ctx, deps, printer, binary, setup, ciOpts, report, view)
 	}
-	network, err := sandboxNetwork(cmd, deps)
+	// The same simulator process, kept warm, runs every cycle (#566).
+	live, err := openLiveFork(ctx, cmd, deps, setup.contract, setup.file, func(ctx context.Context, network rpc.Network) (fork.Manifest, error) {
+		return forkWithDrift(ctx, deps, network, setup.contract, mode, printer.Progress)
+	}, func(m fork.Manifest) string {
+		return fmt.Sprintf("signet dev · %s @ %s ledger %d · lane p%d · crate %s",
+			shorten(setup.contract, 4, 3), m.Network, m.ForkLedger, m.Protocol, setup.crate.Name)
+	}, printer.Progress)
 	if err != nil {
 		return err
 	}
-	client, _, err := rpc.Connect(ctx, network, deps.RPCOptions...)
-	if err != nil {
-		return err
-	}
-	latest, err := client.GetLatestLedger(ctx)
-	if err != nil {
-		return err
-	}
-	spawned := time.Now()
-	sim, err := startSimulator(ctx, deps, printer.Progress)
-	if err != nil {
-		return err
-	}
-	spawn := time.Since(spawned)
-	// The same process, kept warm, runs every cycle (#566).
-	defer func() { _ = sim.Close() }()
-	if err := checkLanes(network.Name, latest.ProtocolVersion, sim.HelloAck()); err != nil {
-		return err
-	}
-
-	m, err := forkWithDrift(ctx, deps, network, setup.contract, mode, printer.Progress)
-	if err != nil {
-		return err
-	}
-	header := fmt.Sprintf("signet dev · %s @ %s ledger %d · lane p%d · crate %s",
-		shorten(setup.contract, 4, 3), m.Network, m.ForkLedger, m.Protocol, setup.crate.Name)
-	printer.Progress(header)
-	opened := time.Now()
-	session, err := openDevSession(ctx, deps, network, client, sim, m, fileOverrides(setup.file))
-	if err != nil {
-		return err
-	}
+	defer live.Close()
+	network, m, session := live.network, live.m, live.session
 	if timings {
 		session.timings = cmd.ErrOrStderr()
-		session.writeTiming(startTiming{Event: "start", SpawnMS: ms(spawn), OpenMS: ms(time.Since(opened))})
-	}
-	defer session.Close()
-	if err := session.applyRules(setup.file, setup.contract, printer.Progress); err != nil {
-		return err
+		session.writeTiming(startTiming{Event: "start", SpawnMS: ms(live.spawn), OpenMS: ms(live.open)})
 	}
 	view.TTY = !ci && !printer.JSON && writerIsTerminal(printer.Out)
 	if f := setup.file; f != nil {
 		view.FailOnLowFidelity = f.Replay.FailOnLowFidelity
 	}
 	session.view = view
-	session.collectReal(ctx, client, network.Name, setup.contract, setup.file, scan, printer.Progress)
+	session.collectReal(ctx, live.client, network.Name, setup.contract, recentTransactions(setup.file),
+		setup.file != nil && setup.file.Replay.IncludeFailed, scan, printer.Progress)
 	logDir := setup.fileDir
 	if logDir == "" {
 		logDir = cwd
@@ -329,10 +302,7 @@ func runDev(cmd *cobra.Command, args []string, path, pkg string, ci bool, deboun
 	report.Note = fmt.Sprintf("ran on a live fork of %s at ledger %d: real-transaction replays and the fetched state depend on the network; --bundle runs offline", m.Network, m.ForkLedger)
 	report.Build.DurationMS = ms(took)
 	report.judge(cycle, failOnLow)
-	if err := report.write(ciOpts); err != nil {
-		return err
-	}
-	if err := printer.Result(struct {
+	return report.finish(printer, ciOpts, struct {
 		Contract   string     `json:"contract"`
 		Network    string     `json:"network"`
 		ForkLedger uint32     `json:"forkLedger"`
@@ -342,13 +312,7 @@ func runDev(cmd *cobra.Command, args []string, path, pkg string, ci bool, deboun
 		Wasm       string     `json:"wasm,omitempty"`
 		Cycle      *dev.Cycle `json:"cycle,omitempty"`
 		Report     *ciReport  `json:"report"`
-	}{setup.contract, m.Network, m.ForkLedger, m.Protocol, setup.crate.Name, setup.crate.ManifestPath, builder.Last(), cycle, report}, nil); err != nil {
-		return err
-	}
-	if n := report.failures(); n > 0 {
-		return &diffFoundError{n}
-	}
-	return nil
+	}{setup.contract, m.Network, m.ForkLedger, m.Protocol, setup.crate.Name, setup.crate.ManifestPath, builder.Last(), cycle, report})
 }
 
 // runDevBundle is --ci --bundle: the build checked offline against a repro
@@ -399,16 +363,7 @@ func runDevBundle(ctx context.Context, deps Deps, printer *output.Printer, binar
 	}
 	printer.Progress(strings.TrimSuffix(dev.Render(dev.Frame{Build: took, Cycle: &cycle}, view), "\n"))
 	report.judge(&cycle, setup.file != nil && setup.file.Replay.FailOnLowFidelity)
-	if err := report.write(ciOpts); err != nil {
-		return err
-	}
-	if err := printer.Result(report, nil); err != nil {
-		return err
-	}
-	if n := report.failures(); n > 0 {
-		return &diffFoundError{n}
-	}
-	return nil
+	return report.finish(printer, ciOpts, report)
 }
 
 func newDevInitCmd() *cobra.Command {

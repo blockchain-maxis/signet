@@ -1,0 +1,21 @@
+[package]
+name = "signet-attestation-registry"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+# The real registry, so the cross-contract `resolve` is tested against the code
+# it will call. Dev-only: nothing of it reaches the deployed wasm.
+identity-registry = { path = "../identity-registry" }
+proptest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

@@ -69,10 +69,18 @@ jobs:
           node-version: 22
 
       # Fails on broken relative links/anchors, env vars out of lockstep with
-      # .env.example, and pnpm/cargo script names cited in markdown that do not
-      # exist. No install step — pure Node stdlib, well under 60s.
+      # .env.example, pnpm/cargo script names cited in markdown that do not
+      # exist, and routes out of step with the docs. No install step — pure
+      # Node stdlib, well under 60s.
       - name: Check docs drift
         run: node scripts/check-docs.mjs
+
+      - name: Check claims drift
+        run: node scripts/check-claims.mjs --offline
+
+      # Runs the route check (d) against temporary trees.
+      - name: Test the docs drift check
+        run: node --test scripts/check-docs.test.mjs
 
       # infra/deploy-contract.sh is the documented deploy path
       # (docs/DEPLOYMENT.md §4). The test drives it against a fake `stellar`
@@ -85,6 +93,12 @@ jobs:
 
       - name: Test deploy-contract.sh
         run: bash infra/deploy-contract.test.sh
+
+      - name: shellcheck deploy-attestation-registry.sh
+        run: shellcheck infra/deploy-attestation-registry.sh infra/deploy-attestation-registry.test.sh
+
+      - name: Test deploy-attestation-registry.sh
+        run: bash infra/deploy-attestation-registry.test.sh
 
       # The signet dev --ci example contract repos copy (#640) must be a
       # valid workflow.
@@ -103,6 +117,12 @@ jobs:
       # drift apart. Pure regex parsing — no Rust toolchain needed.
       - name: Check contract error sync
         run: node scripts/check-contract-errors.mjs
+
+      # Fails when packages/contracts/attestation-registry/reasons.json,
+      # packages/types/src/attestation-reasons.ts, and REASONS.md drift apart,
+      # or when a frozen reason code's slug changes.
+      - name: Check attestation reason-code sync
+        run: node scripts/check-attestation-reasons.mjs
 
       # Fails when the generated Go mirror of WALLET_SOURCES
       # (packages/types/generated/wallet_source.go) drifts from its TypeScript
@@ -185,6 +205,15 @@ jobs:
       # anything. Stubbed rpc.Server, no network.
       - name: Test the keep-alive script
         run: node --test scripts/keepalive-contract.test.mjs
+
+      # check-production.mjs against a local node:http stub: v1 health, indexer
+      # lag, slow responses, REQUIRE_INDEXER. No network.
+      - name: Test the production check script
+        run: node --test scripts/check-production.test.mjs
+
+      # Stubbed fetch and RPC; the live run is claims-check.yml's.
+      - name: Test the status-table generator
+        run: node --test scripts/status-table.test.mjs
 
       - name: Smoke check generated TypeScript client stub
         run: pnpm --filter @signet/spec smoke:client
@@ -384,7 +413,9 @@ jobs:
       - name: Test
         working-directory: packages/contracts
         run: |
-          rm -rf identity-registry/test_snapshots
+          for crate in identity-registry attestation-registry; do
+            rm -rf "$crate/test_snapshots"
+          done
           cargo test --locked
 
       # Each unit test writes a snapshot of what it observed (events, storage,
@@ -397,17 +428,19 @@ jobs:
       - name: Snapshots match what is committed
         working-directory: packages/contracts
         run: |
-          snapshots=identity-registry/test_snapshots
-          git diff --exit-code -- "$snapshots" && clean=yes || clean=no
-          untracked=$(git status --porcelain --untracked-files=all -- "$snapshots" | grep '^??' || true)
-          if [ "$clean" = no ] || [ -n "$untracked" ]; then
-            if [ -n "$untracked" ]; then
-              echo "Snapshots that are not committed:"
-              echo "$untracked"
+          for crate in identity-registry attestation-registry; do
+            snapshots="$crate/test_snapshots"
+            git diff --exit-code -- "$snapshots" && clean=yes || clean=no
+            untracked=$(git status --porcelain --untracked-files=all -- "$snapshots" | grep '^??' || true)
+            if [ "$clean" = no ] || [ -n "$untracked" ]; then
+              if [ -n "$untracked" ]; then
+                echo "Snapshots that are not committed:"
+                echo "$untracked"
+              fi
+              echo "::error::The contract tests left $snapshots different from what is committed. Run \`cargo test\` in packages/contracts and commit the snapshots."
+              exit 1
             fi
-            echo "::error::The contract tests left $snapshots different from what is committed. Run \`cargo test\` in packages/contracts and commit the snapshots."
-            exit 1
-          fi
+          done
 
       - name: Build wasm
         working-directory: packages/contracts
@@ -432,20 +465,23 @@ jobs:
       # expected and justified.
       - name: Wasm size budget
         working-directory: packages/contracts
-        env:
-          BUDGET_BYTES: 20480
         run: |
-          wasm="target/wasm32v1-none/release/identity_registry.wasm"
-          if [ ! -f "$wasm" ]; then
-            echo "::error::Expected wasm not found at $wasm"
-            exit 1
-          fi
-          size=$(wc -c < "$wasm")
-          echo "identity_registry.wasm: ${size} bytes (budget ${BUDGET_BYTES} bytes)"
-          if [ "$size" -gt "$BUDGET_BYTES" ]; then
-            echo "::error::Contract wasm ${size} bytes exceeds budget ${BUDGET_BYTES} bytes"
-            exit 1
-          fi
+          check_wasm() {
+            wasm="$1"
+            budget="$2"
+            if [ ! -f "$wasm" ]; then
+              echo "::error::Expected wasm not found at $wasm"
+              exit 1
+            fi
+            size=$(wc -c < "$wasm")
+            echo "$(basename "$wasm"): ${size} bytes (budget ${budget} bytes)"
+            if [ "$size" -gt "$budget" ]; then
+              echo "::error::Contract wasm ${size} bytes exceeds budget ${budget} bytes"
+              exit 1
+            fi
+          }
+          check_wasm "target/wasm32v1-none/release/identity_registry.wasm" 20480
+          check_wasm "target/wasm32v1-none/release/signet_attestation_registry.wasm" 32768
 
       # infra/deploy-contract.sh deploys the file `stellar contract optimize
       # --wasm-out` writes. Run that exact command with the pinned CLI so a
@@ -790,10 +826,25 @@ jobs:
             const dir = 'sandbox/protocol/schema/v1';
             for (const f of fs.readdirSync(dir)) ajv.compile(JSON.parse(fs.readFileSync(dir + '/' + f, 'utf8')));
             console.log('compiled', fs.readdirSync(dir).length, 'schemas');
+            // Every bundle-hash vector (#1194) must be a valid bundle.
+            const validate = new Ajv({ strict: true }).compile(JSON.parse(fs.readFileSync(dir + '/bundle.json', 'utf8')));
+            const vectors = 'sandbox/protocol/testdata/bundle-hash';
+            for (const f of fs.readdirSync(vectors)) {
+              if (!validate(JSON.parse(fs.readFileSync(vectors + '/' + f, 'utf8')))) {
+                console.error(f, JSON.stringify(validate.errors));
+                process.exit(1);
+              }
+            }
+            console.log('validated', fs.readdirSync(vectors).length, 'bundle-hash vectors');
           "
 
       - name: Check protocol transcripts
         run: node protocol/check-transcripts.mjs
+
+      # The Node reading of the bundle-hash vectors (#1194), the algorithm the
+      # /upgrade page reuses. The Go side is cli/internal/bundle's tests.
+      - name: Check repro bundle hashes
+        run: node protocol/check-bundle-hash.mjs
 
       # sandbox/fixtures/README.md names the tests that use each fixture
       # contract. Every name there must be a test in the file it is listed
@@ -827,8 +878,76 @@ jobs:
         env:
           SIGNET_SIMULATOR_PATH: ${{ github.workspace }}/sandbox/target/debug/signet-simulator
         run: |
-          go test -count=1 -run 'SandboxCall|SandboxForkArchive|SandboxState|SandboxFidelity|TestDev|TestVisualise' ./internal/cmd
+          go test -count=1 -run 'SandboxCall|SandboxForkArchive|SandboxState|SandboxFidelity|SandboxUpgradeCheck|TestDev|TestVisualise' ./internal/cmd
           go test -count=1 ./internal/dev ./internal/bundle
+
+  # The simulator's lanes, read from sandbox/simulator/lanes.toml the way
+  # sandbox-protocol-check.yml reads them, so a new lane is built alone and
+  # benchmarked with no edit here (#1193).
+  lanes:
+    name: simulator lanes
+    needs: changes
+    if: needs.changes.outputs.sandbox == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      all: ${{ steps.lanes.outputs.all }}
+      newest: ${{ steps.lanes.outputs.newest }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: sandbox/simulator/lanes.toml
+          sparse-checkout-cone-mode: false
+
+      - name: Read lanes.toml
+        id: lanes
+        run: |
+          protocols=$(grep -E '^protocol *= *[0-9]+' sandbox/simulator/lanes.toml | grep -oE '[0-9]+' | sort -n)
+          if [ -z "$protocols" ]; then
+            echo "::error::sandbox/simulator/lanes.toml names no lanes"
+            exit 1
+          fi
+          all=$(printf '"lane-p%s",' $protocols)
+          newest="lane-p$(echo "$protocols" | tail -1)"
+          echo "all=[${all%,}]" >> "$GITHUB_OUTPUT"
+          echo "newest=$newest" >> "$GITHUB_OUTPUT"
+          echo "Lanes: [${all%,}], newest $newest" >> "$GITHUB_STEP_SUMMARY"
+
+  # Each lane built on its own (#1193), as sandbox/README.md tells
+  # contributors they can: code gated on two lanes, or on one, breaks a
+  # single-lane build that the default three-lane build never sees.
+  sandbox-lanes:
+    name: sandbox simulator, ${{ matrix.lane }} alone
+    needs: [changes, lanes]
+    if: needs.changes.outputs.sandbox == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(needs.lanes.outputs.all) }}
+    defaults:
+      run:
+        working-directory: sandbox
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            sandbox/target
+          key: cargo-sandbox-${{ matrix.lane }}-${{ hashFiles('sandbox/Cargo.lock') }}
+
+      - name: Clippy
+        run: cargo clippy --locked --no-default-features --features ${{ matrix.lane }} -- -D warnings
+
+      - name: Test
+        run: cargo test --locked --no-default-features --features ${{ matrix.lane }}
 
   # The reload cycle's benchmarks (#638), through the real binary: swap,
   # simulate (with and without a trace), 20 replays on each side, diff, and a
@@ -839,7 +958,7 @@ jobs:
   # last step prints when a change is meant to be slower.
   sandbox-bench:
     name: sandbox benchmarks
-    needs: changes
+    needs: [changes, lanes]
     if: needs.changes.outputs.sandbox == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -855,11 +974,12 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             sandbox/target
-          key: cargo-sandbox-bench-${{ hashFiles('sandbox/Cargo.lock') }}
+          key: cargo-sandbox-bench-${{ needs.lanes.outputs.newest }}-${{ hashFiles('sandbox/Cargo.lock') }}
 
+      # On the newest lane: the protocol the networks run (#1193).
       - name: Benchmarks
         working-directory: sandbox
-        run: cargo bench --locked -p signet-simulator --bench cycle --no-default-features --features lane-p28
+        run: cargo bench --locked -p signet-simulator --bench cycle --no-default-features --features ${{ needs.lanes.outputs.newest }}
 
       - uses: actions/setup-node@v7
         with:
