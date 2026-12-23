@@ -1,4 +1,4 @@
-import { Horizon, xdr, StrKey } from '@stellar/stellar-sdk';
+import { Address, Horizon, hash, xdr, StrKey } from '@stellar/stellar-sdk';
 
 export function createHorizonServer(horizonUrl: string): Horizon.Server {
   return new Horizon.Server(horizonUrl, { allowHttp: false });
@@ -85,5 +85,43 @@ export function extractContractAddress(resultMetaXdr: string): ExtractContractRe
     return { ok: true, address, metaVersion };
   } catch {
     return { ok: false, reason: 'decode-error', metaVersion };
+  }
+}
+
+/**
+ * The address of a contract created from a deployer address and a salt: the
+ * hash of its contract-id preimage. Needs nothing but the operation record, so
+ * it works when Horizon sends no `result_meta_xdr` (#1099). Horizon prints the
+ * 32-byte salt as a decimal integer, and leaves both fields empty for a
+ * contract created from an asset; `null` for that and for anything malformed.
+ *
+ * Says where the contract *would* be: the caller must already know the
+ * transaction succeeded.
+ */
+export function deriveContractAddress(
+  deployer: unknown,
+  salt: unknown,
+  networkPassphrase: string,
+): string | null {
+  if (typeof deployer !== 'string' || !deployer) return null;
+  if (typeof salt !== 'string' || !/^\d+$/.test(salt)) return null;
+  const hex = BigInt(salt).toString(16);
+  if (hex.length > 64) return null;
+
+  try {
+    const preimage = xdr.HashIdPreimage.envelopeTypeContractId(
+      new xdr.HashIdPreimageContractId({
+        networkId: hash(Buffer.from(networkPassphrase)),
+        contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+          new xdr.ContractIdPreimageFromAddress({
+            address: Address.fromString(deployer).toScAddress(),
+            salt: Buffer.from(hex.padStart(64, '0'), 'hex'),
+          }),
+        ),
+      }),
+    );
+    return StrKey.encodeContract(hash(preimage.toXDR()));
+  } catch {
+    return null;
   }
 }
