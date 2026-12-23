@@ -134,11 +134,7 @@ export async function checkBuildPlan(
 
   // 3. Validate bldarg: absent or exactly ["contract", "build"].
   if (meta.bldarg !== undefined && meta.bldarg.length > 0) {
-    if (
-      meta.bldarg.length !== 2 ||
-      meta.bldarg[0] !== 'contract' ||
-      meta.bldarg[1] !== 'build'
-    ) {
+    if (meta.bldarg.length !== 2 || meta.bldarg[0] !== 'contract' || meta.bldarg[1] !== 'build') {
       return {
         ok: false,
         verdict: 'Unreproducible',
@@ -177,7 +173,9 @@ export async function checkBuildPlan(
   }
 
   if (!hasLocked) {
-    warnings.push('Build options omit --locked; SEP-58 §1 notes such builds are unlikely to be reproducible.');
+    warnings.push(
+      'Build options omit --locked; SEP-58 §1 notes such builds are unlikely to be reproducible.',
+    );
   }
 
   return { ok: true, warnings };
