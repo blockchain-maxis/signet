@@ -173,7 +173,7 @@ const useCases = [
     num: "03",
     title: "Protocol integration",
     headline: "Composable trust requirements.",
-    body: "Smart contracts can require Signet attestations from counterparties at runtime. Lending pools refuse pausable collateral. Bridges accept only audited issuers. Reputation becomes a programmable input.",
+    body: "Smart contracts can require Signet attestations from counterparties at runtime. Lending pools refuse pausable collateral. Bridges accept only audited issuers. Your record becomes a programmable input.",
     mockup: <CodeMockup />,
     flip: false,
   },
