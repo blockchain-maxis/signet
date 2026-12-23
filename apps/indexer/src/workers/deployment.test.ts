@@ -384,7 +384,7 @@ function executableReader(result: ContractExecutableInfo | null | Error): {
   };
 }
 
-test('a WASM executable is stored with its hash and opens the version history', async () => {
+test('a WASM executable is stored with its hash and opens the version history with the deploy transaction and the deployer', async () => {
   const wallets = [{ ...WALLET_A }];
   const { store, contracts, wasmVersions } = memoryStore(wallets);
   const { horizon } = horizonPages([[createContractOp('hash-wasm', 'tok-1')]]);
@@ -410,8 +410,19 @@ test('a WASM executable is stored with its hash and opens the version history', 
   assert.equal(created.executableType, 'wasm');
   assert.ok(created.wasmHashCheckedAt, 'a successful read is stamped as checked');
   assert.deepEqual(wasmVersions, [
-    { contractId: CONTRACT_ONE, wasmHash: REGISTRY_WASM_HASH, observedLedger: 4887004 },
+    {
+      contractId: CONTRACT_ONE,
+      wasmHash: REGISTRY_WASM_HASH,
+      observedLedger: 4887004,
+      upgradeTxHash: 'hash-wasm',
+      upgradeLedger: 4887004,
+      upgradedBy: WALLET_A.pubkey,
+      attribution: 'deploy',
+    },
   ]);
+  // The same transaction and account the Contract row records.
+  assert.equal(wasmVersions[0]!.upgradeTxHash, created.deployTxHash);
+  assert.equal(wasmVersions[0]!.upgradedBy, created.deployerPubkey);
   assert.equal(result.contractsFound, 1);
 });
 

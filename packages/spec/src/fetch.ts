@@ -140,15 +140,10 @@ export async function fetchContractSpec(
 }
 
 /**
- * Read an embedded spec directly from its immutable contract-code entry.
- * No address, attribution lookup or registry fallback is involved. The same
- * response bound, deadline, parser and hash assertion as the address reader
- * apply. A missing code entry is distinct from a missing contract instance.
+ * Read raw contract WASM bytes directly from their immutable contract-code entry,
+ * enforcing the size cap and verifying SHA-256 identity against `wasmHash`.
  */
-export async function fetchContractSpecByHash(
-  wasmHash: string,
-  opts: FetchOptions,
-): Promise<ContractSpec> {
+export async function fetchWasmByHash(wasmHash: string, opts: FetchOptions): Promise<Uint8Array> {
   if (!/^[0-9a-f]{64}$/i.test(wasmHash)) throw new TypeError('Invalid WASM hash');
   const hash = wasmHash.toLowerCase();
   const server = opts.server ?? createBoundedRpcServer(opts);
@@ -163,11 +158,26 @@ export async function fetchContractSpecByHash(
   });
   const maxBytes = opts.maxWasmBytes ?? MAX_WASM_BYTES;
   if (wasm.byteLength > maxBytes) throw new InvalidWasm();
-  // Establish identity before decoding: another module with no spec is an
+  // Establish identity before returning/decoding: another module is an
   // inconsistent RPC answer, not proof that this hash has no interface.
   if (hashBytes(wasm).toString('hex') !== hash) {
     throw new RpcUnavailable(opts.rpcUrl, new Error('Contract code does not match requested hash'));
   }
+  return wasm;
+}
+
+/**
+ * Read an embedded spec directly from its immutable contract-code entry.
+ * No address, attribution lookup or registry fallback is involved. The same
+ * response bound, deadline, parser and hash assertion as the address reader
+ * apply. A missing code entry is distinct from a missing contract instance.
+ */
+export async function fetchContractSpecByHash(
+  wasmHash: string,
+  opts: FetchOptions,
+): Promise<ContractSpec> {
+  const maxBytes = opts.maxWasmBytes ?? MAX_WASM_BYTES;
+  const wasm = await fetchWasmByHash(wasmHash, opts);
   return parseContractSpec(wasm, { maxBytes });
 }
 
