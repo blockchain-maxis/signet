@@ -82,9 +82,7 @@ export async function expectMatchesSchema(
   const statusStr = String(httpStatus);
   const opResponses = match.operation.responses;
   const responseDef =
-    opResponses[statusStr] ??
-    opResponses[`${statusStr.charAt(0)}XX`] ??
-    opResponses['default'];
+    opResponses[statusStr] ?? opResponses[`${statusStr.charAt(0)}XX`] ?? opResponses['default'];
 
   if (!responseDef) {
     throw new Error(
