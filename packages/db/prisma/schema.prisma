@@ -154,6 +154,7 @@ model Contract {
   wasmVersions   ContractWasmVersion[]
   invocations    ContractInvocation[]
   invocationGaps ContractInvocationGap[]
+  usageDaily     ContractUsageDaily[]
 
   @@index([deployerPubkey])
   @@index([deployedAt])
@@ -192,6 +193,41 @@ model ContractSpec {
   layout        Json?
   /// Version of the layout algorithm that computed `layout` (#497)
   layoutVersion Int?
+}
+
+/// One UTC day of a contract's captured invocations (#1235), rolled up by the
+/// activity worker, and by the prune worker just before it deletes the rows
+/// over `INDEXER_INVOCATIONS_MAX_PER_CONTRACT`, so the counts outlive the cap.
+/// Kept for `INDEXER_USAGE_RETENTION_DAYS` (0, the default, keeps them all).
+///
+/// Limits:
+/// - `distinctSourceAccounts` counts transaction source accounts, so calls a
+///   relayer sends for its users count once, as the relayer.
+/// - Only calls the invocations worker captured are counted. It finds them
+///   through events, so a call that emits no event for the contract is missed,
+///   and so (today) is any fee-bumped transaction: its envelope is not read.
+/// - A `partial` day is a lower bound.
+model ContractUsageDaily {
+  id                     String   @id @default(cuid())
+  contractId             String
+  /// The UTC date.
+  day                    DateTime @db.Date
+  /// Distinct transactions that invoked the contract that day.
+  invocations            Int
+  /// Of those, the ones that failed.
+  failedInvocations      Int
+  /// Distinct transaction source accounts (see the limits above).
+  distinctSourceAccounts Int
+  firstLedger            Int
+  lastLedger             Int
+  /// True when the counts are a lower bound: the day is today, is the
+  /// contract's first captured day, or may contain a `ContractInvocationGap`.
+  partial                Boolean
+  updatedAt              DateTime @updatedAt
+
+  contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+
+  @@unique([contractId, day])
 }
 
 /// Version history of executable WASM hashes observed for a contract instance.

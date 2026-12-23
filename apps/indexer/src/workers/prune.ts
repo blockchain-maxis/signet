@@ -47,6 +47,23 @@ export interface PruningStore {
       };
     }) => Promise<{ count: number }>;
   };
+  contractUsageDaily?: {
+    deleteMany: (args: {
+      where: {
+        day: { lt: Date };
+      };
+    }) => Promise<{ count: number }>;
+  };
+}
+
+export interface PruningHooks {
+  /**
+   * Rolls a contract's invocations up into `ContractUsageDaily` (#1235). Called
+   * for a contract right before its rows over the cap are deleted, so a day is
+   * never pruned before it is rolled up. If it throws, that contract's rows are
+   * left for the next pass.
+   */
+  rollUpUsage?: (contractId: string, now: Date) => Promise<unknown>;
 }
 
 export interface PruningResult {
@@ -55,6 +72,7 @@ export interface PruningResult {
   invocationsPruned: number;
   pairingsPruned: number;
   gapsPruned: number;
+  usageDaysPruned: number;
 }
 
 /**
@@ -69,19 +87,24 @@ export interface PruningResult {
  *    (default: 1000). 0 disables pruning.
  *  - ContractInvocationGaps: delete gap rows with `detectedAt` older than
  *    `operationsRetentionDays`. 0 disables pruning.
+ *  - ContractUsageDaily: delete days older than `usageRetentionDays`. The
+ *    default, 0, keeps them: they are the only count that outlives the cap.
  */
 export async function runPruningWorker(
   store: PruningStore,
   config: Pick<IndexerConfig, 'operationsRetentionDays' | 'snapshotsRetentionDays'> & {
     invocationsMaxPerContract?: number;
+    usageRetentionDays?: number;
   },
   now: Date = new Date(),
+  hooks: PruningHooks = {},
 ): Promise<PruningResult> {
   let opsPruned = 0;
   let snapshotsPruned = 0;
   let invocationsPruned = 0;
   let pairingsPruned = 0;
   let gapsPruned = 0;
+  let usageDaysPruned = 0;
 
   const operationsCutoff = retentionCutoff(config.operationsRetentionDays, now);
   if (operationsCutoff) {
@@ -125,6 +148,17 @@ export async function runPruningWorker(
           select: { id: true },
         });
         if (excess.length > 0) {
+          if (hooks.rollUpUsage) {
+            try {
+              await hooks.rollUpUsage(contract.id, now);
+            } catch (err) {
+              logger.warn(
+                { contractId: contract.id, error: String(err) },
+                'prune.usageRollupFailed',
+              );
+              continue;
+            }
+          }
           const ids = excess.map((r) => r.id);
           const result = await store.contractInvocation.deleteMany({
             where: { id: { in: ids } },
@@ -178,18 +212,47 @@ export async function runPruningWorker(
     }
   }
 
+  // Never pruned by the passes above: daily usage is kept unless asked.
+  const usageCutoff = retentionCutoff(config.usageRetentionDays ?? 0, now);
+  if (usageCutoff && store.contractUsageDaily) {
+    try {
+      const result = await store.contractUsageDaily.deleteMany({
+        where: { day: { lt: usageCutoff } },
+      });
+      usageDaysPruned = result.count;
+      logger.debug({ usageDaysPruned, cutoff: usageCutoff.toISOString() }, 'prune.usage');
+    } catch (err) {
+      logger.error({ error: String(err) }, 'prune.usage_failed');
+    }
+  }
+
   if (
     opsPruned > 0 ||
     snapshotsPruned > 0 ||
     invocationsPruned > 0 ||
     pairingsPruned > 0 ||
-    gapsPruned > 0
+    gapsPruned > 0 ||
+    usageDaysPruned > 0
   ) {
     logger.info(
-      { opsPruned, snapshotsPruned, invocationsPruned, pairingsPruned, gapsPruned },
+      {
+        opsPruned,
+        snapshotsPruned,
+        invocationsPruned,
+        pairingsPruned,
+        gapsPruned,
+        usageDaysPruned,
+      },
       'prune.summary',
     );
   }
 
-  return { opsPruned, snapshotsPruned, invocationsPruned, pairingsPruned, gapsPruned };
+  return {
+    opsPruned,
+    snapshotsPruned,
+    invocationsPruned,
+    pairingsPruned,
+    gapsPruned,
+    usageDaysPruned,
+  };
 }

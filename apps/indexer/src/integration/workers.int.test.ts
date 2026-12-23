@@ -10,6 +10,7 @@ import { runActivityWorker } from '../workers/activity.js';
 import { runPruningWorker } from '../workers/prune.js';
 import { runExecutableRefreshWorker, type SorobanRpcLike } from '../workers/executable-refresh.js';
 import type { IndexerConfig } from '../config.js';
+import { rollUpContractUsage } from '../workers/usage.js';
 import { advisoryLock, singleConnectionUrl, withTickLock } from '../run-once.js';
 import type { ReadExecutable } from '../contract-executable.js';
 
@@ -29,6 +30,7 @@ test('Indexer workers integration with real migrated Postgres', { skip: !shouldR
     await prisma.contractSnapshot.deleteMany();
     await prisma.contractInvocation.deleteMany();
     await prisma.contractInvocationGap.deleteMany();
+    await prisma.contractUsageDaily.deleteMany();
     await prisma.contractWasmVersion.deleteMany();
     await prisma.operation.deleteMany();
     await prisma.pairingState.deleteMany();
@@ -453,6 +455,78 @@ test('Indexer workers integration with real migrated Postgres', { skip: !shouldR
       assert.equal(updated.wasmHash, newHash);
     },
   );
+  await t.test('daily usage rolls up into one row per contract and UTC day (#1235)', async () => {
+    const profile = await prisma.profile.create({ data: { handle: 'usage-dana' } });
+    const wallet = await prisma.wallet.create({
+      data: {
+        pubkey: 'GCWEY5SG6LEGTI6MJ7BTS5FF22DDBZN3E6BS4AFFB44BNOAE4A5V4PWE',
+        profileId: profile.id,
+        source: 'onchain',
+      },
+    });
+    const contract = await prisma.contract.create({
+      data: {
+        address: 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN',
+        walletId: wallet.id,
+        deployerPubkey: wallet.pubkey,
+        deployedAt: new Date('2026-09-01T00:00:00Z'),
+        deployTxHash: 'deploy-tx',
+        network: 'testnet',
+      },
+    });
+    const row = (txHash: string, at: string, ledger: number, sourceAccount: string) => ({
+      id: `${txHash}:${contract.id}`,
+      contractId: contract.id,
+      txHash,
+      ledger,
+      createdAt: new Date(at),
+      sourceAccount,
+      successful: true,
+      readOnly: [],
+      readWrite: [],
+      eventsContractIds: [],
+    });
+    await prisma.contractInvocation.createMany({
+      data: [
+        row('tx-1', '2026-09-25T08:00:00Z', 100, 'GALICE'),
+        row('tx-2', '2026-09-25T23:59:59Z', 110, 'GBOB'),
+        row('tx-3', '2026-09-26T00:00:00Z', 120, 'GALICE'),
+      ],
+    });
+
+    const now = new Date('2026-09-27T12:00:00Z');
+    assert.equal(await rollUpContractUsage(prisma, contract.id, now), 2);
+    assert.equal(await rollUpContractUsage(prisma, contract.id, now), 0, 'a rerun changes nothing');
+
+    const days = await prisma.contractUsageDaily.findMany({
+      where: { contractId: contract.id },
+      orderBy: { day: 'asc' },
+    });
+    assert.deepEqual(
+      days.map((d) => [d.day.toISOString(), d.invocations, d.distinctSourceAccounts, d.partial]),
+      [
+        ['2026-09-25T00:00:00.000Z', 2, 2, true],
+        ['2026-09-26T00:00:00.000Z', 1, 1, false],
+      ],
+    );
+
+    // The unique key: a second row for the same contract and day is refused.
+    await assert.rejects(
+      prisma.contractUsageDaily.create({
+        data: {
+          contractId: contract.id,
+          day: new Date('2026-09-25T00:00:00Z'),
+          invocations: 9,
+          failedInvocations: 0,
+          distinctSourceAccounts: 9,
+          firstLedger: 1,
+          lastLedger: 1,
+          partial: false,
+        },
+      }),
+      (err: unknown) => err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002',
+    );
+  });
 
   await t.test('activity worker writes a contract snapshot', async () => {
     const profile = await prisma.profile.create({
