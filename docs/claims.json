@@ -38,5 +38,13 @@
     "kind": "npm",
     "package": "@signet/sdk",
     "present": false
+  },
+  {
+    "id": "judge-quickstart-verify-url",
+    "doc": "docs/JUDGE_QUICKSTART.md",
+    "text": "https://signet-web-pearl.vercel.app/verify",
+    "kind": "url",
+    "url": "https://signet-web-pearl.vercel.app/verify",
+    "status": 200
   }
 ]
