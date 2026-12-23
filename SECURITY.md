@@ -84,16 +84,17 @@ This is the right lever for exactly one situation: `SIGNET_AUTH_SECRET` leaked
 or was rotated, so every session really is suspect. The variable is checked on
 every request, so no restart is needed.
 
-  ```bash
-  export SIGNET_SESSIONS_VALID_AFTER=$(node -e "console.log(Date.now())")
-  ```
+```bash
+export SIGNET_SESSIONS_VALID_AFTER=$(node -e "console.log(Date.now())")
+```
 
-  For Docker Compose deployments, set the variable in your environment or
-  `.env` file and recreate the containers:
+For Docker Compose deployments, set the variable in your environment or
+`.env` file and recreate the containers:
 
-  ```bash
-  SIGNET_SESSIONS_VALID_AFTER=$(node -e "console.log(Date.now())") docker compose up -d --force-recreate
-  ```
+```bash
+SIGNET_SESSIONS_VALID_AFTER=$(node -e "console.log(Date.now())") docker compose up -d --force-recreate
+```
+
 - The default rate limiter is per-instance; back it with a shared store
   (`setRateLimitStore`) for multi-instance deployments.
 - Security headers (HSTS, …) are set in `apps/web/next.config.js`; the CSP is
