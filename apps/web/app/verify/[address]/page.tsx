@@ -2,6 +2,9 @@ import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getVerification } from '../../../lib/verification/verify';
 import { buildUnavailableModel, buildVerdictModel } from '../../../lib/verify/verdict-model';
+import { SelfCheck } from './_components/self-check';
+import { STELLAR_NETWORK } from '../../../lib/network';
+import { buildSelfCheck } from '../../../lib/verify/self-check';
 import { loadCardInput } from '../../../lib/verify/card-data';
 import { verifyPageMetadata } from '../../../lib/verify/card-text';
 
@@ -60,6 +63,14 @@ export default async function VerifyVerdictPage(props: { params: Promise<{ addre
         })
       : buildUnavailableModel(normalizedHash);
 
+  const steps = buildSelfCheck({
+    address: isContract ? address : null,
+    network: STELLAR_NETWORK,
+    wasmHash: normalizedHash,
+    registry: result?.data.registry ?? null,
+    attestations: result?.data.attestations ?? [],
+  });
+
   return (
     <main className="min-h-screen bg-[#0a0908] text-[#f5f2ed] px-6 py-16">
       <div className="mx-auto max-w-3xl space-y-6">
@@ -76,6 +87,7 @@ export default async function VerifyVerdictPage(props: { params: Promise<{ addre
         {isContract ? <section data-slot="deployer-card" /> : null}
         <section data-slot="signatures-list" />
         <section data-slot="reasons-list" />
+        <SelfCheck steps={steps} />
       </div>
     </main>
   );
