@@ -181,6 +181,9 @@ func FindCrate(t Tools, path, pkg string) (Crate, error) {
 	for i, c := range contracts {
 		names[i] = c.Name
 	}
+	// Pointed at one member of a workspace, cargo lists every member: the one
+	// whose manifest was named is the contract meant.
+	named := slices.IndexFunc(contracts, func(c Crate) bool { return sameFile(c.ManifestPath, manifest) })
 	selectedIndex := -1
 	switch {
 	case len(contracts) == 0:
@@ -195,6 +198,8 @@ func FindCrate(t Tools, path, pkg string) (Crate, error) {
 		if selectedIndex == -1 {
 			return Crate{}, configuration("%s has no contract crate %q; it has %s", manifest, pkg, strings.Join(names, ", "))
 		}
+	case named >= 0:
+		selectedIndex = named
 	case len(contracts) > 1:
 		return Crate{}, configuration("%s has several contract crates (%s): pick one with --package", manifest, strings.Join(names, ", "))
 	default:
@@ -328,4 +333,11 @@ func displayDir(dir string) string {
 		return "the crate"
 	}
 	return dir
+}
+
+// sameFile reports whether two paths name the same existing file.
+func sameFile(a, b string) bool {
+	x, errA := os.Stat(a)
+	y, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(x, y)
 }
