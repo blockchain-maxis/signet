@@ -221,6 +221,32 @@ test('/@{handle} contract paths reject bad addresses, unknown tabs and other suf
 });
 
 // ---------------------------------------------------------------------------
+// Signet Verify product pages (#1116)
+// ---------------------------------------------------------------------------
+
+test('product pages are never rewritten to a profile on path-routed hosts', () => {
+  const paths = [
+    '/verify',
+    `/verify/${CONTRACT}`,
+    '/evidence',
+    '/upgrade',
+    `/upgrade/${'a'.repeat(64)}`,
+  ];
+  for (const host of ['signet.dev', 'localhost:3000', 'my-preview.vercel.app']) {
+    for (const path of paths) {
+      assert.equal(resolveRewriteTarget(host, path), null, `${host}${path}`);
+    }
+  }
+});
+
+test('whoever holds a product-route handle keeps their profile on /@ and the subdomain', () => {
+  for (const handle of ['verify', 'evidence', 'upgrade']) {
+    assert.equal(resolveRewriteTarget('signet.dev', `/@${handle}`), `/p/${handle}`);
+    assert.equal(resolveRewriteTarget(`${handle}.signet.dev`, '/'), `/p/${handle}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
 // Edge-runtime safety
 // ---------------------------------------------------------------------------
 
