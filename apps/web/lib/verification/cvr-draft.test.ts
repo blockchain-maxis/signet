@@ -56,9 +56,9 @@ const call = (d: CvrDraftDeps, file = `${HASH}.json`, method = 'GET') =>
 async function document(records: SourceRecord[]): Promise<DraftDocument> {
   const res = await call(deps(records));
   assert.equal(res.status, 200);
-  const body: unknown = await res.json();
-  assert.ok(validStatus(body), JSON.stringify(validStatus.errors));
-  return body as DraftDocument;
+  const text = await res.text();
+  assert.ok(validStatus(JSON.parse(text)), JSON.stringify(validStatus.errors));
+  return JSON.parse(text);
 }
 
 async function assertEmpty(res: Response, status: number) {

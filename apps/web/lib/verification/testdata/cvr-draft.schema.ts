@@ -3,6 +3,8 @@
  * for these tests from the field tables of stellar-protocol#1944 as of commit
  * a1268b48b7cb6daf36fea0a6238bdd5b4ed3b66a.
  *
+ * It covers only the fields Signet can send, so a field missing here fails.
+ *
  * It is not a copy of the draft's own schema files: stellar-protocol states no
  * licence that would allow vendoring them. Replace this with the originals if
  * that changes.
