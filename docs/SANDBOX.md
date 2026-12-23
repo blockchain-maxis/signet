@@ -334,11 +334,11 @@ registry-sized contract with 20 replays:
 
 | Step                                                           | Target   | Laptop (p28)   | CI runner (p30) |
 | -------------------------------------------------------------- | -------- | -------------- | --------------- |
-| swap: back to `base`, build swapped in                         | ≤ 20 ms  | 0.22 ms        | 0.03 ms         |
-| A and B: 20 replays on each side, each from `base`             | ≤ 300 ms | 109 ms         | 15.8 ms         |
-| diff of one call                                               | ≤ 20 ms  | 0.95 ms        | 0.11 ms         |
-| cold start from a cached fork: spawn, handshake, `ledger_open` | ≤ 500 ms | 5.3 ms         | 0.68 ms         |
-| one `claim`, without a trace / with one (#541)                 |          | 3.27 / 4.16 ms | 0.46 / 0.60 ms  |
+| swap: back to `base`, build swapped in                         | ≤ 20 ms  | 0.22 ms        | 0.06 ms         |
+| A and B: 20 replays on each side, each from `base`             | ≤ 300 ms | 109 ms         | 19.6 ms         |
+| diff of one call                                               | ≤ 20 ms  | 0.95 ms        | 0.16 ms         |
+| cold start from a cached fork: spawn, handshake, `ledger_open` | ≤ 500 ms | 5.3 ms         | 1.06 ms         |
+| one `claim`, without a trace / with one (#541)                 |          | 3.27 / 4.16 ms | 0.58 / 0.72 ms  |
 
 Measured with `cargo bench -p signet-simulator --bench cycle
 --no-default-features --features <lane>` (medians, through the real binary
@@ -347,7 +347,7 @@ over stdio, on the registry at that lane's protocol). The CI runner is GitHub's
 `sandbox/simulator/lanes.toml`, now p30 (#1193); its column is the committed
 baseline. The laptop is an Intel Core i5-6300U with 4 threads and 16 GB, rustc
 1.97.1, measured on p28 and not since. The replays mix `count`, `resolve` and
-`claim`. Capturing a trace adds about 27-30% to a call on both, which is why the reloader asks
+`claim`. Capturing a trace adds about 26-27% to a call on both, which is why the reloader asks
 for one only when the local UI's Diagram view needs it.
 
 `signet dev --timings=json` writes the same breakdown for a real session to
