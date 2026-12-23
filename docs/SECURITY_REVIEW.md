@@ -383,3 +383,19 @@ wasm; which methods are live is in
       or name, if a new code is not appended there, or if
       [`apps/web/lib/contract-errors.ts`](../apps/web/lib/contract-errors.ts)
       drifts from the enum.
+
+---
+
+## 9. Verifier worker
+
+*(Draft — §8 is reserved for `#1138`. Update file paths to real merged paths once `#1154`, `#1151`, `#1149`, `#1147`, and `#1143` land on `main`.)*
+
+| Threat | Control | File / Status |
+| --- | --- | --- |
+| Malicious `build.rs` or proc macros | Run untrusted rebuilds inside an isolated, unprivileged container sandbox | `not yet handled` on `main` (pending `#1154`) |
+| Network access during the build | Disable container networking during rebuild execution | `not yet handled` on `main` (pending `#1154`) |
+| Zip-slip in a submitted source archive | Validate and reject archive entries escaping the extraction directory | `not yet handled` on `main` (pending `#1149`) |
+| Unvetted build images or arguments | Restrict `bldimg` to digest-pinned allowlisted repos (single-arch) and allowlist `bldarg`/`bldopt` | `apps/verifier/src/build/allowlist.ts` (draft PR `#1294` / `#1151`) |
+| Resource exhaustion (CPU / RAM / disk / time) | Apply sandbox CPU, memory, disk, and wall-clock timeout limits | `not yet handled` on `main` (pending `#1154`) |
+| Signing key reaching the build container | Keep the verifier signing key strictly in the host submission process, never mounted or passed into build containers | `not yet handled` on `main` (pending `#1154`) |
+| Replay of a stale verdict | Sign one record per `(wasm_hash, verifier, method)` and skip unchanged attestations on-chain | `not yet handled` on `main` (pending `#1147`, `#1143`) |
