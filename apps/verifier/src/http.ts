@@ -1,4 +1,4 @@
-import { createServer } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 
 // Liveness means "the loop is turning, and nothing more". Readiness means it could do work now.
 
@@ -11,6 +11,11 @@ export interface HealthDeps {
   livenessMaxAgeMs?: number;
   checkTimeoutMs?: number;
   now?: () => number;
+  /**
+   * `POST /submissions` (#1153), from `submissionsHandler`. Resolves false when
+   * the route is off, which falls through to 404.
+   */
+  submissions?: (req: IncomingMessage, res: ServerResponse) => Promise<boolean>;
 }
 
 async function passes(check: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
@@ -51,6 +56,9 @@ export function healthServer(deps: HealthDeps) {
         ([name, value]) => `# TYPE ${name} gauge\n${name} ${value}`,
       );
       return send(200, `${lines.join('\n')}\n`, 'text/plain; version=0.0.4');
+    }
+    if (req.url === '/submissions' && deps.submissions && (await deps.submissions(req, res))) {
+      return;
     }
     send(404, JSON.stringify({ error: 'not_found' }));
   });
