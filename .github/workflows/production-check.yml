@@ -4,14 +4,24 @@ name: Production Check
 # local build, so environment variables, the middleware CSP, the real RPC and
 # the CDN are all untested until someone loads production — this job is that
 # someone, on a schedule. It is deliberately NOT on pull_request, so it can
-# never block a merge. A failed scheduled run emails the last committer to this
-# workflow file (GitHub's failed-run notification — route it wider with a repo
-# notification rule or a chat hook if one exists).
+# never block a merge.
+#
+# Telling someone: on a scheduled or dispatched run, a failure opens one issue,
+# "Production check failing" (or comments on it while it is open), and the next
+# passing run closes it. Dispatch with `force_fail` to test that path.
 
 on:
   schedule:
-    - cron: '41 */6 * * *'
-  workflow_dispatch: {}
+    # Hourly while the project is being judged: the indexer's freshness and
+    # page times are demo-critical, and a 6-hour gap hides a broken demo for
+    # most of a day. Once judging ends, relax this to '41 */6 * * *'.
+    - cron: '17 * * * *'
+  workflow_dispatch:
+    inputs:
+      force_fail:
+        description: 'Fail the run on purpose, to test the alert issue'
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -22,6 +32,10 @@ jobs:
   production-site:
     name: Production site serves
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Only the last step uses it, to open, comment on or close the alert issue.
+      issues: write
     steps:
       - uses: actions/checkout@v7
 
@@ -30,7 +44,53 @@ jobs:
           node-version: 22
 
       - name: Request the production site
-        run: node --experimental-strip-types scripts/check-production.mjs
+        shell: bash
+        run: |
+          set -o pipefail
+          node --experimental-strip-types scripts/check-production.mjs 2>&1 | tee "$RUNNER_TEMP/check-output.txt"
         env:
           # Override with a repo variable if the deployment ever moves.
           PRODUCTION_URL: ${{ vars.PRODUCTION_URL || 'https://signet-web-pearl.vercel.app' }}
+          MAX_INDEXER_LAG_SECONDS: ${{ vars.MAX_INDEXER_LAG_SECONDS || '900' }}
+          MAX_RESPONSE_MS: ${{ vars.MAX_RESPONSE_MS || '10000' }}
+          REQUIRE_INDEXER: ${{ vars.REQUIRE_INDEXER || 'false' }}
+
+      - name: Force a failure
+        if: ${{ inputs.force_fail }}
+        run: |
+          echo "force_fail was set on this dispatch: failing on purpose to test the alert issue." | tee -a "$RUNNER_TEMP/check-output.txt"
+          exit 1
+
+      - name: Open, update or close the alert issue
+        if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_STATUS: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Production check failing'
+          number=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" \
+            --json number,title --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+
+          if [ "$JOB_STATUS" = 'success' ]; then
+            if [ -n "$number" ]; then
+              gh issue close "$number" --repo "$GITHUB_REPOSITORY" --comment "Passing again: $RUN_URL"
+            fi
+            exit 0
+          fi
+
+          {
+            echo "The scheduled production check failed: $RUN_URL"
+            echo
+            echo '```'
+            tail -n 40 "$RUNNER_TEMP/check-output.txt" 2>/dev/null || echo '(no output captured)'
+            echo '```'
+          } > "$RUNNER_TEMP/issue-body.md"
+
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/issue-body.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --label 'bug' --label 'area: infra' --body-file "$RUNNER_TEMP/issue-body.md"
+          fi

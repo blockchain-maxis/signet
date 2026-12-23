@@ -383,3 +383,79 @@ wasm; which methods are live is in
       or name, if a new code is not appended there, or if
       [`apps/web/lib/contract-errors.ts`](../apps/web/lib/contract-errors.ts)
       drifts from the enum.
+
+## 8. Attestation Registry contract
+
+[`packages/contracts/attestation-registry/src/lib.rs`](../packages/contracts/attestation-registry/src/lib.rs)
+is separate from `identity-registry` and holds signed verifier attestations
+keyed by WASM hash. Like the identity registry, its deployed wasm is
+**immutable**: a defect means deploying a new contract id and having verifiers
+re-attest. A PR touching `src/lib.rs` keeps every property below true. Test
+names refer to
+[`src/test.rs`](../packages/contracts/attestation-registry/src/test.rs).
+
+Status: scaffolded (`initialize`, `admin`, `identity_registry`, and shared
+types). Verifier registration, attestation writes, index reads, verifier
+suspension (#1131), and the full TTL/archival policy (#1132) are not yet on
+`main`; extend each table below in the PR that adds them.
+
+### Auth matrix
+
+- [ ] Every entry point requires exactly the signer below, checked with
+      `require_auth` on the named address. A new entry point gets a row here
+      and a test that it fails without that signature.
+
+| Entry point | Must sign | Proof |
+|---|---|---|
+| `initialize(admin, identity_registry)` | `admin` | `initialize_requires_admin_auth`; one-time: `initialize_twice_fails`; stores both: `initialize_stores_admin_and_identity_registry` |
+| `admin()` | nobody (read) | `getters_before_initialize_fail`; no `require_auth` |
+| `identity_registry()` | nobody (read) | `getters_before_initialize_fail`; no `require_auth` |
+
+### Admin powers
+
+- [ ] Outside initialization, the admin is restricted to suspending/unsuspending
+      verifiers and rotating the admin key (#1131). The admin must never be able
+      to create, modify, or delete an attestation on a verifier's behalf.
+- [ ] There is no upgrade entry point (no `update_current_contract_wasm` in
+      `lib.rs`). Adding one changes the trust model and requires its own design
+      review.
+
+### Field caps and verdict rules
+
+- [ ] `Attestation` follows SEP-58 v0.6.0 naming (`source_uri`, `source_sha256`,
+      `build_image`). When write entry points land, validate field length caps,
+      allowed `Method`/`Verdict` pairings (`InvalidVerdictForMethod = 14`),
+      `InvalidSourceUri = 12`, `InvalidBuildImage = 13`, and `InvalidReason = 11`
+      before mutating storage.
+
+### Index cap and eviction
+
+- [ ] Keep per-hash attestation lists and batch reads bounded (`BatchTooLarge = 15`,
+      `IndexFull = 16`). When write/eviction rules land, add explicit tests for
+      the cap boundary and any eviction/superseding behavior.
+
+### Storage and TTL
+
+- [ ] `DataKey::Admin` and `DataKey::IdentityRegistry` live in **instance**
+      storage, bumped on access using `BUMP_LEDGERS = 518_400` and
+      `BUMP_THRESHOLD = 86_400`.
+- [ ] **Simulated reads extend nothing.** A deployment whose traffic is only
+      view-simulations still requires an operator keep-alive transaction.
+- [ ] Archival behavior and persistent-entry TTL rules are tracked in #1132.
+
+### Events are an API
+
+- [ ] `Initialized` is declared with `#[contractevent(data_format = "vec")]`
+      (topic `[Symbol("initialized")]`, data `[admin, identity_registry]`).
+      Proof: `initialize_emits_event`. Changing a topic or data shape breaks
+      indexers and other consumers; add a new event kind instead.
+
+### Error and reason codes
+
+- [ ] The `Error` enum (1–16) is **append-only**. Never renumber, rename, or
+      remove an existing variant.
+- [ ] Reason codes in
+      [`packages/contracts/attestation-registry/reasons.json`](../packages/contracts/attestation-registry/reasons.json)
+      and [`REASONS.md`](../packages/contracts/attestation-registry/REASONS.md)
+      are **append-only** and stay in sync with
+      [`packages/types/src/attestation-reasons.ts`](../packages/types/src/attestation-reasons.ts).

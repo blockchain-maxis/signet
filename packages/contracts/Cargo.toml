@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["identity-registry"]
+members = ["identity-registry", "attestation-registry"]
 
 [workspace.dependencies]
 soroban-sdk = "29"
