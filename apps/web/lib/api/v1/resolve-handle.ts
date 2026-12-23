@@ -39,9 +39,9 @@ export async function getV1ResolveHandle(
   const network = options.network ?? getConfiguredNetwork();
   const registryContract =
     options.registryContract ??
-    (process.env.REGISTRY_CONTRACT_ID ??
-      process.env.NEXT_PUBLIC_IDENTITY_REGISTRY_ID ??
-      REGISTRY_CONTRACT_ID);
+    process.env.REGISTRY_CONTRACT_ID ??
+    process.env.NEXT_PUBLIC_IDENTITY_REGISTRY_ID ??
+    REGISTRY_CONTRACT_ID;
 
   const res: HandleResolution = await resolveHandleDetailed(handle, options.registry);
 
@@ -54,11 +54,9 @@ export async function getV1ResolveHandle(
   }
 
   if (res.status === 'error') {
-    throw new V1Error(
-      'unavailable',
-      'Unable to resolve handle against the Identity Registry.',
-      { reason: 'simulation_error' },
-    );
+    throw new V1Error('unavailable', 'Unable to resolve handle against the Identity Registry.', {
+      reason: 'simulation_error',
+    });
   }
 
   if (res.status === 'unbound') {
