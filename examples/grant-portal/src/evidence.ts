@@ -52,7 +52,9 @@ export function escapeHtml(raw: string): string {
     .replaceAll("'", '&#39;');
 }
 
-export function parseFootprintIds(raw: string): { ok: true; ids: string[] } | { ok: false; message: string } {
+export function parseFootprintIds(
+  raw: string,
+): { ok: true; ids: string[] } | { ok: false; message: string } {
   const ids = raw
     .split(/[\s,]+/)
     .map((s) => s.trim())
@@ -101,9 +103,7 @@ export function mapEvidenceRow(contract: EvidenceContractLike): EvidenceRowView 
 
   const notes = contract.flags.map((f) => contract.flagTexts?.[f] ?? f);
   const needsLook =
-    deployedLabel !== 'yes' ||
-    codeLabel === 'does not match' ||
-    contract.flags.length > 0;
+    deployedLabel !== 'yes' || codeLabel === 'does not match' || contract.flags.length > 0;
 
   return {
     address: contract.address,

@@ -1,24 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  mapEvidenceRow,
-  parseFootprintIds,
-  renderEvidenceTableHtml,
-} from './evidence.ts';
+import { mapEvidenceRow, parseFootprintIds, renderEvidenceTableHtml } from './evidence.ts';
 
 test('renders yes, no, and could-not-check rows plus factory flag and unsigned report', () => {
   const rows = [
     mapEvidenceRow({
       address: 'C_YES',
       deployedByApplicant: 'yes',
-      verification: { attestations: [{ signed: true, method: 'Sep58Rebuild', result: 'Verified' }] },
+      verification: {
+        attestations: [{ signed: true, method: 'Sep58Rebuild', result: 'Verified' }],
+      },
       activity: { invocations30d: 12, distinctCallers30d: 4, countedSince: '2026-11-22' },
       flags: [],
     }),
     mapEvidenceRow({
       address: 'C_NO',
       deployedByApplicant: 'no',
-      verification: { attestations: [{ signed: false, method: 'Sep58Rebuild', result: 'Verified' }] },
+      verification: {
+        attestations: [{ signed: false, method: 'Sep58Rebuild', result: 'Verified' }],
+      },
       activity: { invocations30d: null, distinctCallers30d: null, countedSince: null },
       flags: ['factory_created'],
       flagTexts: { factory_created: 'Created by a factory contract.' },
