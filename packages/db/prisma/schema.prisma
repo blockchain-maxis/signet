@@ -343,6 +343,26 @@ model IndexerHeartbeat {
   lastError     String?
 }
 
+/// Hosted verifier job queue (#1159). Additive table; no changes to existing models.
+model VerificationJob {
+  id         String   @id @default(cuid())
+  dedupeKey  String   @unique
+  wasmHash   String
+  contractId String?
+  network    String
+  kind       String
+  submission Json?
+  state      String   @default("queued")
+  attempts   Int      @default(0)
+  nextRunAt  DateTime @default(now())
+  lastError  String?
+  lastTxHash String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([state, nextRunAt])
+}
+
 // CLI device-pairing state (`POST /api/cli/pair/{start,approve,complete}`).
 //
 // Binds a CLI-held deploy account to a browser-authenticated profile without
