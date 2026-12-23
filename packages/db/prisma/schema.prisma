@@ -202,6 +202,16 @@ model ContractWasmVersion {
   observedAt     DateTime @default(now())
   /// The RPC's latest ledger when the indexer noticed the hash (not the ledger of the upgrade transaction).
   observedLedger Int
+  /// The transaction that put this code there: the deploy transaction for the
+  /// first row, or the upgrade confirmed from a captured invocation's result
+  /// meta (#1233). Null when no transaction could be confirmed; never guessed.
+  upgradeTxHash  String?
+  /// Ledger of `upgradeTxHash`.
+  upgradeLedger  Int?
+  /// The transaction's source account: the deployer, or whoever sent the upgrade.
+  upgradedBy     String?
+  /// How the fields above were found: `deploy` | `invocation`. Null with them.
+  attribution    String?
 
   contract Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
 
