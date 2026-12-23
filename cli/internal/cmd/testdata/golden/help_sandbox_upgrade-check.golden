@@ -1,0 +1,71 @@
+$ signet sandbox upgrade-check --help
+-- stdout --
+Check a built WASM as an upgrade of a deployed contract: fork the contract,
+replay its newest real transactions on the deployed code and on the new one,
+and compare its interface (spec_diff) and storage layout (layout_check) with
+the deployed code's. It needs no cargo, no crate and no signet.dev.toml, so it
+answers for a release WASM of a contract you did not write.
+
+The fork is pinned at the latest ledger, or with --archive at one consistent
+history-archive checkpoint (--ledger picks which). The pinned ledger is
+printed first.
+
+The replays are the newest --recent (default 50) direct, successful
+invocations of the contract, found as signet dev finds them: getEvents over
+the RPC's retention window, and with --scan-ledgers a scan of the newest N
+ledgers for transactions that emitted no event. --include-failed also keeps
+failed ones, whose replay must fail too. A transaction that cannot be
+replayed (not a direct invocation, gone from retention, not InvokeContract)
+is counted and listed, never dropped. --config adds a signet.dev.toml's saved
+calls, overrides and [diff] rules.
+
+Output and exit codes follow signet dev --ci: replays are grouped breaking,
+behavioural, cost and low-fidelity; exit 0 is clean and 10 a difference in a
+--fail-on class (default breaking,spec,layout). An RPC failure exits 6, a
+timeout 7, a lane the simulator does not run 11 and a simulator failure 13.
+--report writes ci-report.json (its crate is the WASM's file name) and
+--junit a JUnit file.
+
+-o writes a version 2 repro bundle of the check, with its report and, from
+--source-repo and --commit, where the WASM was built from, and prints its
+bundleHash. signet sandbox replay replays it offline.
+
+Usage:
+  signet sandbox upgrade-check <contract> --wasm <new.wasm> [flags]
+
+Examples:
+  signet sandbox upgrade-check CCZ… --wasm target/wasm32v1-none/release/token.wasm
+  signet sandbox upgrade-check CCZ… --wasm new.wasm --network mainnet --recent 100 --scan-ledgers 500
+  signet sandbox upgrade-check CCZ… --wasm new.wasm --archive -o upgrade.json \
+    --source-repo https://github.com/me/token --commit 0123456789abcdef0123456789abcdef01234567
+
+Flags:
+      --archive               fork every entry of the contract from one history-archive checkpoint (stellar snapshot create; slow)
+      --commit string         with -o and --source-repo: the full commit the WASM was built from
+      --config string         a signet.dev.toml whose saved calls, overrides and [diff] rules to add
+      --fail-on string        what exits 10: breaking, behavioural, cost (replay differences), spec, layout (default "breaking,spec,layout")
+  -h, --help                  help for upgrade-check
+      --include-failed        also replay transactions that failed on-chain, checking they fail again
+      --junit string          write a JUnit XML file here
+      --ledger uint32         with --archive: the checkpoint ledger (default the latest archived)
+  -o, --output string         write a version 2 repro bundle of the check here
+      --recent int            how many of the contract's newest real transactions to replay (default 50)
+      --report string         write a JSON report (ci-report.json) here
+      --scan-ledgers uint32   also scan the newest N ledgers for the contract's transactions that emitted no event (slow: every transaction in them is decoded)
+      --source-repo string    with -o: the repository the WASM was built from
+      --wasm string           the built WASM to check as the upgrade (required)
+
+Global Flags:
+      --context string              deployment context to use (overrides SIGNET_CONTEXT and the config file's current context)
+      --drift string                when an entry fetched for the fork changed on-chain after the fork ledger: warn, fail (exit 6), or refork (pin the latest ledger and run once more) (default "warn")
+      --insecure                    allow a plain-http deployment URL on a non-local host (signed challenges travel in cleartext; use only against a deployment you control)
+      --json                        write a single JSON result to stdout instead of human-readable output (diagnostics go to stderr)
+      --network string              Stellar network to talk to (overrides SIGNET_NETWORK, the context, and default "testnet")
+      --network-passphrase string   passphrase of a custom --network (checked against the RPC's getNetwork)
+      --rpc-url string              Stellar RPC to fork from (overrides the context's rpc-url; testnet defaults to https://soroban-testnet.stellar.org)
+      --sign-with-key string        identity to sign with, for non-interactive use (same value as STELLAR_SIGN_WITH_KEY; not remembered)
+      --source string               identity to sign as (remembered in the config file for next time)
+      --url string                  Signet deployment URL (overrides SIGNET_URL, the config file, and the default)
+-- stderr --
+(empty)
+-- exit 0 --
