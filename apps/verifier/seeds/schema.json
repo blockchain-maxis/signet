@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["version", "network", "source", "entries"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "network": { "enum": ["testnet", "mainnet"] },
+    "source": { "type": "string", "minLength": 1 },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [{ "required": ["contractId"] }, { "required": ["wasmHash"] }],
+        "properties": {
+          "contractId": { "type": "string", "pattern": "^C[A-Z2-7]{55}$" },
+          "wasmHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "label": { "type": "string" },
+          "expect": { "enum": ["sep55", "sep58"] }
+        }
+      }
+    }
+  }
+}
