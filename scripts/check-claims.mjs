@@ -7,7 +7,10 @@
  *     every contract id, 64-hex hash and live-site URL in README.md,
  *     ARCHITECTURE.md, CHANGELOG.md and docs/JUDGE_QUICKSTART.md must be
  *     covered by an entry; every entry's `text` must still appear in its doc;
- *     allowlist covers ids that are only examples.
+ *     allowlist covers ids that are only examples. Ignores `TBD` placeholders.
+ *   --release  (run before release):
+ *     runs all offline checks and also fails on any `TBD` placeholder in
+ *     scanned docs (e.g. `docs/JUDGE_QUICKSTART.md`).
  *   Live (default): run every entry, print a table of id, ok or drift, and
  *     the reason, exit 1 on any drift. Needs `pnpm install` (node_modules)
  *     and network.
@@ -36,6 +39,7 @@ export const LIVE_SITE_HOSTS = new Set([
 const CONTRACT_ID_RE = /C[A-Z2-7]{55}/g;
 const HASH64_RE = /\b[0-9a-f]{64}\b/g;
 const URL_RE = /https?:\/\/[^\s`)\]><]+/g;
+const TBD_RE = /\bTBD\b/;
 
 export function readClaims() {
   if (!fs.existsSync(CLAIMS_PATH)) {
@@ -74,8 +78,8 @@ function coversToken(entry, token) {
 }
 
 /** Offline checks: every token in docs is covered by an entry, every text present.
- * Missing docs are silently skipped. */
-export function offlineCheck({ root = ROOT, docs = SCANNED_DOCS, claims }) {
+ * Missing docs are silently skipped. When `release` is true, any `TBD` placeholder fails. */
+export function offlineCheck({ root = ROOT, docs = SCANNED_DOCS, claims, release = false }) {
   const errors = [];
   const entries = claims ?? readClaims();
 
@@ -83,6 +87,9 @@ export function offlineCheck({ root = ROOT, docs = SCANNED_DOCS, claims }) {
     const filePath = path.join(root, doc);
     if (!fs.existsSync(filePath)) continue; // silently skip missing docs
     const content = fs.readFileSync(filePath, 'utf8');
+    if (release && TBD_RE.test(content)) {
+      errors.push(`${doc}: contains unresolved TBD placeholder`);
+    }
     const { ids, hashes, urls } = scanDoc(content);
     for (const id of ids) {
       if (ALLOWLIST.has(id)) continue;
@@ -226,15 +233,18 @@ export async function checkRelease(entry, fetchImpl) {
 /** Main entry point. */
 export async function main(argv = process.argv.slice(2), fetchImpl = globalThis.fetch, log = console.log, errorLog = console.error) {
   const isOffline = argv.includes('--offline');
+  const isRelease = argv.includes('--release');
   const claims = readClaims();
 
-  if (isOffline) {
-    const errors = offlineCheck({ root: ROOT, docs: SCANNED_DOCS, claims });
+  if (isOffline || isRelease) {
+    const errors = offlineCheck({ root: ROOT, docs: SCANNED_DOCS, claims, release: isRelease });
     if (errors.length > 0) {
       errorLog(errors.join('\n'));
       process.exit(1);
     }
-    log(`Offline claims check OK (${claims.length} entries, ${SCANNED_DOCS.length} docs)`);
+    log(
+      `${isRelease ? 'Release' : 'Offline'} claims check OK (${claims.length} entries, ${SCANNED_DOCS.length} docs)`,
+    );
     return;
   }
 

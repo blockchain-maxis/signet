@@ -132,3 +132,28 @@ test('release kind passes when tag exists and fails otherwise', async () => {
   const failFetch = async () => FakeRes(404, { message: 'Not Found' });
   assert.strictEqual((await checkRelease(claim, failFetch)).ok, false);
 });
+
+test('release mode fails on TBD placeholders while offline mode ignores them', async () => {
+  const fs = await import('node:fs/promises');
+  const tmp = path.join(ROOT, 'docs', 'tmp-release-tbd-test.md');
+  await fs.writeFile(tmp, '# Quickstart\nValue: TBD (maintainer)\n', 'utf8');
+  try {
+    const offlineErrors = offlineCheck({
+      root: ROOT,
+      docs: ['docs/tmp-release-tbd-test.md'],
+      claims: [],
+      release: false,
+    });
+    assert.strictEqual(offlineErrors.length, 0);
+
+    const releaseErrors = offlineCheck({
+      root: ROOT,
+      docs: ['docs/tmp-release-tbd-test.md'],
+      claims: [],
+      release: true,
+    });
+    assert.ok(releaseErrors.some((e) => e.includes('TBD')), JSON.stringify(releaseErrors));
+  } finally {
+    await fs.rm(tmp, { force: true });
+  }
+});
