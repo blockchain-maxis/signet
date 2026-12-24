@@ -141,6 +141,9 @@ importers:
       '@signet/attestation-registry-client':
         specifier: workspace:*
         version: link:../../packages/attestation-registry-client
+      '@signet/db':
+        specifier: workspace:*
+        version: link:../../packages/db
       '@signet/spec':
         specifier: workspace:*
         version: link:../../packages/spec

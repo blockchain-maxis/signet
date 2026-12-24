@@ -103,6 +103,52 @@ test('an image the allowlist refuses never reaches the engine', async () => {
   assert.deepEqual(await engineLog(), []);
 });
 
+test('default #1151 allowlist refuses disallowed image or arguments before any engine command', async () => {
+  const badImage = await rebuildSep58(
+    DEPLOYED,
+    meta({ bldimg: 'docker.io/evil/stellar-cli@sha256:' + 'a'.repeat(64) }),
+    config(),
+  );
+  assert.equal(
+    badImage.verdict === 'Unreproducible' && badImage.slug,
+    SEP58_SLUGS.imageNotAllowed,
+  );
+
+  const badArg = await rebuildSep58(
+    DEPLOYED,
+    meta({ bldarg: ['contract', 'deploy'] }),
+    config(),
+  );
+  assert.equal(
+    badArg.verdict === 'Unreproducible' && badArg.slug,
+    SEP58_SLUGS.argumentsNotAllowed,
+  );
+
+  const badOpt = await rebuildSep58(
+    DEPLOYED,
+    meta({ bldopt: ['--out-dir=/tmp', '--locked'] }),
+    config(),
+  );
+  assert.equal(
+    badOpt.verdict === 'Unreproducible' && badOpt.slug,
+    SEP58_SLUGS.argumentsNotAllowed,
+  );
+
+  assert.deepEqual(await engineLog(), []);
+});
+
+test('a multi-arch manifest list is refused before pulling or running', async () => {
+  await configure({
+    manifestMediaType: 'application/vnd.docker.distribution.manifest.list.v2+json',
+  });
+  const out = await rebuildSep58(DEPLOYED, meta(), config());
+  assert.equal(out.verdict === 'Unreproducible' && out.slug, SEP58_SLUGS.imageNotAllowed);
+  assert.deepEqual(
+    (await engineLog()).map((l) => l.args[0]),
+    ['info', 'buildx'],
+  );
+});
+
 test('a missing engine or a stopped daemon is a verifier Error, not a verdict', async () => {
   const missing = await rebuildSep58(DEPLOYED, meta(), config({ engine: 'signet-no-such-engine' }));
   assert.equal(missing.verdict, 'Error');
@@ -133,10 +179,10 @@ test('a rebuild that matches is Verified, built from one argv with the image too
   const log = await engineLog();
   assert.deepEqual(
     log.map((l) => l.args[0]),
-    ['info', 'pull', 'run', 'run'],
+    ['info', 'buildx', 'pull', 'run', 'run'],
   );
-  assert.deepEqual(log[2]?.args, ['run', '--rm', '--entrypoint', 'rustup', IMG, 'default']);
-  const build = log[3]?.args ?? [];
+  assert.deepEqual(log[3]?.args, ['run', '--rm', '--entrypoint', 'rustup', IMG, 'default']);
+  const build = log[4]?.args ?? [];
   const name = build[build.indexOf('--name') + 1] ?? '';
   assert.match(name, /^signet-rebuild-[0-9a-f]{16}$/);
   assert.deepEqual(build, [

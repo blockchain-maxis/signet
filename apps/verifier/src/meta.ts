@@ -17,7 +17,7 @@ const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
  * SEP-58 `bldimg`: must include a registry host (first path segment contains a
  * dot, a port, or is `localhost`) and be pinned by a lowercase sha256 digest.
  */
-const BLDIMG_RE =
+export const BLDIMG_RE =
   /^(?:localhost|(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9-]+|[A-Za-z0-9-]+:[0-9]{1,5})(?::[0-9]{1,5})?\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*@sha256:[0-9a-f]{64}$/;
 
 /** SEP-58 `bldopt`: long option flag with optional `=<value>`. */

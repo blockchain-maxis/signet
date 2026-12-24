@@ -18,6 +18,7 @@ import {
 import {
   fetchContractSpec,
   fetchContractSpecByHash,
+  fetchWasmByHash,
   fetchWasmHash,
   maxRpcResponseBytes,
 } from './fetch.ts';
@@ -110,6 +111,23 @@ function codeStub(): StubRpcServer {
   };
   return stub;
 }
+
+test('fetchWasmByHash returns raw bytes even without contractspecv0, checks hash, and maps missing entry to WasmNotFound', async () => {
+  const noSpec = readFileSync(join(SPEC_FIXTURES_DIR, 'no_spec.wasm'));
+  const noSpecHash = hashBytes(noSpec).toString('hex');
+
+  const stub = codeStub();
+  stub.response.entries[0]!.val!.contractCode().code(noSpec);
+  const bytes = await fetchWasmByHash(noSpecHash, stubOptions(stub));
+  assert.deepEqual(Buffer.from(bytes), noSpec);
+
+  // Mismatched hash rejects rather than returning unverified bytes.
+  await assert.rejects(fetchWasmByHash('a'.repeat(64), stubOptions(stub)), RpcUnavailable);
+
+  // Missing entry gives WasmNotFound.
+  const emptyStub = new StubRpcServer();
+  await assert.rejects(fetchWasmByHash(noSpecHash, stubOptions(emptyStub)), WasmNotFound);
+});
 
 test('fetchContractSpecByHash reads the code key directly, without an address lookup', async () => {
   const stub = codeStub();
