@@ -45,6 +45,13 @@ empty value counts as unset.
 `dryRun` is true when `VERIFIER_DRY_RUN=true`, when there is no secret, or when
 there is no registry id.
 
+## Registration
+
+The registry only accepts a verifier whose key holds a Signet handle. With
+`VERIFIER_SECRET_KEY`, `VERIFIER_HANDLE` and `ATTESTATION_REGISTRY_ID` set,
+`signet-verifier register` registers it, or moves it to a new handle. At startup
+a verifier that would submit exits if its key and handle no longer match.
+
 ## Out-of-band submissions
 
 Contracts built before SEP-58 carry no build metadata, so someone has to say
