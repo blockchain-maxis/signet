@@ -628,6 +628,95 @@ function specPath(byAddress: boolean): OpenApiPathItem {
  */
 export const paths: Record<string, OpenApiPathItem> = {
   '/contracts/{address}/spec': specPath(true),
+  '/evidence': {
+    get: {
+      operationId: 'getEvidence',
+      summary: 'Evidence for a grant applicant handle and claimed contracts',
+      description:
+        'Objective facts per claimed contract (deployer attribution, verification summary, 30-day activity, and closed-set flags) with no score, rank, or pass/fail judgement. Served no-store.',
+      tags: ['Verification'],
+      parameters: [
+        {
+          name: 'handle',
+          in: 'query',
+          required: true,
+          schema: { type: 'string', pattern: '^[a-z0-9_-]{1,32}$' },
+        },
+        {
+          name: 'contracts',
+          in: 'query',
+          required: true,
+          description: 'Comma-separated list of 1 to 20 C… Soroban contract IDs.',
+          schema: { type: 'string' },
+        },
+      ],
+      responses: {
+        '200': {
+          description: 'Evidence facts for each requested contract.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['data'],
+                additionalProperties: false,
+                properties: {
+                  data: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['handle', 'network', 'generatedAt', 'wallets', 'contracts'],
+                    properties: {
+                      handle: { type: 'string' },
+                      network: { type: 'string' },
+                      generatedAt: { type: 'string', format: 'date-time' },
+                      wallets: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          required: ['address', 'source'],
+                          properties: {
+                            address: { type: 'string' },
+                            source: { type: 'string' },
+                          },
+                        },
+                      },
+                      contracts: {
+                        type: 'array',
+                        items: { type: 'object' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '400': {
+          description: 'Invalid handle or contract ID list (or more than 20 contracts).',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '404': {
+          description: 'Handle is not bound.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '429': {
+          description: 'Rate limit exceeded.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '503': {
+          description: 'Handle lookup is unavailable.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+      },
+    },
+  },
   '/specs/{wasmHash}': specPath(false),
   '/verify/{wasmHash}': {
     get: {
