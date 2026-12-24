@@ -22,7 +22,26 @@ test('the defaults: testnet both ways, one rebuild at a time, dry-run', () => {
   assert.equal(config.rebuildTimeoutMs, 900_000);
   assert.equal(config.workDir, path.join(os.tmpdir(), 'signet-verifier'));
   assert.equal(config.logLevel, 'info');
+  assert.equal(config.databaseUrl, null);
+  assert.equal(config.indexerFeedIntervalMs, null);
   assert.equal(config.dryRun, true);
+});
+
+test('VERIFIER_DATABASE_URL enables the 10-minute indexer feed by default; 0 turns it off', () => {
+  const withDb = loadConfig({ VERIFIER_DATABASE_URL: 'postgresql://u:p@localhost:5432/signet' });
+  assert.equal(withDb.databaseUrl, 'postgresql://u:p@localhost:5432/signet');
+  assert.equal(withDb.indexerFeedIntervalMs, 600_000);
+
+  const disabled = loadConfig({
+    VERIFIER_DATABASE_URL: 'postgresql://u:p@localhost:5432/signet',
+    VERIFIER_INDEXER_FEED_MS: '0',
+  });
+  assert.equal(disabled.indexerFeedIntervalMs, null);
+
+  assert.throws(
+    () => loadConfig({ VERIFIER_INDEXER_FEED_MS: '-1' }),
+    /Invalid VERIFIER_INDEXER_FEED_MS/,
+  );
 });
 
 test('empty values count as unset, as a blank line in .env leaves them', () => {
