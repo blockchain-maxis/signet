@@ -74,6 +74,20 @@ export type { WalletSourceDescriptor } from './wallet.ts';
 export { NETWORKS, isNetwork, normalizeNetwork, networkPassphrase } from './network.ts';
 export type { Network } from './network.ts';
 
+// Attestation reason-code table (mirrored from attestation-registry/reasons.json).
+export {
+  ATTESTATION_METHODS,
+  ATTESTATION_REASONS,
+  ATTESTATION_VERDICTS,
+  reasonByCode,
+  reasonBySlug,
+} from './attestation-reasons.ts';
+export type {
+  AttestationMethod,
+  AttestationReason,
+  AttestationVerdict,
+} from './attestation-reasons.ts';
+
 export type Handle = string;
 
 /** A Stellar account or contract address (G… / C…). */
