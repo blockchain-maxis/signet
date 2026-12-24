@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getEvidence, type EvidenceDeps } from './evidence.ts';
+import { evidenceHandler, getEvidence, type EvidenceDeps } from './evidence.ts';
 
 const C1 = 'C' + 'A'.repeat(55);
 const C2 = 'C' + 'B'.repeat(55);
@@ -128,4 +128,22 @@ test('unbound handle returns 404', async () => {
   const res = await getEvidence('nobody', C1, baseDeps({ resolveHandle: async () => null }));
   assert.equal(res.ok, false);
   if (!res.ok) assert.equal(res.status, 404);
+});
+
+test('evidenceHandler returns v1 envelope with no-store and 400 on bad contract ID', async () => {
+  const handle = evidenceHandler(() => baseDeps());
+
+  const okRes = await handle(new Request(`http://localhost/api/v1/evidence?handle=alice&contracts=${C1},${C2}`));
+  assert.equal(okRes.status, 200);
+  assert.equal(okRes.headers.get('cache-control'), 'no-store');
+  const body = (await okRes.json()) as { data: { handle: string; contracts: unknown[] } };
+  assert.equal(body.data.handle, 'alice');
+  assert.equal(body.data.contracts.length, 2);
+  assertNoForbiddenKeys(body);
+
+  const badRes = await handle(new Request('http://localhost/api/v1/evidence?handle=alice&contracts=NOT_A_CONTRACT'));
+  assert.equal(badRes.status, 400);
+  const badBody = (await badRes.json()) as { error: { code: string; message: string } };
+  assert.equal(badBody.error.code, 'bad_request');
+  assert.match(badBody.error.message, /NOT_A_CONTRACT/);
 });

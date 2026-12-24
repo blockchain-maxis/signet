@@ -1,9 +1,25 @@
 /**
- * `GET /api/v1/evidence` data loader (#1172).
+ * `GET /api/v1/evidence` data loader and HTTP handler (#1172).
  *
- * DRAFT NOTE: Uses injectable loader callbacks for #1162 provenance and
- * database activity; wired to the live DB and #1162 loader once #1161/#1162 merge.
+ * Returns objective facts per claimed contract (deployer attribution,
+ * verification summary, 30-day activity, and closed-set flags) with no score,
+ * rank, or pass/fail judgement.
  */
+
+import type { Network } from '@signet/types';
+import { STELLAR_NETWORK } from '../../chain.ts';
+import { attributeContract } from '../../contract-attribution.ts';
+import { getVerification } from '../../verification/verify.ts';
+import {
+  fail,
+  ok,
+  parseHandle,
+  V1Error,
+  withV1,
+  type V1ErrorCode,
+} from './http.ts';
+import { contractProvenance } from './provenance.ts';
+import { getV1ResolveHandle } from './resolve-handle.ts';
 
 export const MAX_EVIDENCE_CONTRACTS = 20;
 export const EVIDENCE_CONCURRENCY = 4;
@@ -50,7 +66,10 @@ export interface EvidenceContractResult {
   deployedByApplicant: 'yes' | 'no' | 'unknown';
   attribution: { wallet: string; method: string } | null;
   deployer: { address: string | null; factoryCreated: boolean } | null;
-  verification: { status: 'verified' | 'mismatched' | 'unverified' } | null;
+  verification: {
+    status: 'verified' | 'mismatched' | 'unverified';
+    signedCount?: number;
+  } | null;
   activity: EvidenceActivity;
   flags: EvidenceFlag[];
 }
@@ -72,7 +91,10 @@ export interface EvidenceDeps {
     deployedByApplicant: 'yes' | 'no' | 'unknown';
     attribution: { wallet: string; method: string } | null;
     deployer: { address: string | null; factoryCreated: boolean } | null;
-    verification: { status: 'verified' | 'mismatched' | 'unverified' } | null;
+    verification: {
+      status: 'verified' | 'mismatched' | 'unverified';
+      signedCount?: number;
+    } | null;
     activity: EvidenceActivity;
   }>;
   network?: string;
@@ -157,7 +179,7 @@ export type EvidenceResult =
       details?: Record<string, unknown>;
     };
 
-const NO_ACTIVITY: EvidenceActivity = {
+export const NO_ACTIVITY: EvidenceActivity = {
   invocations30d: null,
   distinctCallers30d: null,
   lastActivity: null,
@@ -199,12 +221,13 @@ export async function getEvidence(
       ok: false,
       status: 404,
       code: 'not_found',
-      message: `Handle "${handle}" is not bound.`,
+      message: `No profile for handle '${handle}'.`,
+      details: { handle },
     };
   }
 
   const now = (deps.now ?? (() => new Date()))();
-  const network = deps.network ?? 'testnet';
+  const network = deps.network ?? STELLAR_NETWORK;
   const thirtyDaysAgoMs = now.getTime() - 30 * 24 * 60 * 60 * 1_000;
   const concurrency = deps.concurrency ?? EVIDENCE_CONCURRENCY;
 
@@ -260,4 +283,204 @@ export async function getEvidence(
       contracts,
     },
   };
+}
+
+async function loadActivity30d(address: string, now: Date): Promise<EvidenceActivity> {
+  if (!process.env.DATABASE_URL) return NO_ACTIVITY;
+  try {
+    const { prisma } = await import('@signet/db');
+    const contract = await prisma.contract.findUnique({
+      where: { address },
+      select: { id: true },
+    });
+    if (!contract) return NO_ACTIVITY;
+
+    const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1_000);
+    const [rows, snapshot] = await Promise.all([
+      prisma.contractInvocation.findMany({
+        where: { contractId: contract.id, createdAt: { gte: cutoff } },
+        select: { sourceAccount: true, createdAt: true },
+      }),
+      prisma.contractSnapshot.findFirst({
+        where: { contractId: contract.id },
+        orderBy: { capturedAt: 'desc' },
+        select: { countedSince: true, totalIsFloor: true },
+      }),
+    ]);
+
+    const callers = new Set<string>();
+    let latestMs = -1;
+    for (const r of rows) {
+      callers.add(r.sourceAccount);
+      const ms = r.createdAt.getTime();
+      if (ms > latestMs) latestMs = ms;
+    }
+
+    return {
+      invocations30d: rows.length,
+      distinctCallers30d: callers.size,
+      lastActivity: latestMs >= 0 ? new Date(latestMs).toISOString() : null,
+      countedSince: snapshot?.countedSince ? snapshot.countedSince.toISOString() : null,
+      totalIsFloor: Boolean(snapshot?.totalIsFloor),
+      source: 'db',
+    };
+  } catch {
+    return NO_ACTIVITY;
+  }
+}
+
+export function createLiveEvidenceDeps(
+  handle: string,
+  network: Network = STELLAR_NETWORK as Network,
+): EvidenceDeps {
+  const now = () => new Date();
+
+  return {
+    network,
+    now,
+    async resolveHandle(h) {
+      if (process.env.DATABASE_URL) {
+        const { prisma } = await import('@signet/db');
+        const profile = await prisma.profile.findUnique({
+          where: { handle: h },
+          include: { wallets: { select: { pubkey: true, source: true } } },
+        });
+        if (profile && profile.wallets.length > 0) {
+          return {
+            wallets: profile.wallets.map((w) => ({ address: w.pubkey, source: w.source })),
+          };
+        }
+      }
+      try {
+        const resolved = await getV1ResolveHandle(h, { network });
+        if (!resolved.wallet) return null;
+        return { wallets: [{ address: resolved.wallet, source: 'onchain' }] };
+      } catch (err) {
+        if (err instanceof V1Error && err.code === 'not_found') return null;
+        throw err;
+      }
+    },
+    async loadContract(address) {
+      const [verdict, provenance, activity] = await Promise.all([
+        attributeContract(handle, address),
+        contractProvenance(address, {
+          async findContract(addr) {
+            if (!process.env.DATABASE_URL) return null;
+            try {
+              const { prisma } = await import('@signet/db');
+              const row = await prisma.contract.findUnique({
+                where: { address: addr },
+                select: {
+                  deployerPubkey: true,
+                  deployTxHash: true,
+                  deployedAt: true,
+                  wasmHash: true,
+                  network: true,
+                },
+              });
+              if (!row) return null;
+              return {
+                deployerPubkey: row.deployerPubkey,
+                deployTxHash: row.deployTxHash,
+                deployedAt: row.deployedAt,
+                wasmHash: row.wasmHash,
+                network: row.network,
+              };
+            } catch {
+              return null;
+            }
+          },
+          async lookupHandle(wallet) {
+            if (!process.env.DATABASE_URL) return null;
+            try {
+              const { prisma } = await import('@signet/db');
+              const row = await prisma.wallet.findUnique({
+                where: { pubkey: wallet },
+                select: { profile: { select: { handle: true } } },
+              });
+              return row?.profile?.handle ?? null;
+            } catch {
+              return null;
+            }
+          },
+          async liveWasmHash(addr) {
+            const { loadLiveInstance } = await import('../../server/contract-header-source.ts');
+            const live = await loadLiveInstance(addr, network);
+            return live.wasmHash;
+          },
+        }),
+        loadActivity30d(address, now()),
+      ]);
+
+      const deployedByApplicant: 'yes' | 'no' | 'unknown' =
+        verdict.status === 'attributed'
+          ? 'yes'
+          : verdict.status === 'not-attributed'
+            ? 'no'
+            : 'unknown';
+
+      const attribution =
+        verdict.status === 'attributed'
+          ? {
+              wallet: verdict.contract.wallet ?? verdict.contract.deployerPubkey,
+              method: verdict.source === 'database' ? 'indexer' : 'deployer-check',
+            }
+          : null;
+
+      const deployerAddress =
+        provenance?.deployer?.wallet ??
+        (verdict.status === 'attributed' ? verdict.contract.deployerPubkey : null);
+      const deployer = deployerAddress
+        ? { address: deployerAddress, factoryCreated: deployerAddress.startsWith('C') }
+        : null;
+
+      const wasmHash =
+        provenance?.wasmHash ??
+        (verdict.status === 'attributed' ? verdict.contract.wasmHash : null);
+      let verification: {
+        status: 'verified' | 'mismatched' | 'unverified';
+        signedCount?: number;
+      } | null = null;
+      if (wasmHash) {
+        try {
+          const res = await getVerification(wasmHash);
+          verification = {
+            status: res.data.status,
+            signedCount: res.data.attestations.filter((a) => a.signed).length,
+          };
+        } catch {
+          verification = null;
+        }
+      }
+
+      return {
+        deployedByApplicant,
+        attribution,
+        deployer,
+        verification,
+        activity,
+      };
+    },
+  };
+}
+
+/** HTTP route handler for `GET /api/v1/evidence` (#1172), served `no-store`. */
+export function evidenceHandler(depsFactory?: (handle: string) => EvidenceDeps) {
+  return withV1(
+    async (req: Request) => {
+      const url = new URL(req.url, 'http://localhost');
+      const handle = parseHandle(url.searchParams.get('handle') ?? '');
+      const rawContracts = url.searchParams.get('contracts');
+      const deps = depsFactory ? depsFactory(handle) : createLiveEvidenceDeps(handle);
+      const res = await getEvidence(handle, rawContracts, deps);
+      if (!res.ok) {
+        return fail(res.code as V1ErrorCode, res.message, res.details, {
+          status: res.status,
+          headers: { 'Cache-Control': 'no-store' },
+        });
+      }
+      return ok(res.data, undefined, { headers: { 'Cache-Control': 'no-store' } });
+    },
+    { cache: 'no-store' },
+  );
 }
