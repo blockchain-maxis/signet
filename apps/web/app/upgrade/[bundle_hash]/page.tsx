@@ -1,11 +1,13 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { SiteFooter } from '../../p/[handle]/_components/site-footer';
+import { SiteNav } from '../../p/[handle]/_components/site-nav';
 import { truncateMiddle } from '../../../lib/contract-header';
 import { loadReportSummary } from '../../../lib/upgrade/load-summary';
 import { createFsReportSource } from '../../../lib/upgrade/report-source';
 import {
+  buildUpgradeReportView,
   isValidBundleHash,
-  summariseReport,
   verifyBundleForPage,
 } from '../../../lib/upgrade/report-model';
 
@@ -32,9 +34,10 @@ export async function generateMetadata(props: {
 /**
  * Shareable upgrade report page `/upgrade/[bundle_hash]` (#1197).
  *
- * DRAFT NOTE: Validates 64-hex hash, loads `<bundleHash>.json` from
- * `SIGNET_UPGRADE_REPORTS_DIR`, rejects v1 bundles and hash mismatches.
- * Full `upgrade-report.json` rendering will be wired once #1194 and #1196 merge.
+ * Loads the full v2 repro bundle named `<bundleHash>.json` from
+ * `SIGNET_UPGRADE_REPORTS_DIR`, recomputes its canonical SHA-256 hash (#1194),
+ * rejects v1 bundles and hash mismatches, and renders the structured upgrade
+ * report in plain words.
  */
 export default async function UpgradeReportPage(props: {
   params: Promise<{ bundle_hash: string }>;
@@ -53,28 +56,180 @@ export default async function UpgradeReportPage(props: {
   const check = verifyBundleForPage(bundle_hash, raw);
   if (check.status !== 'ok') {
     return (
-      <main className="min-h-screen bg-[#0a0908] text-[#f5f2ed] px-6 py-16">
-        <div className="mx-auto max-w-3xl space-y-4">
-          <p className="font-mono text-sm text-[#f59e0b]">{check.message}</p>
-        </div>
-      </main>
+      <div className="flex min-h-screen flex-col bg-[#0a0908] text-[#f5f2ed]">
+        <SiteNav />
+        <main className="flex-1 px-6 py-16">
+          <div className="mx-auto max-w-3xl space-y-4">
+            <p className="font-mono text-sm text-[#f59e0b]">{check.message}</p>
+          </div>
+        </main>
+        <SiteFooter />
+      </div>
     );
   }
 
-  const summary = summariseReport(check.bundle!);
+  const view = buildUpgradeReportView(check.bundle!);
+  if (!view) {
+    notFound();
+  }
 
   return (
-    <main className="min-h-screen bg-[#0a0908] text-[#f5f2ed] px-6 py-16">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <p className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">Upgrade report</p>
-        {summary ? (
-          <h1 className="text-3xl font-semibold tracking-tight">{summary.headline}</h1>
-        ) : null}
-        <p className="font-mono text-xs text-[#a69f95] break-all">{bundle_hash}</p>
-        <p className="text-sm text-[#c8c2b9]">
-          Replay it yourself: <code>signet sandbox replay repro.json</code>
-        </p>
-      </div>
-    </main>
+    <div className="flex min-h-screen flex-col bg-[#0a0908] text-[#f5f2ed]">
+      <SiteNav />
+      <main className="flex-1 px-6 py-16">
+        <div className="mx-auto max-w-4xl space-y-10">
+          <header className="space-y-4 border-b border-[#1f1d19] pb-8">
+            <p className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">
+              Upgrade report
+              {view.network ? ` · ${view.network}` : ''}
+              {view.ledger !== null ? ` · ledger ${view.ledger}` : ''}
+            </p>
+            <h1 className="text-3xl font-semibold tracking-tight">{view.headline}</h1>
+            <dl className="grid gap-2 font-mono text-xs text-[#a69f95] sm:grid-cols-2">
+              {view.contract ? (
+                <div>
+                  <dt className="uppercase tracking-wider text-[#8a8779]">Contract</dt>
+                  <dd className="break-all text-[#f5f2ed]">{view.contract}</dd>
+                </div>
+              ) : null}
+              <div>
+                <dt className="uppercase tracking-wider text-[#8a8779]">Bundle hash</dt>
+                <dd className="break-all text-[#f5f2ed]">{bundle_hash}</dd>
+              </div>
+              {view.deployedWasmHash ? (
+                <div>
+                  <dt className="uppercase tracking-wider text-[#8a8779]">Deployed WASM</dt>
+                  <dd className="break-all">{view.deployedWasmHash}</dd>
+                </div>
+              ) : null}
+              {view.localWasmHash ? (
+                <div>
+                  <dt className="uppercase tracking-wider text-[#8a8779]">Candidate WASM</dt>
+                  <dd className="break-all">{view.localWasmHash}</dd>
+                </div>
+              ) : null}
+            </dl>
+          </header>
+
+          {view.changesByFunction.length > 0 ? (
+            <section className="space-y-4">
+              <h2 className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">
+                Changes by function
+              </h2>
+              <ul className="space-y-3">
+                {view.changesByFunction.map((group) => (
+                  <li
+                    key={group.functionName}
+                    className="border border-[#1f1d19] bg-[#0e0d0b] p-4 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <code className="text-sm font-medium text-[#f5f2ed]">
+                        {group.functionName}
+                      </code>
+                      {group.classes.map((cls) => (
+                        <span
+                          key={cls}
+                          className="border border-[#3a362e] px-2 py-0.5 font-mono text-[11px] uppercase tracking-wider text-[#c8c2b9]"
+                        >
+                          {cls}
+                        </span>
+                      ))}
+                    </div>
+                    <ul className="list-disc pl-5 text-sm text-[#c8c2b9] space-y-1">
+                      {group.differences.map((d, i) => (
+                        <li key={i}>
+                          <span className="font-mono text-xs text-[#a69f95]">[{d.class}]</span>{' '}
+                          {d.text}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          {view.specFindings.length > 0 || view.layoutFindings.length > 0 ? (
+            <section className="space-y-4">
+              <h2 className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">
+                Interface and storage layout findings
+              </h2>
+              <ul className="space-y-2 text-sm text-[#c8c2b9]">
+                {[...view.specFindings, ...view.layoutFindings].map((f, idx) => (
+                  <li key={`${f.name}-${idx}`} className="border border-[#1f1d19] p-3">
+                    <span className="font-mono text-xs text-[#f5f2ed]">{f.name}</span>
+                    {f.class ? (
+                      <span className="ml-2 font-mono text-xs text-[#a69f95]">({f.class})</span>
+                    ) : null}
+                    <p className="mt-1 text-xs text-[#c8c2b9]">{f.reason}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+
+          <section className="space-y-4">
+            <h2 className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">
+              Replayed calls ({view.replays.length})
+            </h2>
+            <div className="overflow-x-auto border border-[#1f1d19]">
+              <table className="w-full text-left text-sm">
+                <thead className="border-b border-[#1f1d19] bg-[#0e0d0b] font-mono text-xs uppercase tracking-wider text-[#8a8779]">
+                  <tr>
+                    <th className="px-4 py-3">Call</th>
+                    <th className="px-4 py-3">Function</th>
+                    <th className="px-4 py-3">Result</th>
+                    <th className="px-4 py-3">Fidelity</th>
+                    <th className="px-4 py-3">Transaction</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1f1d19]">
+                  {view.replays.map((row, idx) => (
+                    <tr key={`${row.name}-${idx}`}>
+                      <td className="px-4 py-3 font-mono text-xs text-[#f5f2ed]">{row.name}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-[#c8c2b9]">
+                        {row.functionName}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs uppercase">
+                        {row.status === 'fail' ? (
+                          <span className="text-[#e05a4b]">fail</span>
+                        ) : (
+                          <span className="text-[#a3be8c]">pass</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-xs text-[#c8c2b9]">
+                        <span className="font-mono">{row.fidelityLabel}</span>
+                        {row.fidelityReason ? (
+                          <span className="block text-[#8a8779]">{row.fidelityReason}</span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs">
+                        {row.txHash && row.txUrl ? (
+                          <a
+                            href={row.txUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[#e05a4b] underline-offset-2 hover:underline"
+                          >
+                            {truncateMiddle(row.txHash, 8, 6)}
+                          </a>
+                        ) : (
+                          <span className="text-[#8a8779]">—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <footer className="border-t border-[#1f1d19] pt-6 text-sm text-[#c8c2b9]">
+            Replay it yourself: <code className="font-mono text-[#f5f2ed]">signet sandbox replay repro.json</code>
+          </footer>
+        </div>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }
