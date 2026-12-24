@@ -20,6 +20,11 @@ const mounted = mountArg ? fs.readdirSync(mountArg.slice(0, mountArg.lastIndexOf
 fs.appendFileSync(path.join(dir, 'log.ndjson'), JSON.stringify({ args, env: Object.keys(process.env).sort(), mounted }) + '\\n');
 const exit = (code, err) => { if (err) process.stderr.write(err); process.exit(code); };
 if (args[0] === 'info') exit(cfg.info ?? 0, 'Cannot connect to the Docker daemon');
+if (args[0] === 'buildx') {
+  if (cfg.buildx) exit(cfg.buildx, 'manifest inspect failed');
+  process.stdout.write(JSON.stringify({ mediaType: cfg.manifestMediaType ?? 'application/vnd.docker.distribution.manifest.v2+json' }) + '\\n');
+  exit(0);
+}
 if (args[0] === 'pull') exit(cfg.pull ?? 0, 'manifest unknown');
 if (args[0] === 'kill') exit(0);
 if (args[0] === 'run' && args.includes('--entrypoint')) {

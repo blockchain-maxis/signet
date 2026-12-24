@@ -93,3 +93,30 @@ test('multi-arch manifest list media type is refused', async () => {
     assert.match(res.message, /manifest list/);
   }
 });
+
+test('--meta inside bldopt is refused without inspecting the image', async () => {
+  let inspected = false;
+  const res = await checkBuildPlan(
+    { bldimg: VALID_IMG, bldopt: ['--meta=bldimg=evil', '--locked'] },
+    {},
+    {
+      inspectMediaType: async () => {
+        inspected = true;
+        return 'application/vnd.docker.distribution.manifest.v2+json';
+      },
+    },
+  );
+  assert.equal(res.ok, false);
+  if (!res.ok) assert.equal(res.reasonSlug, 'build_arguments_not_allowed');
+  assert.equal(inspected, false);
+});
+
+test('custom imageAllowlist permits matching repository prefix', async () => {
+  const ghcrImg = `ghcr.io/stellar/stellar-cli@sha256:${'c'.repeat(64)}`;
+  const res = await checkBuildPlan(
+    { bldimg: ghcrImg, bldopt: ['--locked'] },
+    { imageAllowlist: ['ghcr.io/stellar/stellar-cli'] },
+    { inspectMediaType: SINGLE_ARCH },
+  );
+  assert.deepEqual(res, { ok: true, warnings: [] });
+});
