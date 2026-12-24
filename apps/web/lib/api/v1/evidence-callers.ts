@@ -1,11 +1,11 @@
 /**
  * Applicant-vs-other caller breakdown for `/api/v1/evidence` (#1188).
  *
- * DRAFT NOTE: Depends on #1172 (Draft PR #1297) and #1179 (OpenAPI schema).
  * Reports objective counts only — never a threshold or "suspicious" flag.
  */
 
 export const MAX_FUNDING_CHECKS = 25;
+export const FUNDING_CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 export const CALLER_FIELD_TEXT = {
   applicantWallets:
@@ -23,6 +23,10 @@ export interface InvocationRow {
 export interface CallerBreakdown {
   applicantWallets: { invocations: number; accounts: number };
   others: { invocations: number; accounts: number };
+}
+
+export interface ActivityCallers extends CallerBreakdown {
+  othersFundedByApplicant: number | null;
 }
 
 export function splitCallerTraffic(
@@ -48,6 +52,31 @@ export function splitCallerTraffic(
   return {
     applicantWallets: { invocations: applicantInvocations, accounts: applicantAccounts.size },
     others: { invocations: otherInvocations, accounts: otherAccounts.size },
+  };
+}
+
+/**
+ * Wraps an account-creator lookup (`create_account` funder) in a bounded
+ * 24-hour in-memory cache so repeated evidence queries do not re-hit Horizon.
+ */
+export function createCachedAccountCreator(
+  getCreator: (account: string) => Promise<string | null>,
+  options: { ttlMs?: number; maxEntries?: number; now?: () => number } = {},
+): (account: string) => Promise<string | null> {
+  const ttlMs = options.ttlMs ?? FUNDING_CACHE_TTL_MS;
+  const maxEntries = options.maxEntries ?? 1_000;
+  const now = options.now ?? Date.now;
+  const cache = new Map<string, { until: number; creator: string | null }>();
+
+  return async (account: string): Promise<string | null> => {
+    const ts = now();
+    const hit = cache.get(account);
+    if (hit && ts < hit.until) return hit.creator;
+    const creator = await getCreator(account);
+    cache.delete(account);
+    cache.set(account, { until: ts + ttlMs, creator });
+    while (cache.size > maxEntries) cache.delete(cache.keys().next().value as string);
+    return creator;
   };
 }
 
@@ -85,4 +114,22 @@ export async function countOthersFundedByApplicant(
     }
   }
   return funded;
+}
+
+export async function buildActivityCallers(
+  rows: readonly InvocationRow[],
+  applicantWallets: readonly string[],
+  deps: {
+    getCreator?: (account: string) => Promise<string | null>;
+    maxChecks?: number;
+  } = {},
+): Promise<ActivityCallers> {
+  const split = splitCallerTraffic(rows, applicantWallets);
+  const othersFundedByApplicant = deps.getCreator
+    ? await countOthersFundedByApplicant(rows, applicantWallets, {
+        getCreator: deps.getCreator,
+        maxChecks: deps.maxChecks,
+      })
+    : null;
+  return { ...split, othersFundedByApplicant };
 }
