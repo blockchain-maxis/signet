@@ -66,6 +66,11 @@ Three layers, in the `contracts` CI job's `cargo test` run:
   there the counter is exact. On a real network it is only an upper bound (see
   `count` in `src/lib.rs`). These run with snapshot capture off —
   a file per generated case would be hundreds of them, differing every run.
+  The attestation registry has its own
+  (`attestation-registry/src/property_test.rs`): `attest` against an oracle of
+  its rules, and `get` and `list` against a model after every call in a random
+  sequence of register / attest / revoke / suspend / unsuspend, the verifier cap
+  and eviction included.
 - **Resource-cost tests** (`identity-registry/src/cost_test.rs`) — resource regression
   tests measuring instructions, memory, read/write entries, read/write bytes, and event
   bytes for each entry point against a committed baseline (`identity-registry/cost_baseline.json`).
@@ -79,8 +84,8 @@ Three layers, in the `contracts` CI job's `cargo test` run:
 `proptest` is a dev-dependency, so none of this reaches the deployment wasm.
 
 When a property fails, proptest shrinks the input to a minimal counter-example
-and records its seed in `identity-registry/proptest-regressions/`. Commit that
-file: it turns the failure into a permanent regression case.
+and records its seed in the crate's `proptest-regressions/`. Commit that file:
+it turns the failure into a permanent regression case.
 
 ## Spec and TypeScript bindings
 
