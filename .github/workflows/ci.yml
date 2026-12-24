@@ -114,7 +114,9 @@ jobs:
 
       # Fails when the contract's Error enum (packages/contracts/identity-registry/src/lib.rs)
       # and its hand-mirrored TypeScript messages (apps/web/lib/contract-errors.ts)
-      # drift apart. Pure regex parsing — no Rust toolchain needed.
+      # drift apart. The same for the attestation registry's enum, whose messages are
+      # in packages/types/src/attestation-errors.ts and its README's Errors table.
+      # Pure regex parsing — no Rust toolchain needed.
       - name: Check contract error sync
         run: node scripts/check-contract-errors.mjs
 

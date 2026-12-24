@@ -88,6 +88,9 @@ export type {
   AttestationVerdict,
 } from './attestation-reasons.ts';
 
+// Attestation registry error codes (mirrored from its contract's Error enum).
+export { ATTESTATION_ERROR_MESSAGES } from './attestation-errors.ts';
+
 export type Handle = string;
 
 /** A Stellar account or contract address (G… / C…). */

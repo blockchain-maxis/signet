@@ -422,15 +422,15 @@ cover only the original scaffold; extend them in the PR that changes them.
 ### Field caps and verdict rules
 
 - [ ] `Attestation` follows SEP-58 v0.6.0 naming (`source_uri`, `source_sha256`,
-      `build_image`). When write entry points land, validate field length caps,
-      allowed `Method`/`Verdict` pairings (`InvalidVerdictForMethod = 14`),
-      `InvalidSourceUri = 12`, `InvalidBuildImage = 13`, and `InvalidReason = 11`
-      before mutating storage.
+      `build_image`). When write entry points land, validate field length caps
+      (`FieldTooLong = 9`), allowed `Method`/`Verdict` pairings
+      (`VerdictNotAllowed = 6`), `BundleHashRequired = 7` and
+      `InvalidReason = 8` before mutating storage.
 
 ### Index cap and eviction
 
-- [ ] Keep per-hash attestation lists and batch reads bounded (`BatchTooLarge = 15`,
-      `IndexFull = 16`). When write/eviction rules land, add explicit tests for
+- [ ] Keep per-hash attestation lists and batch reads bounded (`PageTooLarge = 11`,
+      `TooManyVerifiers = 10`). When write/eviction rules land, add explicit tests for
       the cap boundary and any eviction/superseding behavior.
 
 ### Storage and TTL
@@ -469,6 +469,13 @@ cover only the original scaffold; extend them in the PR that changes them.
 
 - [ ] The `Error` enum (1–16) is **append-only**. Never renumber, rename, or
       remove an existing variant.
+      [`scripts/check-contract-errors.mjs`](../scripts/check-contract-errors.mjs)
+      (CI `docs` job) fails if one changes, if a new code is not added to its
+      frozen list, or if
+      [`packages/types/src/attestation-errors.ts`](../packages/types/src/attestation-errors.ts)
+      or the crate README's
+      [Errors](../packages/contracts/attestation-registry/README.md#errors)
+      table drifts from the enum.
 - [ ] Reason codes in
       [`packages/contracts/attestation-registry/reasons.json`](../packages/contracts/attestation-registry/reasons.json)
       and [`REASONS.md`](../packages/contracts/attestation-registry/REASONS.md)
