@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ATTESTATION_REASONS } from '@signet/types';
+import { GET, HEAD, OPTIONS } from '../../app/api/v1/verify/[wasmHash]/route.ts';
 import {
   CLOSED_UNVERIFIED_REASONS,
   deriveSourceRepoAndRev,
@@ -139,4 +141,49 @@ test('UpgradeCheck stays in upgradeChecks and reported-only yields only_unsigned
   assert.equal(res.data.status, 'unverified');
   assert.ok(res.data.unverifiedReasons.includes('only_unsigned_reports'));
   assert.ok(CLOSED_UNVERIFIED_REASONS.has('only_unsigned_reports'));
+});
+
+test('Unreproducible with reason code 2xx carries the #1129 slug and every unverifiedReason is known', async () => {
+  const knownSlugs = new Set([
+    ...CLOSED_UNVERIFIED_REASONS,
+    ...ATTESTATION_REASONS.map((r) => r.slug),
+  ]);
+
+  const res = await getVerification(HASH, {
+    sources: [
+      source('onchain', 'onchain', [
+        baseRec({ result: 'Unreproducible', reasonCode: 201 }),
+      ]),
+    ],
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.data.status, 'unverified');
+  assert.equal(res.data.attestations[0]?.reason?.code, 201);
+  assert.ok(res.data.attestations[0]?.reason?.slug);
+  assert.ok(res.data.unverifiedReasons.includes(res.data.attestations[0]!.reason!.slug));
+
+  for (const slug of res.data.unverifiedReasons) {
+    assert.ok(knownSlugs.has(slug), `unknown unverifiedReason slug: ${slug}`);
+  }
+});
+
+test('route /api/v1/verify/[wasmHash] handles 400, HEAD, and OPTIONS through withV1', async () => {
+  const bad = await GET(new Request('http://localhost/api/v1/verify/not-a-hash'));
+  assert.equal(bad.status, 400);
+  assert.equal(bad.headers.get('cache-control'), 'no-store');
+  const badBody = (await bad.json()) as {
+    error: { code: string; details?: { parameter?: string } };
+  };
+  assert.equal(badBody.error.code, 'bad_request');
+  assert.equal(badBody.error.details?.parameter, 'wasmHash');
+
+  const headRes = await HEAD(new Request(`http://localhost/api/v1/verify/${HASH}`, { method: 'HEAD' }));
+  assert.equal(headRes.status, 200);
+  assert.equal(headRes.headers.get('cache-control'), 'no-store');
+  assert.equal(await headRes.text(), '');
+
+  const optRes = await OPTIONS(
+    new Request(`http://localhost/api/v1/verify/${HASH}`, { method: 'OPTIONS' }),
+  );
+  assert.equal(optRes.status, 204);
 });
