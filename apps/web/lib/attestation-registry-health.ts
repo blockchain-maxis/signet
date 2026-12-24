@@ -1,40 +1,15 @@
 /**
- * Attestation registry and verification worker health checks (#1221).
+ * Attestation registry and verification worker health helpers (#1221).
  *
- * DRAFT NOTE: Depends on #1175 (attestation registry reader) and #1219
- * (`verification` indexer worker heartbeat). Once merged, wire these helpers
- * into `apps/web/lib/health.ts`, `openapi.ts`, and regenerate SDK types.
+ * Re-exports `checkAttestationRegistry` from `./health.ts` and provides the
+ * standalone `isVerificationHeartbeatStale` predicate for unit testing.
  */
 
-export type CheckStatus = 'up' | 'down' | 'skipped';
-
-export interface AttestationRegistryHealthOptions {
-  contractId?: string;
-  probe?: (contractId: string, signal: AbortSignal) => Promise<number>;
-  timeoutMs?: number;
-}
-
-export async function checkAttestationRegistry(
-  options: AttestationRegistryHealthOptions = {},
-): Promise<CheckStatus> {
-  const contractId = options.contractId ?? process.env.ATTESTATION_REGISTRY_ID;
-  if (!contractId || !contractId.trim()) return 'skipped';
-
-  const probe = options.probe;
-  if (!probe) return 'down';
-
-  const timeoutMs = options.timeoutMs ?? 4_000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    await probe(contractId.trim(), controller.signal);
-    return 'up';
-  } catch {
-    return 'down';
-  } finally {
-    clearTimeout(timer);
-  }
-}
+export {
+  checkAttestationRegistry,
+  type AttestationRegistryHealthOptions,
+  type CheckStatus,
+} from './health.ts';
 
 export function isVerificationHeartbeatStale(
   rows: ReadonlyArray<{ worker: string; lastSuccessAt: Date | null }>,
