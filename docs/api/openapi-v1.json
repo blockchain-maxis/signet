@@ -1556,6 +1556,14 @@
                         "checks": {
                           "additionalProperties": false,
                           "properties": {
+                            "attestationRegistry": {
+                              "enum": [
+                                "up",
+                                "down",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
                             "db": {
                               "enum": [
                                 "up",

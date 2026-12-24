@@ -20,6 +20,15 @@ import {
 } from './http.ts';
 import { contractProvenance } from './provenance.ts';
 import { getV1ResolveHandle } from './resolve-handle.ts';
+import {
+  buildActivityCallers,
+  CALLER_FIELD_TEXT,
+  type ActivityCallers,
+  type InvocationRow,
+} from './evidence-callers.ts';
+
+export { CALLER_FIELD_TEXT };
+export type { ActivityCallers, InvocationRow };
 
 export const MAX_EVIDENCE_CONTRACTS = 20;
 export const EVIDENCE_CONCURRENCY = 4;
@@ -59,6 +68,7 @@ export interface EvidenceActivity {
   countedSince: string | null;
   totalIsFloor: boolean;
   source: 'db' | 'none';
+  callers?: ActivityCallers;
 }
 
 export interface EvidenceContractResult {
@@ -96,7 +106,11 @@ export interface EvidenceDeps {
       signedCount?: number;
     } | null;
     activity: EvidenceActivity;
+    /** Optional 30-day invocation rows used to compute `activity.callers` (#1188). */
+    invocationRows?: readonly InvocationRow[];
   }>;
+  /** Optional Horizon `create_account` creator lookup for `othersFundedByApplicant` (#1188). */
+  getAccountCreator?: (account: string) => Promise<string | null>;
   network?: string;
   now?: () => Date;
   concurrency?: number;
@@ -249,13 +263,22 @@ export async function getEvidence(
       if (network !== 'mainnet') flags.push('testnet_only');
       if (item.deployedByApplicant === 'no') flags.push('not_deployed_by_applicant');
 
+      const applicantWalletAddresses = profile!.wallets.map((w) => w.address);
+      let activity = item.activity;
+      if (item.invocationRows && !activity.callers) {
+        const callers = await buildActivityCallers(item.invocationRows, applicantWalletAddresses, {
+          getCreator: deps.getAccountCreator,
+        });
+        activity = { ...activity, callers };
+      }
+
       return {
         address,
         deployedByApplicant: item.deployedByApplicant,
         attribution: item.attribution,
         deployer: item.deployer,
         verification: item.verification,
-        activity: item.activity,
+        activity,
         flags,
       };
     } catch {

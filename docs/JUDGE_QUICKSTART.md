@@ -31,12 +31,14 @@ Every signed verdict corresponds to an on-chain attestation transaction you can 
 stellar contract invoke \
   --id TBD (maintainer) \
   --network testnet \
+  --source-account <your-key> \
+  --send=no \
   -- \
   get \
   --wasm_hash TBD (maintainer)
 ```
 
-_(Exact contract ID, verifier address, and sample WASM hash are filled in by the maintainer after deployment and attestation; cross-checked against `claims.json` once `#1226` lands.)_
+_(Matches the "Check this yourself" command shown on the verdict page; exact contract ID and sample WASM hash are filled in by the maintainer after deployment and attestation and verified by `scripts/check-claims.mjs --release`.)_
 
 ## 4. Try the upgrade check
 

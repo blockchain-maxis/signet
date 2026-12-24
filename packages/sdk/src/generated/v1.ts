@@ -961,6 +961,8 @@ export interface operations {
                             apiVersion: "1";
                             checks: {
                                 /** @enum {string} */
+                                attestationRegistry?: "up" | "down" | "skipped";
+                                /** @enum {string} */
                                 db: "up" | "down" | "skipped";
                                 /** @enum {string} */
                                 nonceStore: "up" | "down" | "memory";

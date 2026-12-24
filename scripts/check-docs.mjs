@@ -632,7 +632,6 @@ const PLANNED_ROUTES = [
     path: '/api/v1/contracts/{address}/provenance',
     reason: 'planned, marked so in API_V1.md (#1162)',
   },
-  { path: '/api/v1/evidence', reason: 'planned, marked so in API_V1.md (#1172)' },
   {
     path: '/api/v2',
     reason: 'the next major API version, named by the versioning policy in docs/API_V1.md',

@@ -147,3 +147,83 @@ test('evidenceHandler returns v1 envelope with no-store and 400 on bad contract 
   assert.equal(badBody.error.code, 'bad_request');
   assert.match(badBody.error.message, /NOT_A_CONTRACT/);
 });
+
+test('evidence activity.callers splits applicant vs other traffic and handles funding checks (#1188)', async () => {
+  const applicantWallet = 'G' + 'A'.repeat(55);
+  const otherFunded = 'G' + 'B'.repeat(55);
+  const otherIndependent = 'G' + 'C'.repeat(55);
+
+  const res = await getEvidence(
+    'alice',
+    `${C1},${C2}`,
+    baseDeps({
+      getAccountCreator: async (acct) => (acct === otherFunded ? applicantWallet : 'G' + 'Z'.repeat(55)),
+      loadContract: async (address) => ({
+        deployedByApplicant: 'yes',
+        attribution: { wallet: applicantWallet, method: 'indexer' },
+        deployer: { address: applicantWallet, factoryCreated: false },
+        verification: { status: 'verified' },
+        activity: {
+          invocations30d: address === C1 ? 2 : 3,
+          distinctCallers30d: address === C1 ? 1 : 3,
+          lastActivity: '2026-12-21T00:00:00.000Z',
+          countedSince: '2026-11-01T00:00:00.000Z',
+          totalIsFloor: false,
+          source: 'db',
+        },
+        invocationRows:
+          address === C1
+            ? [{ sourceAccount: applicantWallet }, { sourceAccount: applicantWallet }]
+            : [
+                { sourceAccount: applicantWallet },
+                { sourceAccount: otherFunded },
+                { sourceAccount: otherIndependent },
+              ],
+      }),
+    }),
+  );
+
+  assert.equal(res.ok, true);
+  if (!res.ok) return;
+  assert.deepEqual(res.data.contracts[0]!.activity.callers, {
+    applicantWallets: { invocations: 2, accounts: 1 },
+    others: { invocations: 0, accounts: 0 },
+    othersFundedByApplicant: 0,
+  });
+  assert.deepEqual(res.data.contracts[1]!.activity.callers, {
+    applicantWallets: { invocations: 1, accounts: 1 },
+    others: { invocations: 2, accounts: 2 },
+    othersFundedByApplicant: 1,
+  });
+  assertNoForbiddenKeys(res.data);
+
+  // Horizon failure returns othersFundedByApplicant: null (never 0).
+  const failedFunding = await getEvidence(
+    'alice',
+    C2,
+    baseDeps({
+      getAccountCreator: async () => {
+        throw new Error('horizon unavailable');
+      },
+      loadContract: async () => ({
+        deployedByApplicant: 'yes',
+        attribution: { wallet: applicantWallet, method: 'indexer' },
+        deployer: { address: applicantWallet, factoryCreated: false },
+        verification: { status: 'verified' },
+        activity: {
+          invocations30d: 1,
+          distinctCallers30d: 1,
+          lastActivity: '2026-12-21T00:00:00.000Z',
+          countedSince: '2026-11-01T00:00:00.000Z',
+          totalIsFloor: false,
+          source: 'db',
+        },
+        invocationRows: [{ sourceAccount: otherFunded }],
+      }),
+    }),
+  );
+  assert.equal(failedFunding.ok, true);
+  if (failedFunding.ok) {
+    assert.equal(failedFunding.data.contracts[0]!.activity.callers?.othersFundedByApplicant, null);
+  }
+});

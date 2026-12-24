@@ -860,4 +860,5 @@ fn without_suspended(
     kept
 }
 
+mod property_test;
 mod test;

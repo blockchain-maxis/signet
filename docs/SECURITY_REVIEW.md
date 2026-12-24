@@ -404,11 +404,17 @@ cover only the original scaffold; extend them in the PR that changes them.
       `require_auth` on the named address. A new entry point gets a row here
       and a test that it fails without that signature.
 
-| Entry point                            | Must sign     | Proof                                                                                                                              |
-| -------------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `initialize(admin, identity_registry)` | `admin`       | `initialize_requires_admin_auth`; one-time: `initialize_twice_fails`; stores both: `initialize_stores_admin_and_identity_registry` |
-| `admin()`                              | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                |
-| `identity_registry()`                  | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                |
+| Entry point                                                  | Must sign     | Proof                                                                                                                                                            |
+| ------------------------------------------------------------ | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize(admin, identity_registry)`                       | `admin`       | `initialize_requires_admin_auth`, `auth_initialize_admin_only`; one-time: `initialize_twice_fails`; stores both: `initialize_stores_admin_and_identity_registry` |
+| `admin()`                                                    | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                                              |
+| `identity_registry()`                                        | nobody (read) | `getters_before_initialize_fail`; no `require_auth`                                                                                                              |
+| `register_verifier(verifier, handle)`                        | `verifier`    | `auth_register_verifier_verifier_only`                                                                                                                           |
+| `attest(verifier, att)`                                      | `verifier`    | `auth_attest_verifier_only`; bound to `att`: `auth_attest_signature_is_bound_to_the_attestation`                                                                 |
+| `revoke(verifier, wasm_hash, method)`                        | `verifier`    | `auth_revoke_verifier_only`                                                                                                                                      |
+| `suspend_verifier(verifier)`, `unsuspend_verifier(verifier)` | current admin | `auth_suspend_and_unsuspend_admin_only`                                                                                                                          |
+| `set_admin(new_admin)`                                       | current admin | `auth_set_admin_current_admin_only`                                                                                                                              |
+| every other read                                             | nobody        | `reads_need_no_auth`                                                                                                                                             |
 
 ### Admin powers
 
@@ -422,15 +428,15 @@ cover only the original scaffold; extend them in the PR that changes them.
 ### Field caps and verdict rules
 
 - [ ] `Attestation` follows SEP-58 v0.6.0 naming (`source_uri`, `source_sha256`,
-      `build_image`). When write entry points land, validate field length caps,
-      allowed `Method`/`Verdict` pairings (`InvalidVerdictForMethod = 14`),
-      `InvalidSourceUri = 12`, `InvalidBuildImage = 13`, and `InvalidReason = 11`
-      before mutating storage.
+      `build_image`). When write entry points land, validate field length caps
+      (`FieldTooLong = 9`), allowed `Method`/`Verdict` pairings
+      (`VerdictNotAllowed = 6`), `BundleHashRequired = 7` and
+      `InvalidReason = 8` before mutating storage.
 
 ### Index cap and eviction
 
-- [ ] Keep per-hash attestation lists and batch reads bounded (`BatchTooLarge = 15`,
-      `IndexFull = 16`). When write/eviction rules land, add explicit tests for
+- [ ] Keep per-hash attestation lists and batch reads bounded (`PageTooLarge = 11`,
+      `TooManyVerifiers = 10`). When write/eviction rules land, add explicit tests for
       the cap boundary and any eviction/superseding behavior.
 
 ### Storage and TTL
@@ -469,6 +475,13 @@ cover only the original scaffold; extend them in the PR that changes them.
 
 - [ ] The `Error` enum (1–16) is **append-only**. Never renumber, rename, or
       remove an existing variant.
+      [`scripts/check-contract-errors.mjs`](../scripts/check-contract-errors.mjs)
+      (CI `docs` job) fails if one changes, if a new code is not added to its
+      frozen list, or if
+      [`packages/types/src/attestation-errors.ts`](../packages/types/src/attestation-errors.ts)
+      or the crate README's
+      [Errors](../packages/contracts/attestation-registry/README.md#errors)
+      table drifts from the enum.
 - [ ] Reason codes in
       [`packages/contracts/attestation-registry/reasons.json`](../packages/contracts/attestation-registry/reasons.json)
       and [`REASONS.md`](../packages/contracts/attestation-registry/REASONS.md)

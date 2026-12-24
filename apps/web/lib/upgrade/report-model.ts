@@ -1,10 +1,9 @@
 /**
  * Pure report model and integrity check for `/upgrade/[bundle_hash]` (#1197).
  *
- * DRAFT NOTE: Depends on #1194 (bundle v2 schema & canonical hash) and #1196
- * (`upgrade-report.json` view schema & committed v2 fixture bundle). Once those
- * merge, align field names directly with `bundle.json` and `upgrade-report.json`
- * and validate against the committed schema in tests.
+ * Reads the full v2 repro bundle (`sandbox/protocol/schema/v1/bundle.json`),
+ * recomputes its canonical SHA-256 hash (#1194), and maps `bundle.report`
+ * into the view rendered on `/upgrade/[bundle_hash]`.
  */
 
 import { bundleHash } from './canonical-bundle.mjs';
@@ -76,13 +75,85 @@ export interface ReportSummary {
   counts: { breaking: number; behavioural: number; cost: number };
 }
 
+export type DiffClass = 'breaking' | 'behavioural' | 'cost';
+
+export interface FunctionChangeGroup {
+  functionName: string;
+  classes: DiffClass[];
+  differences: Array<{ class: string; text: string }>;
+}
+
+export interface ReportFinding {
+  name: string;
+  class?: string;
+  reason: string;
+  failed: boolean;
+}
+
+export interface ReportReplayRow {
+  name: string;
+  functionName: string;
+  source: 'saved' | 'real';
+  status: 'pass' | 'fail';
+  group: string;
+  fidelityLabel: string;
+  fidelityReason: string | null;
+  txHash: string | null;
+  txUrl: string | null;
+  ledger: number | null;
+  differences: Array<{ class: string; text: string }>;
+}
+
+export interface UpgradeReportView {
+  headline: string;
+  result: 'passed' | 'failed';
+  contract: string | null;
+  network: string | null;
+  ledger: number | null;
+  deployedWasmHash: string | null;
+  localWasmHash: string | null;
+  source: { repo: string; commit: string; path?: string } | null;
+  counts: { breaking: number; behavioural: number; cost: number };
+  changesByFunction: FunctionChangeGroup[];
+  specFindings: ReportFinding[];
+  layoutFindings: ReportFinding[];
+  replays: ReportReplayRow[];
+}
+
+interface RawReplay {
+  name?: string;
+  source?: 'saved' | 'real';
+  tx?: string;
+  ledger?: number;
+  function?: string;
+  group?: string;
+  failed?: boolean;
+  differences?: Array<{ class: string; text: string }>;
+  fidelity?: { high: boolean; reason?: string };
+}
+
+interface RawReport {
+  replays?: RawReplay[];
+  spec?: ReportFinding[];
+  layout?: ReportFinding[];
+  result?: 'passed' | 'failed';
+}
+
+const TX_HASH_RE = /^[0-9a-fA-F]{64}$/;
+const CHANGE_CLASSES: readonly DiffClass[] = ['breaking', 'behavioural', 'cost'];
+
+function explorerTxUrl(network: string | null, txHash: string | null): string | null {
+  if (!txHash || !TX_HASH_RE.test(txHash)) return null;
+  const seg = network === 'mainnet' || network === 'public' ? 'public' : 'testnet';
+  return `https://stellar.expert/explorer/${seg}/tx/${txHash.toLowerCase()}`;
+}
+
 /**
  * The words the page and its social card both use (#1200), taken from a
  * verified bundle's `report`. Null when the bundle carries none.
  */
 export function summariseReport(bundle: Record<string, unknown>): ReportSummary | null {
-  const report = bundle.report as
-    { replays?: { group?: string; source?: string }[]; result?: string } | undefined;
+  const report = bundle.report as RawReport | undefined;
   if (!report || !Array.isArray(report.replays)) return null;
 
   const replays = report.replays.filter((r) => r.group !== 'ignored' && r.group !== 'expected');
@@ -112,5 +183,99 @@ export function summariseReport(bundle: Record<string, unknown>): ReportSummary 
     network: network?.name ?? network?.passphrase ?? null,
     ledger: fork?.ledger ?? null,
     counts,
+  };
+}
+
+/**
+ * Maps a verified v2 repro bundle into the structured page view rendered at
+ * `/upgrade/[bundle_hash]` (#1197).
+ */
+export function buildUpgradeReportView(
+  bundle: Record<string, unknown>,
+): UpgradeReportView | null {
+  const summary = summariseReport(bundle);
+  if (!summary) return null;
+
+  const report = bundle.report as RawReport;
+  const rawReplays = report.replays ?? [];
+
+  const byFn = new Map<
+    string,
+    { classes: Set<DiffClass>; differences: Array<{ class: string; text: string }> }
+  >();
+
+  const replays: ReportReplayRow[] = rawReplays.map((r) => {
+    const fn = r.function ?? '(unknown)';
+    const diffs = Array.isArray(r.differences) ? r.differences : [];
+    for (const d of diffs) {
+      if (CHANGE_CLASSES.includes(d.class as DiffClass)) {
+        let bucket = byFn.get(fn);
+        if (!bucket) {
+          bucket = { classes: new Set(), differences: [] };
+          byFn.set(fn, bucket);
+        }
+        bucket.classes.add(d.class as DiffClass);
+        bucket.differences.push({ class: d.class, text: d.text });
+      }
+    }
+
+    const source = r.source === 'real' ? 'real' : 'saved';
+    const fidelityLabel =
+      source === 'saved'
+        ? 'saved call'
+        : r.fidelity?.high === false
+          ? 'low fidelity'
+          : 'high fidelity';
+    const txHash = typeof r.tx === 'string' && r.tx ? r.tx : null;
+
+    return {
+      name: r.name ?? fn,
+      functionName: fn,
+      source,
+      status: r.failed ? 'fail' : 'pass',
+      group: r.group ?? '',
+      fidelityLabel,
+      fidelityReason: r.fidelity?.reason ?? null,
+      txHash,
+      txUrl: explorerTxUrl(summary.network, txHash),
+      ledger: typeof r.ledger === 'number' ? r.ledger : null,
+      differences: diffs,
+    };
+  });
+
+  const changesByFunction: FunctionChangeGroup[] = [...byFn.entries()].map(
+    ([functionName, entry]) => ({
+      functionName,
+      classes: CHANGE_CLASSES.filter((c) => entry.classes.has(c)),
+      differences: entry.differences,
+    }),
+  );
+
+  const wasm = bundle.wasm as
+    | { deployed?: { sha256?: string }; local?: { sha256?: string } }
+    | undefined;
+  const source = bundle.source as { repo?: string; commit?: string; path?: string } | undefined;
+
+  return {
+    headline: summary.headline,
+    result: report.result === 'failed' ? 'failed' : 'passed',
+    contract: summary.contract,
+    network: summary.network,
+    ledger: summary.ledger,
+    deployedWasmHash: wasm?.deployed?.sha256 ?? null,
+    localWasmHash: wasm?.local?.sha256 ?? null,
+    source:
+      source?.repo && source?.commit
+        ? {
+            repo: source.repo,
+            commit: source.commit,
+            ...(source.path ? { path: source.path } : {}),
+          }
+        : null,
+    counts: summary.counts,
+    changesByFunction,
+    specFindings: Array.isArray(report.spec) ? report.spec : [],
+    layoutFindings: Array.isArray(report.layout) ? report.layout : [],
+    replays,
   };
 }

@@ -897,6 +897,7 @@ export const paths: Record<string, OpenApiPathItem> = {
                         properties: {
                           db: { type: 'string', enum: ['up', 'down', 'skipped'] },
                           registry: { type: 'string', enum: ['up', 'down', 'skipped'] },
+                          attestationRegistry: { type: 'string', enum: ['up', 'down', 'skipped'] },
                           nonceStore: { type: 'string', enum: ['up', 'down', 'memory'] },
                           rateLimitStore: { type: 'string', enum: ['up', 'down', 'memory'] },
                           pairing: { type: 'string', enum: ['up', 'down', 'skipped'] },
