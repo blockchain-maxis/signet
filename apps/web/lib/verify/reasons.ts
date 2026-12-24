@@ -38,6 +38,14 @@ export const RECORD_REASON_COPY: Record<string, ReasonCopy> = {
     action: 'Ask the verifier to run the check again, or ask another verifier.',
     fault: 'toolchain',
   },
+  wasm_not_found: {
+    action: 'Check the contract address or wasm hash, and the network it is on.',
+    fault: 'neither',
+  },
+  archive_unsafe_or_unsupported: {
+    action: 'The developer can publish the source as a plain archive with no links or unsafe paths.',
+    fault: 'source',
+  },
   sep58_metadata_missing: {
     action: 'The developer can publish build metadata, or submit the source separately.',
     fault: 'source',
@@ -61,6 +69,10 @@ export const RECORD_REASON_COPY: Record<string, ReasonCopy> = {
   build_failed: {
     action: 'The developer can reproduce the build in the named image and fix what stops it.',
     fault: 'toolchain',
+  },
+  sep58_source_hash_mismatch: {
+    action: 'The developer can check that the published archive is the one named in the metadata.',
+    fault: 'source',
   },
   sep55_attestation_not_found: {
     action: 'The developer can publish a build attestation from their GitHub workflow.',
