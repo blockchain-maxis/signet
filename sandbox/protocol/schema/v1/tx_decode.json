@@ -160,6 +160,12 @@
             "fee_bump": { "type": "boolean" },
             "operation_count": { "type": "integer", "minimum": 0 },
             "operation_source_account": { "$ref": "#/definitions/address" },
+            "transaction_data_xdr": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9+/]+={0,2}$",
+              "description": "SorobanTransactionData from the transaction envelope, base64 XDR"
+            },
             "host_function": { "$ref": "#/definitions/host_function" },
             "auth": {
               "type": "array",

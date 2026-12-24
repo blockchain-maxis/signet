@@ -83,6 +83,7 @@ type registryRPC struct {
 	asked []string
 	// batches are the keys of each getLedgerEntries request, in order.
 	batches  [][]string
+	methods  []string
 	override map[string]any // method -> result, replacing the fixture
 	// latest, when set, answers getLatestLedger in turn (the last repeats).
 	latest []map[string]any
@@ -119,6 +120,7 @@ func (r *registryRPC) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	_ = json.NewDecoder(req.Body).Decode(&call)
 	r.mu.Lock()
+	r.methods = append(r.methods, call.Method)
 	result, ok := r.override[call.Method]
 	if call.Method == "getLatestLedger" && len(r.latest) > 0 {
 		result, ok = r.latest[0], true

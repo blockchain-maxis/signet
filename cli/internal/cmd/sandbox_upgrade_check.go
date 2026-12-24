@@ -24,6 +24,7 @@ import (
 type upgradeCheckFlags struct {
 	wasm, config, output, sourceRepo, commit string
 	archive, includeFailed                   bool
+	verbose                                  bool
 	ledger, scan                             uint32
 	recent                                   int
 	ci                                       ciFlags
@@ -92,6 +93,7 @@ bundleHash. signet sandbox replay replays it offline.`,
 	f.IntVar(&o.recent, "recent", upgradeCheckDefaultRecent, "how many of the contract's newest real transactions to replay")
 	f.Uint32Var(&o.scan, "scan-ledgers", 0, "also scan the newest N ledgers for the contract's transactions that emitted no event (slow: every transaction in them is decoded)")
 	f.BoolVar(&o.includeFailed, "include-failed", false, "also replay transactions that failed on-chain, checking they fail again")
+	f.BoolVar(&o.verbose, "verbose", false, "print every difference and real-transaction footprint prefetch statistics")
 	f.StringVar(&o.config, "config", "", "a signet.dev.toml whose saved calls, overrides and [diff] rules to add")
 	f.StringVar(&o.ci.failOn, "fail-on", ciDefaultFailOn, "what exits 10: breaking, behavioural, cost (replay differences), spec, layout")
 	f.StringVar(&o.ci.report, "report", "", "write a JSON report (ci-report.json) here")
@@ -183,8 +185,11 @@ func runUpgradeCheck(cmd *cobra.Command, contract string, o upgradeCheckFlags) e
 	defer live.Close()
 	session, m := live.session, live.m
 	failOnLow := file != nil && file.Replay.FailOnLowFidelity
-	session.view, session.wasm = dev.RenderOptions{FailOnLowFidelity: failOnLow}, filepath.Base(o.wasm)
-	found := session.collectReal(ctx, live.client, live.network.Name, contract, o.recent, o.includeFailed, o.scan, printer.Progress)
+	session.view, session.wasm = dev.RenderOptions{FailOnLowFidelity: failOnLow, Verbose: o.verbose}, filepath.Base(o.wasm)
+	found, err := session.collectReal(ctx, live.client, live.network.Name, contract, o.recent, o.includeFailed, o.scan, printer.Progress)
+	if err != nil {
+		return err
+	}
 
 	// A bundle is built from the session log, as signet sandbox export
 	// builds one: the log keeps the cycle's calls and build, the fork cache
