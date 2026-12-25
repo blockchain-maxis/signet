@@ -864,6 +864,67 @@ export const paths: Record<string, OpenApiPathItem> = {
       },
     },
   },
+  '/badge/contract/{address}.svg': {
+    get: {
+      operationId: 'getContractBadge',
+      summary: 'Contract source badge',
+      description:
+        "A self-contained SVG badge that says how a contract's live code was checked, from signed attestations only. source-rebuilt: a signed SEP-58 rebuild matched. build-attested: a signed SEP-55 GitHub build attestation matched. source-submitted: source submitted separately was rebuilt and matched. mismatch: a signed check found the code does not match its source; it wins over every other result. unverified: no signed match or mismatch, no such contract, or not a contract ID. unavailable: Signet could not check (grey). Apart from mismatch, the strongest method wins, in the order listed. Unsigned reports never change the badge. Always 200 image/svg+xml so an embed never breaks; the state is in X-Signet-Badge-State. Matching source shows where the code came from, not that it is safe.",
+      tags: ['Badges'],
+      parameters: [
+        {
+          name: 'address',
+          in: 'path',
+          required: true,
+          description: 'A C... contract ID. Anything else renders unverified and is never echoed.',
+          schema: { type: 'string' },
+        },
+        {
+          name: 'style',
+          in: 'query',
+          required: false,
+          description: 'flat (colour by state, the default) or plain (one colour family).',
+          schema: { type: 'string', enum: ['flat', 'plain'], default: 'flat' },
+        },
+        {
+          name: 'network',
+          in: 'query',
+          required: false,
+          description:
+            "The network the contract is on. Defaults to this deployment's network, the only one it can read: any other value renders unavailable.",
+          schema: { type: 'string' },
+        },
+      ],
+      responses: {
+        '200': {
+          description: 'The badge, in every state.',
+          headers: {
+            'X-Signet-Badge-State': {
+              description: 'The state the badge shows.',
+              schema: {
+                type: 'string',
+                enum: [
+                  'source-rebuilt',
+                  'build-attested',
+                  'source-submitted',
+                  'mismatch',
+                  'unverified',
+                  'unavailable',
+                ],
+              },
+            },
+            'Cache-Control': {
+              description: 'public, max-age=300; no-store for unavailable.',
+              schema: { type: 'string' },
+            },
+            ETag: { description: 'Weak validator of the SVG.', schema: { type: 'string' } },
+          },
+          content: { 'image/svg+xml': { schema: { type: 'string' } } },
+        },
+        '304': { description: 'Not modified (If-None-Match matched the ETag).' },
+      },
+    },
+  },
   '/health': {
     get: {
       operationId: 'getHealth',
