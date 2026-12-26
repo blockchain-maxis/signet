@@ -366,6 +366,7 @@ lookup, specs, registry stats, health and the badge.
 | `packages/spec` | The shared spec reader: WASM → `SpecJson` v1 | web, visualiser |
 | `packages/visualiser` | The contract diagram, from a spec | web, CLI (embedded bundle) |
 | `packages/sdk` | External SDK over `/api/v1` (ESM + browser bundle) | consumer apps |
+| `packages/mcp` | MCP server over the SDK: the `check_contract` tool for AI agents | agent's machine (stdio) |
 | `packages/types` | Shared TypeScript types, mirrored to Go for the CLI | — |
 | `cli` | The `signet` CLI (Go): link, status, whoami, contexts, `signet dev`, sandbox | developer machine |
 | `sandbox/simulator` | `signet-simulator` (Rust): the Soroban host over a forked ledger | developer machine |
