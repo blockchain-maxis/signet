@@ -1,5 +1,5 @@
 /**
- * The two API reads behind `check_contract`, over `@signet/sdk`.
+ * The two API reads behind the tools, over `@signet/sdk`.
  *
  * `@signet/sdk` has no `getProvenance` / `getVerification` yet (#1180), so these
  * go through its generic `request`, which has the same retries and typed errors.
@@ -33,11 +33,15 @@ const attestation = z.object({
   tx: z.string().nullable(),
 });
 
+const upgradeCheck = attestation.extend({ bundleHash: z.string().nullable() });
+
 const verification = z.object({
   wasmHash: z.string(),
   registry: z.object({ contractId: z.string(), network: z.string() }).nullable(),
   status: z.enum(['verified', 'mismatched', 'unverified']),
   attestations: z.array(attestation),
+  /** Absent from a deployment older than upgrade checks. */
+  upgradeChecks: z.array(upgradeCheck).optional(),
   failedVerifiers: z.array(z.object({ id: z.string(), name: z.string(), reason: z.string() })),
   unverifiedReasons: z.array(z.string()),
 });

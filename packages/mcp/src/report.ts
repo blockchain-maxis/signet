@@ -58,7 +58,7 @@ export type Report = z.infer<typeof report>;
 
 const EXPLORER_NETWORK: Record<string, string> = { mainnet: 'public', testnet: 'testnet' };
 
-function txUrl(network: string | null | undefined, tx: string | null): string | null {
+export function txUrl(network: string | null | undefined, tx: string | null): string | null {
   const explorer = network ? EXPLORER_NETWORK[network] : undefined;
   return explorer && tx && /^[0-9a-f]{64}$/i.test(tx)
     ? `https://stellar.expert/explorer/${explorer}/tx/${tx}`
@@ -109,11 +109,11 @@ const VOUCHING = /safe|approved|trusted/i;
  * not be able to vouch for its contract or carry instructions. The structured
  * output always has the original.
  */
-function quotable(value: string | null, pattern: RegExp): string | null {
+export function quotable(value: string | null, pattern: RegExp): string | null {
   return value && pattern.test(value) && !VOUCHING.test(value) ? value : null;
 }
 
-const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+export const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 const shortAddress = (address: string) => `${address.slice(0, 1)}…${address.slice(-4)}`;
 
 function deployerText(r: Report): string {

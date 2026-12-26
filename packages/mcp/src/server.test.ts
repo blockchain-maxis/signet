@@ -132,14 +132,14 @@ async function check(signet: Signet, args: Record<string, unknown> = { contract:
 const checkWith = (verify: unknown, prov: unknown = provenance()) =>
   check(fakeSignet({ provenance: prov, verify }).signet);
 
-test('tools/list lists check_contract with its input schema', async () => {
+test('tools/list lists both tools, check_contract with its input schema', async () => {
   const client = await connect(fakeSignet({}).signet);
   const { tools } = await client.listTools();
   await client.close();
   outputs.push(JSON.stringify(tools));
   assert.deepEqual(
     tools.map((t) => t.name),
-    ['check_contract'],
+    ['check_contract', 'check_upgrade'],
   );
   const { inputSchema, outputSchema } = tools[0]!;
   const props = inputSchema.properties as Record<string, { type: string; enum?: string[] }>;
