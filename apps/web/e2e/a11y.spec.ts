@@ -44,7 +44,7 @@ const PUBLIC_ROUTES = [
   { label: 'dashboard (signed out)', path: '/app' },
 ];
 
-test.describe('public route accessibility', () => {
+test.describe('public route accessibility @remote', () => {
   for (const route of PUBLIC_ROUTES) {
     test(`${route.label} has no serious axe violations`, async ({ page }) => {
       test.setTimeout(90_000);

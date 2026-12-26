@@ -628,7 +628,188 @@ function specPath(byAddress: boolean): OpenApiPathItem {
  */
 export const paths: Record<string, OpenApiPathItem> = {
   '/contracts/{address}/spec': specPath(true),
+  '/evidence': {
+    get: {
+      operationId: 'getEvidence',
+      summary: 'Evidence for a grant applicant handle and claimed contracts',
+      description:
+        'Objective facts per claimed contract (deployer attribution, verification summary, 30-day activity, and closed-set flags) with no score, rank, or pass/fail judgement. Served no-store.',
+      tags: ['Verification'],
+      parameters: [
+        {
+          name: 'handle',
+          in: 'query',
+          required: true,
+          schema: { type: 'string', pattern: '^[a-z0-9_-]{1,32}$' },
+        },
+        {
+          name: 'contracts',
+          in: 'query',
+          required: true,
+          description: 'Comma-separated list of 1 to 20 C… Soroban contract IDs.',
+          schema: { type: 'string' },
+        },
+      ],
+      responses: {
+        '200': {
+          description: 'Evidence facts for each requested contract.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['data'],
+                additionalProperties: false,
+                properties: {
+                  data: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['handle', 'network', 'generatedAt', 'wallets', 'contracts'],
+                    properties: {
+                      handle: { type: 'string' },
+                      network: { type: 'string' },
+                      generatedAt: { type: 'string', format: 'date-time' },
+                      wallets: {
+                        type: 'array',
+                        items: {
+                          type: 'object',
+                          required: ['address', 'source'],
+                          properties: {
+                            address: { type: 'string' },
+                            source: { type: 'string' },
+                          },
+                        },
+                      },
+                      contracts: {
+                        type: 'array',
+                        items: { type: 'object' },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '400': {
+          description: 'Invalid handle or contract ID list (or more than 20 contracts).',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '404': {
+          description: 'Handle is not bound.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '429': {
+          description: 'Rate limit exceeded.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '503': {
+          description: 'Handle lookup is unavailable.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+      },
+    },
+  },
   '/specs/{wasmHash}': specPath(false),
+  '/verify/{wasmHash}': {
+    get: {
+      operationId: 'getVerification',
+      summary: 'Who verified the code behind a WASM hash',
+      description:
+        "Signed verification records and upgrade checks for one WASM hash. Only signed records decide status, and a signed Mismatch wins over Verified. With no verification source configured the answer is unverified with the reason registry_not_configured. When an on-chain source cannot be read, a 503, never an 'unverified' that reads as checked. Not cached.",
+      tags: ['Verification'],
+      parameters: [
+        {
+          name: 'wasmHash',
+          in: 'path',
+          required: true,
+          schema: { type: 'string', pattern: '^[0-9a-fA-F]{64}$' },
+        },
+      ],
+      responses: {
+        '200': {
+          description: 'The signed records and the status they add up to.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['data'],
+                additionalProperties: false,
+                properties: {
+                  data: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: [
+                      'wasmHash',
+                      'schemaVersion',
+                      'updatedAt',
+                      'registry',
+                      'status',
+                      'attestations',
+                      'upgradeChecks',
+                      'queriedVerifiers',
+                      'failedVerifiers',
+                      'unverifiedReasons',
+                    ],
+                    properties: {
+                      wasmHash: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+                      schemaVersion: { type: 'string', const: '1.0' },
+                      updatedAt: { type: ['string', 'null'] },
+                      registry: {
+                        type: ['object', 'null'],
+                        required: ['contractId', 'network'],
+                        properties: {
+                          contractId: { type: 'string' },
+                          network: { type: 'string' },
+                        },
+                      },
+                      status: { type: 'string', enum: ['verified', 'mismatched', 'unverified'] },
+                      attestations: { type: 'array', items: { type: 'object' } },
+                      upgradeChecks: { type: 'array', items: { type: 'object' } },
+                      queriedVerifiers: { type: 'array', items: { type: 'object' } },
+                      failedVerifiers: { type: 'array', items: { type: 'object' } },
+                      unverifiedReasons: { type: 'array', items: { type: 'string' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        '400': {
+          description: 'Not a 64-character hexadecimal WASM hash.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '429': {
+          description: 'Rate limit exceeded.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '500': {
+          description: 'Internal server error.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '503': {
+          description: 'The on-chain verification source could not be read.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+      },
+    },
+  },
   '/badge/{handle}.svg': {
     get: {
       operationId: 'getBadge',
@@ -683,6 +864,67 @@ export const paths: Record<string, OpenApiPathItem> = {
       },
     },
   },
+  '/badge/contract/{address}.svg': {
+    get: {
+      operationId: 'getContractBadge',
+      summary: 'Contract source badge',
+      description:
+        "A self-contained SVG badge that says how a contract's live code was checked, from signed attestations only. source-rebuilt: a signed SEP-58 rebuild matched. build-attested: a signed SEP-55 GitHub build attestation matched. source-submitted: source submitted separately was rebuilt and matched. mismatch: a signed check found the code does not match its source; it wins over every other result. unverified: no signed match or mismatch, no such contract, or not a contract ID. unavailable: Signet could not check (grey). Apart from mismatch, the strongest method wins, in the order listed. Unsigned reports never change the badge. Always 200 image/svg+xml so an embed never breaks; the state is in X-Signet-Badge-State. Matching source shows where the code came from, not that it is safe.",
+      tags: ['Badges'],
+      parameters: [
+        {
+          name: 'address',
+          in: 'path',
+          required: true,
+          description: 'A C... contract ID. Anything else renders unverified and is never echoed.',
+          schema: { type: 'string' },
+        },
+        {
+          name: 'style',
+          in: 'query',
+          required: false,
+          description: 'flat (colour by state, the default) or plain (one colour family).',
+          schema: { type: 'string', enum: ['flat', 'plain'], default: 'flat' },
+        },
+        {
+          name: 'network',
+          in: 'query',
+          required: false,
+          description:
+            "The network the contract is on. Defaults to this deployment's network, the only one it can read: any other value renders unavailable.",
+          schema: { type: 'string' },
+        },
+      ],
+      responses: {
+        '200': {
+          description: 'The badge, in every state.',
+          headers: {
+            'X-Signet-Badge-State': {
+              description: 'The state the badge shows.',
+              schema: {
+                type: 'string',
+                enum: [
+                  'source-rebuilt',
+                  'build-attested',
+                  'source-submitted',
+                  'mismatch',
+                  'unverified',
+                  'unavailable',
+                ],
+              },
+            },
+            'Cache-Control': {
+              description: 'public, max-age=300; no-store for unavailable.',
+              schema: { type: 'string' },
+            },
+            ETag: { description: 'Weak validator of the SVG.', schema: { type: 'string' } },
+          },
+          content: { 'image/svg+xml': { schema: { type: 'string' } } },
+        },
+        '304': { description: 'Not modified (If-None-Match matched the ETag).' },
+      },
+    },
+  },
   '/health': {
     get: {
       operationId: 'getHealth',
@@ -716,6 +958,7 @@ export const paths: Record<string, OpenApiPathItem> = {
                         properties: {
                           db: { type: 'string', enum: ['up', 'down', 'skipped'] },
                           registry: { type: 'string', enum: ['up', 'down', 'skipped'] },
+                          attestationRegistry: { type: 'string', enum: ['up', 'down', 'skipped'] },
                           nonceStore: { type: 'string', enum: ['up', 'down', 'memory'] },
                           rateLimitStore: { type: 'string', enum: ['up', 'down', 'memory'] },
                           pairing: { type: 'string', enum: ['up', 'down', 'skipped'] },

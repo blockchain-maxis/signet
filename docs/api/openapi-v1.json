@@ -1161,6 +1161,93 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/badge/contract/{address}.svg": {
+      "get": {
+        "description": "A self-contained SVG badge that says how a contract's live code was checked, from signed attestations only. source-rebuilt: a signed SEP-58 rebuild matched. build-attested: a signed SEP-55 GitHub build attestation matched. source-submitted: source submitted separately was rebuilt and matched. mismatch: a signed check found the code does not match its source; it wins over every other result. unverified: no signed match or mismatch, no such contract, or not a contract ID. unavailable: Signet could not check (grey). Apart from mismatch, the strongest method wins, in the order listed. Unsigned reports never change the badge. Always 200 image/svg+xml so an embed never breaks; the state is in X-Signet-Badge-State. Matching source shows where the code came from, not that it is safe.",
+        "operationId": "getContractBadge",
+        "parameters": [
+          {
+            "description": "A C... contract ID. Anything else renders unverified and is never echoed.",
+            "in": "path",
+            "name": "address",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "flat (colour by state, the default) or plain (one colour family).",
+            "in": "query",
+            "name": "style",
+            "required": false,
+            "schema": {
+              "default": "flat",
+              "enum": [
+                "flat",
+                "plain"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "The network the contract is on. Defaults to this deployment's network, the only one it can read: any other value renders unavailable.",
+            "in": "query",
+            "name": "network",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The badge, in every state.",
+            "headers": {
+              "Cache-Control": {
+                "description": "public, max-age=300; no-store for unavailable.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "description": "Weak validator of the SVG.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Signet-Badge-State": {
+                "description": "The state the badge shows.",
+                "schema": {
+                  "enum": [
+                    "source-rebuilt",
+                    "build-attested",
+                    "source-submitted",
+                    "mismatch",
+                    "unverified",
+                    "unavailable"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (If-None-Match matched the ETag)."
+          }
+        },
+        "summary": "Contract source badge",
+        "tags": [
+          "Badges"
+        ]
+      }
+    },
     "/badge/{handle}.svg": {
       "get": {
         "description": "A self-contained SVG badge for a README or portfolio. verified: the handle is bound on this deployment's network, with how many contracts its wallets deployed (N+ when the count is a lower bound); with ?contract=, only when that contract's attribution check passes. not-verified: the handle is bound but did not deploy ?contract=. not-found: no such handle. unavailable: Signet could not check (grey). Always 200 image/svg+xml so an embed never breaks; the state is in X-Signet-Badge-State. A verified badge means the handle is bound in the registry; it does not vouch for contract quality.",
@@ -1400,6 +1487,141 @@
         ]
       }
     },
+    "/evidence": {
+      "get": {
+        "description": "Objective facts per claimed contract (deployer attribution, verification summary, 30-day activity, and closed-set flags) with no score, rank, or pass/fail judgement. Served no-store.",
+        "operationId": "getEvidence",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9_-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated list of 1 to 20 C… Soroban contract IDs.",
+            "in": "query",
+            "name": "contracts",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "contracts": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "generatedAt": {
+                          "format": "date-time",
+                          "type": "string"
+                        },
+                        "handle": {
+                          "type": "string"
+                        },
+                        "network": {
+                          "type": "string"
+                        },
+                        "wallets": {
+                          "items": {
+                            "properties": {
+                              "address": {
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "address",
+                              "source"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "handle",
+                        "network",
+                        "generatedAt",
+                        "wallets",
+                        "contracts"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Evidence facts for each requested contract."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid handle or contract ID list (or more than 20 contracts)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Handle is not bound."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Handle lookup is unavailable."
+          }
+        },
+        "summary": "Evidence for a grant applicant handle and claimed contracts",
+        "tags": [
+          "Verification"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "description": "The operator probe's stable v1 form: per-dependency checks (including whether CLI pairing can work on this deployment), plus which network and API version this deployment serves. A degraded dependency still answers 200 with status \"degraded\".",
@@ -1421,6 +1643,14 @@
                         "checks": {
                           "additionalProperties": false,
                           "properties": {
+                            "attestationRegistry": {
+                              "enum": [
+                                "up",
+                                "down",
+                                "skipped"
+                              ],
+                              "type": "string"
+                            },
                             "db": {
                               "enum": [
                                 "up",
@@ -3185,6 +3415,173 @@
         "summary": "Embedded specification by WASM hash",
         "tags": [
           "Specifications"
+        ]
+      }
+    },
+    "/verify/{wasmHash}": {
+      "get": {
+        "description": "Signed verification records and upgrade checks for one WASM hash. Only signed records decide status, and a signed Mismatch wins over Verified. With no verification source configured the answer is unverified with the reason registry_not_configured. When an on-chain source cannot be read, a 503, never an 'unverified' that reads as checked. Not cached.",
+        "operationId": "getVerification",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wasmHash",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-fA-F]{64}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "attestations": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "failedVerifiers": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "queriedVerifiers": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "registry": {
+                          "properties": {
+                            "contractId": {
+                              "type": "string"
+                            },
+                            "network": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "contractId",
+                            "network"
+                          ],
+                          "type": [
+                            "object",
+                            "null"
+                          ]
+                        },
+                        "schemaVersion": {
+                          "const": "1.0",
+                          "type": "string"
+                        },
+                        "status": {
+                          "enum": [
+                            "verified",
+                            "mismatched",
+                            "unverified"
+                          ],
+                          "type": "string"
+                        },
+                        "unverifiedReasons": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "updatedAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "upgradeChecks": {
+                          "items": {
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "wasmHash": {
+                          "pattern": "^[0-9a-f]{64}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "wasmHash",
+                        "schemaVersion",
+                        "updatedAt",
+                        "registry",
+                        "status",
+                        "attestations",
+                        "upgradeChecks",
+                        "queriedVerifiers",
+                        "failedVerifiers",
+                        "unverifiedReasons"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The signed records and the status they add up to."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not a 64-character hexadecimal WASM hash."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal server error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The on-chain verification source could not be read."
+          }
+        },
+        "summary": "Who verified the code behind a WASM hash",
+        "tags": [
+          "Verification"
         ]
       }
     }

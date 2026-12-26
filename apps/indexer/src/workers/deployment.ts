@@ -1,7 +1,7 @@
 import type { Horizon } from '@stellar/stellar-sdk';
-import { isCreateContractFunction } from '@signet/types';
+import { isCreateContractFunction, networkPassphrase } from '@signet/types';
 import { logger } from '../logger.js';
-import { extractContractAddress, sleep } from '../stellar.js';
+import { deriveContractAddress, extractContractAddress, sleep } from '../stellar.js';
 import { isTransientError, withRetry } from '../retry.js';
 import type { IndexerConfig } from '../config.js';
 import type { ContractExecutableInfo, ReadExecutable } from '../contract-executable.js';
@@ -133,7 +133,15 @@ export interface DeploymentStore {
     upsert: (args: {
       where: { contractId_wasmHash: { contractId: string; wasmHash: string } };
       update: Record<string, never>;
-      create: { contractId: string; wasmHash: string; observedLedger: number };
+      create: {
+        contractId: string;
+        wasmHash: string;
+        observedLedger: number;
+        upgradeTxHash: string;
+        upgradeLedger: number;
+        upgradedBy: string;
+        attribution: 'deploy';
+      };
     }) => Promise<unknown>;
   };
 }
@@ -193,7 +201,18 @@ async function handleOperation(
     const tx = await withRetry(() => horizon.transactions().transaction(txHash).call(), {
       label: RETRY_LABEL,
     });
-    const extraction = extractContractAddress(tx.result_meta_xdr);
+    // Horizon no longer sends `result_meta_xdr` for recent transactions, so
+    // without it the address comes from the operation's deployer and salt.
+    // Only for a successful one: a failed create deployed nothing.
+    let extraction = extractContractAddress(tx.result_meta_xdr);
+    if (!tx.result_meta_xdr && op.transaction_successful === true) {
+      const derived = deriveContractAddress(
+        opRecord['address'],
+        opRecord['salt'],
+        networkPassphrase(config.network),
+      );
+      if (derived) extraction = { ok: true, address: derived, metaVersion: 0 };
+    }
     const ledgerSeq: number = typeof tx.ledger_attr === 'number' ? tx.ledger_attr : 0;
     if (ledgerSeq > state.highestLedger) state.highestLedger = ledgerSeq;
 
@@ -274,6 +293,12 @@ async function handleOperation(
             contractId: created.id,
             wasmHash: executable.wasmHash,
             observedLedger: ledgerSeq,
+            // The first version is the deployed code, so the deploy transaction
+            // and its sender are who put it there (#1233).
+            upgradeTxHash: txHash,
+            upgradeLedger: ledgerSeq,
+            upgradedBy: wallet.pubkey,
+            attribution: 'deploy',
           },
         });
       }

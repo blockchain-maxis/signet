@@ -1,0 +1,122 @@
+{
+  "attest_new": {
+    "cpu_instructions": 1260702,
+    "memory_bytes": 286988,
+    "read_entries": 10,
+    "write_entries": 3,
+    "read_bytes": 0,
+    "write_bytes": 7160,
+    "event_bytes": 1032,
+    "return_bytes": 4
+  },
+  "attest_overwrite": {
+    "cpu_instructions": 775452,
+    "memory_bytes": 176547,
+    "read_entries": 10,
+    "write_entries": 2,
+    "read_bytes": 0,
+    "write_bytes": 1336,
+    "event_bytes": 1040,
+    "return_bytes": 4
+  },
+  "get_1": {
+    "cpu_instructions": 123308,
+    "memory_bytes": 15727,
+    "read_entries": 4,
+    "write_entries": 0,
+    "read_bytes": 0,
+    "write_bytes": 0,
+    "event_bytes": 0,
+    "return_bytes": 1072
+  },
+  "get_16": {
+    "cpu_instructions": 1428748,
+    "memory_bytes": 143679,
+    "read_entries": 19,
+    "write_entries": 0,
+    "read_bytes": 0,
+    "write_bytes": 0,
+    "event_bytes": 0,
+    "return_bytes": 16956
+  },
+  "get_8": {
+    "cpu_instructions": 700213,
+    "memory_bytes": 73923,
+    "read_entries": 11,
+    "write_entries": 0,
+    "read_bytes": 0,
+    "write_bytes": 0,
+    "event_bytes": 0,
+    "return_bytes": 8484
+  },
+  "get_full_index": {
+    "cpu_instructions": 6666654,
+    "memory_bytes": 617319,
+    "read_entries": 67,
+    "write_entries": 0,
+    "read_bytes": 0,
+    "write_bytes": 0,
+    "event_bytes": 0,
+    "return_bytes": 67788
+  },
+  "get_full_index_near_full_suspended_set": {
+    "cpu_instructions": 7988819,
+    "memory_bytes": 678649,
+    "read_entries": 67,
+    "write_entries": 0,
+    "read_bytes": 0,
+    "write_bytes": 0,
+    "event_bytes": 0,
+    "return_bytes": 67788
+  },
+  "list_full_page": {
+    "cpu_instructions": 847535,
+    "memory_bytes": 104064,
+    "read_entries": 10,
+    "write_entries": 0,
+    "read_bytes": 0,
+    "write_bytes": 0,
+    "event_bytes": 0,
+    "return_bytes": 7432
+  },
+  "list_verifiers_full_page": {
+    "cpu_instructions": 321900,
+    "memory_bytes": 33406,
+    "read_entries": 16,
+    "write_entries": 0,
+    "read_bytes": 0,
+    "write_bytes": 0,
+    "event_bytes": 0,
+    "return_bytes": 1356
+  },
+  "register_verifier": {
+    "cpu_instructions": 247467,
+    "memory_bytes": 44290,
+    "read_entries": 10,
+    "write_entries": 5,
+    "read_bytes": 0,
+    "write_bytes": 972,
+    "event_bytes": 164,
+    "return_bytes": 4
+  },
+  "revoke": {
+    "cpu_instructions": 852774,
+    "memory_bytes": 198119,
+    "read_entries": 6,
+    "write_entries": 3,
+    "read_bytes": 0,
+    "write_bytes": 5820,
+    "event_bytes": 184,
+    "return_bytes": 4
+  },
+  "suspend_verifier_near_full_set": {
+    "cpu_instructions": 511325,
+    "memory_bytes": 217391,
+    "read_entries": 5,
+    "write_entries": 2,
+    "read_bytes": 0,
+    "write_bytes": 3228,
+    "event_bytes": 128,
+    "return_bytes": 4
+  }
+}

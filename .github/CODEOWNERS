@@ -18,6 +18,7 @@
 
 # SDK & Client Libraries
 /packages/sdk/ @blockchain-maxis
+/packages/mcp/ @blockchain-maxis
 
 # Shared Types
 /packages/types/ @blockchain-maxis

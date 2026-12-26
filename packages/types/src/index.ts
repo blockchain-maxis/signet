@@ -74,6 +74,23 @@ export type { WalletSourceDescriptor } from './wallet.ts';
 export { NETWORKS, isNetwork, normalizeNetwork, networkPassphrase } from './network.ts';
 export type { Network } from './network.ts';
 
+// Attestation reason-code table (mirrored from attestation-registry/reasons.json).
+export {
+  ATTESTATION_METHODS,
+  ATTESTATION_REASONS,
+  ATTESTATION_VERDICTS,
+  reasonByCode,
+  reasonBySlug,
+} from './attestation-reasons.ts';
+export type {
+  AttestationMethod,
+  AttestationReason,
+  AttestationVerdict,
+} from './attestation-reasons.ts';
+
+// Attestation registry error codes (mirrored from its contract's Error enum).
+export { ATTESTATION_ERROR_MESSAGES } from './attestation-errors.ts';
+
 export type Handle = string;
 
 /** A Stellar account or contract address (G… / C…). */
@@ -92,7 +109,10 @@ export interface SignetProfile {
 export interface ProfileStats {
   invocations: number;
   uniqueFunctions: number;
-  /** 0–100 heuristic reputation score from observed activity. */
+  /**
+   * @deprecated No longer shown anywhere: a score Signet cannot explain or
+   * defend (#1120). Removing the field is a follow-up.
+   */
   reputation: number;
 }
 

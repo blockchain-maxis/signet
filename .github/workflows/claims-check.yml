@@ -1,0 +1,57 @@
+name: Claims Check
+
+on:
+  schedule:
+    - cron: '0 6 * * *'  # daily at 6 UTC
+    - cron: '0 7 * * 1'  # weekly on Mondays at 7 UTC (judge quickstart walk)
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - ARCHITECTURE.md
+      - CHANGELOG.md
+      - docs/claims.json
+      - docs/status.json
+
+jobs:
+  claims-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6.1.1
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Install dependencies (needed for live checks)
+        run: pnpm install --frozen-lockfile
+
+      - name: Live claims check
+        run: node scripts/check-claims.mjs
+
+      # Compares README.md's generated Status block, if it has one, with a
+      # fresh run of the live checks. Without the markers it does nothing.
+      - name: Status table check
+        if: ${{ !cancelled() }}
+        run: node scripts/status-table.mjs --check README.md
+
+  # Weekly walk of docs/JUDGE_QUICKSTART.md inside a bare Node container
+  # (no Go, Rust, or stellar-cli — simulating a judge's machine, #1227).
+  judge-quickstart:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 7 * * 1'
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm-slim
+    timeout-minutes: 10
+    steps:
+      - name: Install curl and git
+        run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git && rm -rf /var/lib/apt/lists/*
+
+      - uses: actions/checkout@v7
+
+      - name: Walk judge quickstart steps 1-4
+        run: bash scripts/judge-quickstart.sh

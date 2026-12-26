@@ -35,8 +35,8 @@ export type BadgeStyle = 'flat' | 'plain';
 
 export const BADGE_CACHE_CONTROL = 'public, max-age=300';
 
-export interface BadgeContent {
-  state: BadgeState;
+export interface BadgeContent<S extends string = BadgeState> {
+  state: S;
   /** The right-hand text, e.g. `@alice · 3 contracts`. */
   message: string;
   network: Network;
@@ -52,15 +52,25 @@ const RAISED = '#1f1d19';
 const PAPER = '#f2efe8';
 const ACCENT = '#e05a4b';
 
+/** A badge family's message colours, one entry per state. */
+export type BadgeColors<S extends string> = Record<S, { fill: string; text: string }>;
+
 /**
- * Each state's message segment. Every pair clears WCAG AA (4.5:1) for 11px
- * text: ink on the accent is 6.0:1, paper on the greys 11.9:1 and 6.6:1.
+ * The tones a message segment picks from. Every pair clears WCAG AA (4.5:1)
+ * for 11px text: ink on the accent is 6.0:1, paper on the greys 11.9:1 and
+ * 6.6:1.
  */
-const MESSAGE_COLORS: Record<BadgeState, { fill: string; text: string }> = {
-  verified: { fill: ACCENT, text: INK },
-  'not-verified': { fill: '#3a3731', text: PAPER },
-  'not-found': { fill: '#3a3731', text: PAPER },
-  unavailable: { fill: '#5c5952', text: PAPER },
+export const BADGE_TONES = {
+  accent: { fill: ACCENT, text: INK },
+  neutral: { fill: '#3a3731', text: PAPER },
+  grey: { fill: '#5c5952', text: PAPER },
+} as const;
+
+const HANDLE_BADGE_COLORS: BadgeColors<BadgeState> = {
+  verified: BADGE_TONES.accent,
+  'not-verified': BADGE_TONES.neutral,
+  'not-found': BADGE_TONES.neutral,
+  unavailable: BADGE_TONES.grey,
 };
 
 const FONT = 'Verdana,DejaVu Sans,Geneva,sans-serif';
@@ -99,8 +109,18 @@ export function escapeXml(text: string): string {
 
 const isTestNetwork = (network: Network) => network !== 'mainnet';
 
-/** The badge as a self-contained SVG document. */
-export function renderBadge(content: BadgeContent, style: BadgeStyle = 'flat'): string {
+/** The badge as a self-contained SVG document. Another state family brings its own colours. */
+export function renderBadge(content: BadgeContent, style?: BadgeStyle): string;
+export function renderBadge<S extends string>(
+  content: BadgeContent<S>,
+  style: BadgeStyle,
+  palette: BadgeColors<S>,
+): string;
+export function renderBadge(
+  content: BadgeContent<string>,
+  style: BadgeStyle = 'flat',
+  palette: BadgeColors<string> = HANDLE_BADGE_COLORS,
+): string {
   const label = 'Signet';
   const net = content.network.toUpperCase();
   const segments = [
@@ -154,7 +174,7 @@ export function renderBadge(content: BadgeContent, style: BadgeStyle = 'flat'): 
       '</g>',
     ].join('');
   } else {
-    const colors = MESSAGE_COLORS[content.state];
+    const colors = palette[content.state] ?? BADGE_TONES.grey;
     body = [
       `<g clip-path="url(#r${id})">`,
       `<rect width="${lab.width}" height="${HEIGHT}" fill="${RAISED}"/>`,
@@ -185,7 +205,7 @@ export interface BadgeDeps {
   attribute?: (handle: string, address: string) => Promise<Attribution>;
 }
 
-const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
+export const short = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 
 /** What the badge for this handle (and optional contract) says. */
 export async function getBadgeContent(
@@ -292,54 +312,59 @@ export interface BadgeHandlerDeps extends BadgeDeps {
   rateLimit?: (key: string) => Promise<{ ok: boolean }>;
 }
 
-type Ctx = { params: Promise<{ file: string }> };
+export type BadgeRouteContext = { params: Promise<{ file: string }> };
+
+/** The `?style=` a badge request asks for. */
+export function badgeStyle(url: URL): BadgeStyle {
+  return url.searchParams.get('style') === 'plain' ? 'plain' : 'flat';
+}
+
+/** False when the caller is over the `v1Read` limit, which all badges share. */
+export async function badgeAllowed(
+  req: Request,
+  limit: NonNullable<BadgeHandlerDeps['rateLimit']> = (key) =>
+    rateLimit(key, LIMITS.v1Read, WINDOW_MS),
+): Promise<boolean> {
+  const { ok } = await limit(`v1:badge:${clientIp(req.headers)}`).catch(() => ({ ok: true }));
+  return ok;
+}
+
+/** Serves a rendered badge: a 200 image, or a 304. `unavailable` is never cached. */
+export function badgeResponse(req: Request, svg: string, state: string): Response {
+  const cache = state === 'unavailable' ? 'no-store' : BADGE_CACHE_CONTROL;
+  const etag = `W/"${createHash('sha1').update(svg).digest('hex')}"`;
+  const headers: Record<string, string> = {
+    'Content-Type': 'image/svg+xml; charset=utf-8',
+    'Cache-Control': cache,
+    ETag: etag,
+    'X-Signet-Badge-State': state,
+    'X-Content-Type-Options': 'nosniff',
+    // An SVG opened directly runs no script and loads nothing.
+    'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Expose-Headers': 'ETag, X-Signet-Badge-State',
+  };
+  if (cache !== 'no-store' && matchIfNoneMatch(req.headers.get('If-None-Match'), etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+  return new Response(req.method === 'HEAD' ? null : svg, { status: 200, headers });
+}
 
 /** The route's handler. Every answer is a 200 badge, or a 304. */
 export function badgeHandler(deps: BadgeHandlerDeps = {}) {
-  return async (req: Request, ctx: Ctx): Promise<Response> => {
+  return async (req: Request, ctx: BadgeRouteContext): Promise<Response> => {
     const url = new URL(req.url);
-    const style: BadgeStyle = url.searchParams.get('style') === 'plain' ? 'plain' : 'flat';
     const network = deps.network ?? STELLAR_NETWORK;
-    const limit = deps.rateLimit ?? ((key: string) => rateLimit(key, LIMITS.v1Read, WINDOW_MS));
-
-    let content: BadgeContent;
-    let cache = BADGE_CACHE_CONTROL;
-    const allowed = await limit(`v1:badge:${clientIp(req.headers)}`).catch(() => ({ ok: true }));
     const handle = handleFromFile((await ctx.params).file);
-    if (!allowed.ok) {
-      // Over the limit is still an image: grey, and not cached.
-      content = {
-        state: 'unavailable',
-        message: 'status unavailable',
-        network,
-        title: `Signet: status unavailable on ${network}`,
-      };
-      cache = 'no-store';
-    } else {
-      content = await getBadgeContent(
-        handle ?? '',
-        { contract: url.searchParams.get('contract') },
-        deps,
-      );
-      if (content.state === 'unavailable') cache = 'no-store';
-    }
-
-    const svg = renderBadge(content, style);
-    const etag = `W/"${createHash('sha1').update(svg).digest('hex')}"`;
-    const headers: Record<string, string> = {
-      'Content-Type': 'image/svg+xml; charset=utf-8',
-      'Cache-Control': cache,
-      ETag: etag,
-      'X-Signet-Badge-State': content.state,
-      'X-Content-Type-Options': 'nosniff',
-      // An SVG opened directly runs no script and loads nothing.
-      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Expose-Headers': 'ETag, X-Signet-Badge-State',
-    };
-    if (cache !== 'no-store' && matchIfNoneMatch(req.headers.get('If-None-Match'), etag)) {
-      return new Response(null, { status: 304, headers });
-    }
-    return new Response(req.method === 'HEAD' ? null : svg, { status: 200, headers });
+    // Over the limit is still an image: grey, and not cached.
+    const content: BadgeContent = (await badgeAllowed(req, deps.rateLimit))
+      ? await getBadgeContent(handle ?? '', { contract: url.searchParams.get('contract') }, deps)
+      : {
+          state: 'unavailable',
+          message: 'status unavailable',
+          network,
+          title: `Signet: status unavailable on ${network}`,
+        };
+    return badgeResponse(req, renderBadge(content, badgeStyle(url)), content.state);
   };
 }

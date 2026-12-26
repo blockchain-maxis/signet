@@ -5,6 +5,26 @@
  */
 
 export interface paths {
+    "/badge/contract/{address}.svg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Contract source badge
+         * @description A self-contained SVG badge that says how a contract's live code was checked, from signed attestations only. source-rebuilt: a signed SEP-58 rebuild matched. build-attested: a signed SEP-55 GitHub build attestation matched. source-submitted: source submitted separately was rebuilt and matched. mismatch: a signed check found the code does not match its source; it wins over every other result. unverified: no signed match or mismatch, no such contract, or not a contract ID. unavailable: Signet could not check (grey). Apart from mismatch, the strongest method wins, in the order listed. Unsigned reports never change the badge. Always 200 image/svg+xml so an embed never breaks; the state is in X-Signet-Badge-State. Matching source shows where the code came from, not that it is safe.
+         */
+        get: operations["getContractBadge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/badge/{handle}.svg": {
         parameters: {
             query?: never;
@@ -37,6 +57,26 @@ export interface paths {
          * @description Public chain data, without an attribution gate or registry fallback. The address mapping is short-lived: public, max-age=300, s-maxage=3600. Missing contracts return no_contract; a contract without an embedded interface returns no_embedded_spec.
          */
         get: operations["getContractSpec"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Evidence for a grant applicant handle and claimed contracts
+         * @description Objective facts per claimed contract (deployer attribution, verification summary, 30-day activity, and closed-set flags) with no score, rank, or pass/fail judgement. Served no-store.
+         */
+        get: operations["getEvidence"];
         put?: never;
         post?: never;
         delete?: never;
@@ -317,6 +357,26 @@ export interface paths {
          * @description Read an immutable embedded specification directly by its hash. Public caching for one year with immutable; a missing code entry returns no_wasm.
          */
         get: operations["getSpecByHash"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verify/{wasmHash}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who verified the code behind a WASM hash
+         * @description Signed verification records and upgrade checks for one WASM hash. Only signed records decide status, and a signed Mismatch wins over Verified. With no verification source configured the answer is unverified with the reason registry_not_configured. When an on-chain source cannot be read, a 503, never an 'unverified' that reads as checked. Not cached.
+         */
+        get: operations["getVerification"];
         put?: never;
         post?: never;
         delete?: never;
@@ -698,6 +758,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getContractBadge: {
+        parameters: {
+            query?: {
+                /** @description flat (colour by state, the default) or plain (one colour family). */
+                style?: "flat" | "plain";
+                /** @description The network the contract is on. Defaults to this deployment's network, the only one it can read: any other value renders unavailable. */
+                network?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A C... contract ID. Anything else renders unverified and is never echoed. */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The badge, in every state. */
+            200: {
+                headers: {
+                    /** @description public, max-age=300; no-store for unavailable. */
+                    "Cache-Control"?: string;
+                    /** @description Weak validator of the SVG. */
+                    ETag?: string;
+                    /** @description The state the badge shows. */
+                    "X-Signet-Badge-State"?: "source-rebuilt" | "build-attested" | "source-submitted" | "mismatch" | "unverified" | "unavailable";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": string;
+                };
+            };
+            /** @description Not modified (If-None-Match matched the ETag). */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getBadge: {
         parameters: {
             query?: {
@@ -828,6 +929,78 @@ export interface operations {
             };
         };
     };
+    getEvidence: {
+        parameters: {
+            query: {
+                handle: string;
+                /** @description Comma-separated list of 1 to 20 C… Soroban contract IDs. */
+                contracts: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Evidence facts for each requested contract. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            contracts: Record<string, never>[];
+                            /** Format: date-time */
+                            generatedAt: string;
+                            handle: string;
+                            network: string;
+                            wallets: {
+                                address: string;
+                                source: string;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Invalid handle or contract ID list (or more than 20 contracts). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Handle is not bound. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Handle lookup is unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     getHealth: {
         parameters: {
             query?: never;
@@ -848,6 +1021,8 @@ export interface operations {
                             /** @constant */
                             apiVersion: "1";
                             checks: {
+                                /** @enum {string} */
+                                attestationRegistry?: "up" | "down" | "skipped";
                                 /** @enum {string} */
                                 db: "up" | "down" | "skipped";
                                 /** @enum {string} */
@@ -1817,6 +1992,82 @@ export interface operations {
                 };
             };
             /** @description A standard v1 error. Missing contracts and embedded specs have distinct details.reason. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getVerification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                wasmHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed records and the status they add up to. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            attestations: Record<string, never>[];
+                            failedVerifiers: Record<string, never>[];
+                            queriedVerifiers: Record<string, never>[];
+                            registry: {
+                                contractId: string;
+                                network: string;
+                            } | null;
+                            /** @constant */
+                            schemaVersion: "1.0";
+                            /** @enum {string} */
+                            status: "verified" | "mismatched" | "unverified";
+                            unverifiedReasons: string[];
+                            updatedAt: string | null;
+                            upgradeChecks: Record<string, never>[];
+                            wasmHash: string;
+                        };
+                    };
+                };
+            };
+            /** @description Not a 64-character hexadecimal WASM hash. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal server error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The on-chain verification source could not be read. */
             503: {
                 headers: {
                     [name: string]: unknown;

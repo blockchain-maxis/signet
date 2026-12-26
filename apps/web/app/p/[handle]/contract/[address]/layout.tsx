@@ -14,6 +14,8 @@ import { TabFocus } from './tab-focus';
 
 import type { Metadata } from 'next';
 import { formatDate } from '@/lib/format-date';
+import { renderTimingReport } from '@/lib/server/timing';
+import { after } from 'next/server';
 
 // Rendered per request. The root layout reads request headers for the CSP
 // nonce, so no route can be statically pre-rendered anyway, and attribution
@@ -85,6 +87,7 @@ export default async function ContractLayout({
   params: Promise<{ handle: string; address: string }>;
   children: React.ReactNode;
 }) {
+  after(renderTimingReport('/p/[handle]/contract/[address]'));
   const { handle, address } = await params;
   if (handle.toLowerCase() !== handle && isValidHandle(handle.toLowerCase())) {
     const reqHeaders = await headers();

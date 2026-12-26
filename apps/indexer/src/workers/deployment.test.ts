@@ -384,7 +384,7 @@ function executableReader(result: ContractExecutableInfo | null | Error): {
   };
 }
 
-test('a WASM executable is stored with its hash and opens the version history', async () => {
+test('a WASM executable is stored with its hash and opens the version history with the deploy transaction and the deployer', async () => {
   const wallets = [{ ...WALLET_A }];
   const { store, contracts, wasmVersions } = memoryStore(wallets);
   const { horizon } = horizonPages([[createContractOp('hash-wasm', 'tok-1')]]);
@@ -410,8 +410,19 @@ test('a WASM executable is stored with its hash and opens the version history', 
   assert.equal(created.executableType, 'wasm');
   assert.ok(created.wasmHashCheckedAt, 'a successful read is stamped as checked');
   assert.deepEqual(wasmVersions, [
-    { contractId: CONTRACT_ONE, wasmHash: REGISTRY_WASM_HASH, observedLedger: 4887004 },
+    {
+      contractId: CONTRACT_ONE,
+      wasmHash: REGISTRY_WASM_HASH,
+      observedLedger: 4887004,
+      upgradeTxHash: 'hash-wasm',
+      upgradeLedger: 4887004,
+      upgradedBy: WALLET_A.pubkey,
+      attribution: 'deploy',
+    },
   ]);
+  // The same transaction and account the Contract row records.
+  assert.equal(wasmVersions[0]!.upgradeTxHash, created.deployTxHash);
+  assert.equal(wasmVersions[0]!.upgradedBy, created.deployerPubkey);
   assert.equal(result.contractsFound, 1);
 });
 
@@ -1086,10 +1097,6 @@ test("recorded: the walk over the deployer's first operations asks for its creat
 
 test(
   "recorded: the deployer's create-contract (V2) operation becomes a Contract row",
-  {
-    // Follow-up: #1099.
-    todo: 'Horizon sends no result_meta_xdr, so the worker has nowhere to read the new address from (#1099)',
-  },
   async () => {
     const { firstPage, end, tx, wallet } = walkToTheStartOfTheDeployer();
     // Nothing is added to the transaction here: it is what Horizon returned.
@@ -1114,6 +1121,49 @@ test(
     );
   },
 );
+
+// ── create-contract without result_meta_xdr (#1099) ──────────────────────────
+
+async function runWithoutMeta(op: Record<string, unknown>) {
+  const { store, contracts } = memoryStore([{ ...WALLET_A }]);
+  const { horizon } = horizonPages([[op as ReturnType<typeof createContractOp>]]);
+  horizon.transactions = (() => ({
+    transaction: () => ({
+      call: async () => ({ ledger_attr: 2, created_at: '2026-01-01T00:00:00Z' }),
+    }),
+  })) as unknown as Horizon.Server['transactions'];
+  const result = await runDeploymentWorker(horizon, CONFIG, store);
+  return { result, contracts };
+}
+
+const DERIVABLE = {
+  address: 'GC6IQQHUT4BXZYCJEM4AOKFD6ASWSXCEDXYPVA5NFKXSGOSRJX72KJMC',
+  salt: '6212150992010835172806754701593361986417776031363998269113285758751941138413',
+};
+
+test('without meta, a failed create-contract records nothing', async () => {
+  const { contracts } = await runWithoutMeta({
+    ...createContractOp('h-failed', 'tok-1'),
+    ...DERIVABLE,
+    transaction_successful: false,
+  });
+  assert.equal(contracts.size, 0);
+});
+
+test('without meta, an asset contract or a malformed salt records nothing', async () => {
+  for (const fields of [
+    { address: '', salt: '' },
+    { ...DERIVABLE, salt: 'not-a-number' },
+    { ...DERIVABLE, salt: (1n << 256n).toString() },
+  ]) {
+    const { contracts } = await runWithoutMeta({
+      ...createContractOp('h-none', 'tok-1'),
+      ...fields,
+      transaction_successful: true,
+    });
+    assert.equal(contracts.size, 0);
+  }
+});
 
 // ── transient tx fetch failure stops walk and resumes (#962) ─────────────────
 

@@ -57,7 +57,7 @@ pnpm stack:down   # stop the stack
 Synthetic demo profiles are not seeded into fresh databases. To seed a real on-chain claim into your local database:
 
 1. Deploy any contract to testnet with the `stellar` CLI.
-2. Claim a handle at `/claim` on testnet.
+2. Claim a handle on testnet, from the landing page's claim section (`/#claim`).
 3. Run:
    ```bash
    pnpm dev:seed --handle <your-handle>
@@ -89,6 +89,20 @@ is merged.** Prefer scoping to the package you changed for a faster loop.
 | Build | `pnpm build` | `pnpm --filter @signet/web build` | `cargo build --release --locked --manifest-path sandbox/Cargo.toml` |
 | Format check | `make check-fmt` | — | `cargo fmt --all --check --manifest-path sandbox/Cargo.toml` |
 
+The middle column works for any workspace package. The Signet Verify packages
+have their own tests:
+
+```bash
+pnpm --filter @signet/verifier test                     # the verifier (apps/verifier)
+pnpm --filter @signet/attestation-registry-client test  # the attestation registry's generated TS client
+```
+
+**Preview deployments** run the read-only `@remote` Playwright subset via
+`.github/workflows/preview-e2e.yml` whenever Vercel posts a successful `Preview`
+deployment status. To run the same read-only checks locally against any deployed
+URL (skipping the local `webServer` and `globalSetup`), pass `E2E_BASE_URL`:
+`E2E_BASE_URL=https://signet-web-pearl.vercel.app pnpm --filter @signet/web exec playwright test --grep @remote`.
+
 Those `pnpm` commands only cover the TypeScript workspace. **The CLI (`cli/`,
 Go), the sandbox simulator (`sandbox/`, Rust) and the Soroban contracts
 (`packages/contracts`, Rust) have their own CI jobs.** The root
@@ -115,7 +129,9 @@ cargo test --locked --manifest-path sandbox/Cargo.toml
 ```
 
 **Soroban contracts** (`packages/contracts`) have a separate CI job — run it
-locally when you touch Rust. From the repo root:
+locally when you touch Rust. The directory is one Cargo workspace with two
+crates, `identity-registry` and `attestation-registry`, so each command below
+covers both. From the repo root:
 
 ```bash
 make check-fmt-contracts   # cargo fmt --all --check
@@ -128,13 +144,55 @@ Each target skips with a one-line notice when `cargo` is missing, and they are
 folded into `make check-fmt` / `lint` / `test` / `build`. The same commands run
 directly from `packages/contracts`.
 
-`cargo test` rewrites the snapshots under `identity-registry/test_snapshots/`.
-Commit what changed, and delete the snapshot of a test you removed: the CI job
-fails when the directory differs from the commit after the tests have run.
+`cargo test` rewrites the snapshots under `identity-registry/test_snapshots/` and
+`attestation-registry/test_snapshots/`. Commit what changed, and delete the
+snapshot of a test you removed: the "Snapshots match what is committed" step of
+the `soroban contract tests` job fails when either directory differs from the
+commit after the tests have run.
+
+### Changing the attestation registry
+
+The registry's interface is generated into two committed places:
+`packages/contracts/attestation-registry/spec.json` and the TypeScript client in
+`packages/attestation-registry-client/`. After any change to the contract's
+interface, its doc comments (they are part of the spec) or its reason codes:
+
+```bash
+# 1. Rebuild the wasm (needs stellar-cli 25.2.0, the version CI pins).
+make contracts-build
+# 2. Regenerate spec.json and the client from it.
+node scripts/generate-attestation-bindings.mjs
+# 3. Check the reason codes still agree across reasons.json, the TS table and REASONS.md.
+node scripts/check-attestation-reasons.mjs
+```
+
+Then commit `spec.json`, the client and the snapshots together with the
+contract change. Each step skipped fails CI in a named place:
+
+| Skipped | Fails |
+|---------|-------|
+| The regenerate, or committing `spec.json` and the client | "Attestation registry bindings match the contract" in `soroban contract tests` (it runs the script with `--check`) |
+| Committing the rewritten snapshots | "Snapshots match what is committed" in `soroban contract tests` |
+| Keeping `reasons.json`, `packages/types/src/attestation-reasons.ts` and `REASONS.md` in step | "Check attestation reason-code sync" in `docs links · env · scripts` |
+| Staying under the size budget | "Wasm size budget" in `soroban contract tests` |
+
+### Integration tests against Postgres
+
+The indexer's integration tests run only against a migrated Postgres, named by
+`INDEXER_TEST_DATABASE_URL`; without it they are skipped. See
+[`docs/INDEXER.md` §8](docs/INDEXER.md#8-tests):
+
+```bash
+pnpm db:deploy   # migrate the database DATABASE_URL names
+INDEXER_TEST_DATABASE_URL=postgresql://… pnpm --filter @signet/indexer test:integration
+```
+
+In CI they run in the `e2e linked flow (Postgres)` job, step "Indexer
+integration tests (migrated Postgres)", against the job's own Postgres service.
 
 ### Bumping a budget
 
-- **Wasm size budget**: CI enforces a wasm size budget (20 KB for `identity_registry`). If a size increase is expected and justified, bump `BUDGET_BYTES` in `.github/workflows/ci.yml` in the same PR and explain why.
+- **Wasm size budget**: CI enforces a wasm size budget per contract (20 KB for `identity_registry`, 32 KB for `signet_attestation_registry`), in the "Wasm size budget" step of `.github/workflows/ci.yml`. If a size increase is expected and justified, bump that contract's budget (the second argument to `check_wasm`) in the same PR and explain why.
 - **Route JS budget**: CI enforces a first-load JS budget on the contract page via `scripts/check-route-budgets.mjs` (#661). A route's budget is its measured gzip first-load JS plus 10%; if a route legitimately grows, bump its byte budget in `scripts/check-route-budgets.mjs` in the same PR and explain why. Prefer splitting heavy client code so each tab only loads what it renders.
 - **Accessibility budget / violations**: Automated accessibility checks (#659) run via Playwright in `apps/web/e2e/a11y.spec.ts`. Accepted exceptions must be listed by rule id in the known-violations allowlist in `apps/web/e2e/a11y.ts`, each citing the issue tracking its fix. That list must not grow without review.
 
@@ -193,6 +251,10 @@ When opening or categorising issues and PRs, use the appropriate `area:` label:
 - `area: visualiser`: Contract diagram package (`packages/visualiser`) and interactive diagram components.
 - `area: api`: Public REST API `/api/v1` (`apps/web/app/api/v1`) and its OpenAPI 3.1 specification.
 - `area: docs-gen`: Shared spec reader (`packages/spec`) and generated contract documentation/client stubs.
+- `area: verifier`: Signet Verify's verifier (`apps/verifier`, see its [README](apps/verifier/README.md)) and the attestation flow it drives.
+- `area: contract`: The Soroban contracts (`packages/contracts`: the identity and attestation registries) and the attestation registry's generated client (`packages/attestation-registry-client`).
+- `area: indexer`: The indexer (`apps/indexer`) and the database schema it writes (`packages/db`).
+- `area: infra`: CI workflows (`.github/`), deployment, Docker images and the repo scripts (`scripts/`).
 
 ## API surfaces
 
@@ -208,8 +270,8 @@ Signet uses [Conventional Commits](https://www.conventionalcommits.org/) with an
 ```
 
 - **type** — `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `perf`, `ci`
-- **scope** — `web`, `indexer`, `contract`, `sdk`, `infra`, `cli`, `sandbox`, `visualiser`, `api`, `spec` (omit for repo-wide
-  changes)
+- **scope** — `web`, `indexer`, `contract`, `sdk`, `infra`, `cli`, `sandbox`, `visualiser`, `api`, `spec`, `verifier` (omit
+  for repo-wide changes)
 
 Examples:
 

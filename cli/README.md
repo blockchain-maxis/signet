@@ -320,6 +320,18 @@ latest ledger; the old fork stays until removed. Saved calls live in
 `signet.dev.toml`, not the cache, so they carry over. A fork another process
 has open shows as `in use` and is not removed.
 
+### `signet sandbox upgrade-check`
+
+```sh
+signet sandbox upgrade-check <address> --wasm new.wasm [--recent 50] [--archive [--ledger N]] [--scan-ledgers N] [--config signet.dev.toml] [--fail-on breaking,spec,layout] [--report r.json] [--junit j.xml] [-o upgrade.json [--source-repo URL --commit SHA]]
+```
+
+Replays the contract's newest real transactions on the deployed code and on
+`new.wasm`, and compares their interfaces and storage layouts, with no crate,
+no `cargo` and no `signet.dev.toml` (#1195). The output and exit codes are
+`signet dev --ci`'s; `-o` writes a version 2 repro bundle and prints its
+`bundleHash`. See [`docs/SANDBOX.md`](../docs/SANDBOX.md#signet-sandbox-upgrade-check).
+
 ### `signet visualise`
 
 ```sh
