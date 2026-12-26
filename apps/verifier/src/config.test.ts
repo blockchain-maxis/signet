@@ -21,6 +21,8 @@ test('the defaults: testnet both ways, one rebuild at a time, dry-run', () => {
   assert.equal(config.concurrency, 1);
   assert.equal(config.rebuildTimeoutMs, 900_000);
   assert.equal(config.workDir, path.join(os.tmpdir(), 'signet-verifier'));
+  assert.equal(config.archiveDir, path.join(os.tmpdir(), 'signet-verifier', 'archives'));
+  assert.equal(config.maxArchiveBytes, 50 * 1024 * 1024);
   assert.equal(config.logLevel, 'info');
   assert.equal(config.databaseUrl, null);
   assert.equal(config.indexerFeedIntervalMs, null);

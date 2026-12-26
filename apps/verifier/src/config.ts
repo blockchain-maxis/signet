@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Keypair, StrKey, type FeeBumpTransaction, type Transaction } from '@stellar/stellar-sdk';
 import { isValidHandle, normalizeNetwork, type Network } from '@signet/types';
 import { assertNetworkUrls } from './network-guard.js';
+import { DEFAULT_MAX_ARCHIVE_BYTES } from './source/archive.js';
 
 /**
  * The verifier's configuration, read once at startup.
@@ -44,6 +45,10 @@ export interface VerifierConfig {
   concurrency: number;
   rebuildTimeoutMs: number;
   workDir: string;
+  /** Source archives by hash, `<sha256>.tar.gz` or `.tar` (#1149). */
+  archiveDir: string;
+  /** Largest source archive downloaded. */
+  maxArchiveBytes: number;
   logLevel: LogLevel;
   /** `VERIFIER_SUBMIT_TOKEN`; null turns `POST /submissions` off. */
   submitToken: string | null;
@@ -199,6 +204,8 @@ export function loadConfig(env: Env = process.env): VerifierConfig {
     indexerFeedIntervalMs = 600_000;
   }
 
+  const workDir = read(env, 'VERIFIER_WORK_DIR') ?? path.join(os.tmpdir(), 'signet-verifier');
+
   return {
     sourceNetwork,
     sourceRpcUrl,
@@ -210,7 +217,11 @@ export function loadConfig(env: Env = process.env): VerifierConfig {
     handle,
     concurrency: intEnv(env, 'VERIFIER_CONCURRENCY', 1, { min: 1, max: 8 }),
     rebuildTimeoutMs: intEnv(env, 'VERIFIER_REBUILD_TIMEOUT_MS', 900_000, { min: 60_000 }),
-    workDir: read(env, 'VERIFIER_WORK_DIR') ?? path.join(os.tmpdir(), 'signet-verifier'),
+    workDir,
+    archiveDir: read(env, 'VERIFIER_ARCHIVE_DIR') ?? path.join(workDir, 'archives'),
+    maxArchiveBytes: intEnv(env, 'VERIFIER_MAX_ARCHIVE_BYTES', DEFAULT_MAX_ARCHIVE_BYTES, {
+      min: 1,
+    }),
     logLevel,
     submitToken,
     databaseUrl,

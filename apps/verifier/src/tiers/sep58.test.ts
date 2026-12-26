@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, test } from 'node:test';
 
+import { SOURCE_SLUGS, SourceError } from '../source/archive.ts';
 import { configureFakeEngine, fakeEngineLog, installFakeEngine } from './fake-engine.ts';
 import {
   buildArgv,
@@ -309,6 +310,22 @@ test('a build past the timeout is killed by name and is build_timed_out', async 
   const name = build[build.indexOf('--name') + 1];
   assert.deepEqual(log.at(-1)?.args, ['kill', name]);
   assert.equal(cleanedUp, 1);
+});
+
+test("a source that is refused keeps the source's own slug", async () => {
+  for (const slug of Object.values(SOURCE_SLUGS)) {
+    const out = await rebuildSep58(
+      DEPLOYED,
+      meta(),
+      config({
+        fetchSource: async () => {
+          throw new SourceError(slug, 'refused');
+        },
+      }),
+    );
+    assert.equal(out.verdict === 'Unreproducible' && out.slug, slug);
+    assert.equal(out.evidence.stderrTail, 'refused');
+  }
 });
 
 test('a source that will not fetch or verify is source_unavailable', async () => {
