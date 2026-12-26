@@ -58,12 +58,24 @@ empty value counts as unset.
 | `VERIFIER_CONCURRENCY`        | `1`                                   | Rebuilds run at once, 1–8.                                                                        |
 | `VERIFIER_REBUILD_TIMEOUT_MS` | `900000`                              | Longest one rebuild may take, at least `60000`.                                                   |
 | `VERIFIER_WORK_DIR`           | `<os tmpdir>/signet-verifier`         | Where sources are checked out and built.                                                          |
+| `VERIFIER_ARCHIVE_DIR`        | `<VERIFIER_WORK_DIR>/archives`        | Source archives by hash. Looked in first; downloads are kept here.                                |
+| `VERIFIER_MAX_ARCHIVE_BYTES`  | `52428800`                            | Largest source archive downloaded, in bytes.                                                      |
 | `VERIFIER_LOG_LEVEL`          | `info`                                | `debug`, `info`, `warn` or `error`.                                                               |
 | `VERIFIER_DRY_RUN`            | `false`                               | `true` runs dry even with a secret and a registry id.                                             |
 | `VERIFIER_SUBMIT_TOKEN`       | empty                                 | Turns on `POST /submissions` (out-of-band intake) with this bearer token, at least 32 characters. |
 
 `dryRun` is true when `VERIFIER_DRY_RUN=true`, when there is no secret, or when
 there is no registry id.
+
+## Source archives
+
+A SEP-58 wasm names its source by `source_sha256`, with or without a
+`source_uri`. The verifier looks for `<sha256>.tar.gz`, then `<sha256>.tar`, in
+`VERIFIER_ARCHIVE_DIR`, and otherwise downloads an `https:` URI and keeps the
+file if its hash matches. stellar-cli names its archives the same way, so
+its files can be copied in, which is the only way to supply a source that has no
+URI. The download and unpacking limits are in
+[`src/source/archive.ts`](src/source/archive.ts). `.zip` is not supported.
 
 ## Registration
 

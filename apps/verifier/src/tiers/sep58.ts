@@ -8,8 +8,8 @@
  *
  *   1. Missing `bldimg` and `source_sha256` is `Unreproducible`, "no SEP-58
  *      meta"; only one of them is "meta incomplete".
- *   2. The source comes from the `fetchSource` hook (#1149), which checks it
- *      against `source_sha256` and unpacks it.
+ *   2. The source comes from the `fetchSource` hook (`archiveSource`, #1149),
+ *      which checks it against `source_sha256` and unpacks it.
  *   3. The toolchain is the image's own: `<engine> run --rm --entrypoint
  *      rustup <bldimg> default`, first field.
  *   4. The build is one argv array, never a shell string:
@@ -63,6 +63,7 @@ import {
   type AllowlistDeps,
   type BuildPlanCheckResult,
 } from '../build/allowlist.js';
+import { SOURCE_SLUGS, SourceError } from '../source/archive.js';
 
 /** SEP-58 meta as #1141's reader returns it. */
 export interface Sep58Meta {
@@ -101,7 +102,9 @@ export const SEP58_SLUGS = {
   imageNotAllowed: 'build_image_not_allowed',
   argumentsNotAllowed: 'build_arguments_not_allowed',
   imageUnavailable: 'build_image_unavailable',
-  sourceUnavailable: 'source_unavailable',
+  sourceUnavailable: SOURCE_SLUGS.unavailable,
+  sourceHashDiffers: SOURCE_SLUGS.hashDiffers,
+  archiveUnsafeOrUnsupported: SOURCE_SLUGS.unsafeOrUnsupported,
   buildFailed: 'build_failed',
   buildTimedOut: 'build_timed_out',
   rebuiltHashDiffers: 'rebuilt_hash_differs',
@@ -455,7 +458,7 @@ export async function rebuildSep58(
   } catch (err) {
     return {
       verdict: 'Unreproducible',
-      slug: SEP58_SLUGS.sourceUnavailable,
+      slug: err instanceof SourceError ? err.slug : SEP58_SLUGS.sourceUnavailable,
       evidence: { ...evidence, stderrTail: tail(err instanceof Error ? err.message : String(err)) },
     };
   }
