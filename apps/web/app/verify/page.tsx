@@ -75,11 +75,11 @@ export default async function VerifyPastePage({ searchParams }: { searchParams: 
               autoFocus={errorMessage !== null}
               aria-invalid={errorMessage ? true : undefined}
               aria-describedby={errorMessage ? 'verify-error' : undefined}
-              className="flex-1 rounded border border-[#3a3632] bg-[#141210] px-4 py-3 font-mono text-sm text-[#f5f2ed]"
+              className="min-w-0 flex-1 rounded border border-[#3a3632] bg-[#141210] px-4 py-3 font-mono text-sm text-[#f5f2ed]"
             />
             <button
               type="submit"
-              className="rounded bg-[#f5f2ed] px-5 py-3 text-sm font-medium text-[#0a0908]"
+              className="min-h-11 rounded bg-[#f5f2ed] px-5 py-3 text-sm font-medium text-[#0a0908]"
             >
               Check
             </button>
@@ -88,7 +88,10 @@ export default async function VerifyPastePage({ searchParams }: { searchParams: 
             <p id="verify-error" role="alert" className="text-sm text-[#f59e0b]">
               {errorMessage}{' '}
               {boundHandle ? (
-                <Link href={`/p/${boundHandle}`} className="underline">
+                <Link
+                  href={`/p/${boundHandle}`}
+                  className="inline-flex min-h-11 min-w-11 items-center underline"
+                >
                   View @{boundHandle}
                 </Link>
               ) : null}
@@ -102,7 +105,10 @@ export default async function VerifyPastePage({ searchParams }: { searchParams: 
             <ul className="space-y-1">
               {VERIFY_EXAMPLES.map((ex) => (
                 <li key={ex.value}>
-                  <Link href={`/verify/${ex.value}`} className="underline font-mono text-xs">
+                  <Link
+                    href={`/verify/${ex.value}`}
+                    className="inline-flex min-h-11 items-center font-mono text-xs underline"
+                  >
                     {ex.label}
                   </Link>
                 </li>

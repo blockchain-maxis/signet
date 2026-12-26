@@ -9,7 +9,7 @@ export function SelfCheck({ steps }: { steps: SelfCheckStep[] }) {
 
   return (
     <details className="border border-[#26231d] p-6" data-testid="self-check">
-      <summary className="min-h-11 cursor-pointer text-sm text-[#f5f2ed] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b]">
+      <summary className="cursor-pointer py-3 text-sm text-[#f5f2ed] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b]">
         Check this yourself
       </summary>
       <ol className="mt-4 list-inside list-decimal space-y-6 text-sm text-[#c8c2b9]">
@@ -24,7 +24,7 @@ export function SelfCheck({ steps }: { steps: SelfCheckStep[] }) {
                 >
                   {command}
                 </code>
-                <CopyCommand command={command} />
+                <CopyCommand command={command} className="min-h-11 min-w-11 justify-center" />
               </div>
             ))}
             {step.facts.length > 0 && (
