@@ -83,9 +83,9 @@ export function createRegistryReader(
   async function resolveChunk(chunk: string[]): Promise<(string | null)[]> {
     if (!batchUnavailable) {
       try {
-        const raw = (await read('resolve_batch', [
-          nativeToScVal(chunk, { type: 'string' }),
-        ])) as (string | null)[];
+        const raw = (await read('resolve_batch', [nativeToScVal(chunk, { type: 'string' })])) as (
+          string | null
+        )[];
         return raw.map((r) => (typeof r === 'string' ? r : null));
       } catch (err) {
         batchUnavailable = true;
@@ -123,6 +123,34 @@ export function createRegistryReader(
         logger.warn({ error: String(err) }, 'registryRead.countFailed');
         return null;
       }
+    },
+  };
+}
+
+/** A verifier's registration, from the *attestation* registry (#1219). */
+export interface VerifierReader {
+  getVerifier(
+    address: string,
+  ): Promise<{ handle: string; registeredLedger: number; suspended: boolean } | null>;
+}
+
+export function createVerifierReader(
+  server: rpc.Server,
+  contractId: string,
+  network: string,
+): VerifierReader {
+  return {
+    async getVerifier(address) {
+      const info = (await simulateRead(server, contractId, passphraseFor(network), 'get_verifier', [
+        nativeToScVal(address, { type: 'address' }),
+      ])) as { handle: string; registered_ledger: number; suspended: boolean } | null;
+      return info
+        ? {
+            handle: info.handle,
+            registeredLedger: info.registered_ledger,
+            suspended: info.suspended,
+          }
+        : null;
     },
   };
 }

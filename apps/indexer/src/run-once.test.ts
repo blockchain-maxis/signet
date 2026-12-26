@@ -30,6 +30,7 @@ function fakeWorkers(failing: string[] = []) {
     };
   const workers: TickWorkers = {
     attestation: worker('attestation', { eventsDecoded: 0 }),
+    verification: worker('verification', { verificationEventsDecoded: 0 }),
     deployment: worker('deployment', {
       highestLedger: 0,
       walletsScanned: 0,
@@ -56,7 +57,7 @@ test('one-shot: all workers ok exits 0 and refreshes liveness', async () => {
     },
   });
   assert.equal(code, 0);
-  assert.equal(ran.length, 5);
+  assert.equal(ran.length, 6);
   assert.equal(alive, 1);
   assert.deepEqual(state, { acquired: 1, released: 1 });
 });

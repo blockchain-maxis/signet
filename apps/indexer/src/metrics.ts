@@ -29,6 +29,10 @@ export interface TickMetrics {
 const SUMMARY_COUNTS = {
   walletsScanned: ['wallets_scanned', 'Wallets the deployment worker scanned.'],
   eventsDecoded: ['events_decoded', 'Registry events the attestation worker decoded.'],
+  verificationEventsDecoded: [
+    'verification_events_decoded',
+    'Attestation registry events the verification worker decoded.',
+  ],
   contractsFound: ['contracts_found', 'New contract deployments found.'],
   walletsStopped: ['wallets_stopped', 'Wallets whose scan stopped early.'],
   opsUpserted: ['ops_upserted', 'Operation rows written.'],

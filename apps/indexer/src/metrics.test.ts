@@ -14,6 +14,7 @@ function clock(startMs = 1_760_000_000_000) {
 function workers(metrics: IndexerMetrics, failOperations: boolean): TickWorkers {
   return {
     attestation: async () => ({ eventsDecoded: 2 }),
+    verification: async () => ({ verificationEventsDecoded: 1 }),
     deployment: async () => ({
       highestLedger: 5_000,
       walletsScanned: 3,

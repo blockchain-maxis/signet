@@ -12,6 +12,8 @@ export interface IndexerConfig {
   runOnce: boolean;
   /** Identity Registry contract id (C…). Empty until the contract is deployed. */
   registryContractId: string;
+  /** Attestation registry contract id (C…). Empty turns the verification worker off. */
+  attestationRegistryId: string;
   /**
    * On first run (no cursor), how many ledgers back to begin reading events.
    * Default is deliberately inside the public RPC's observed practical span
@@ -100,6 +102,8 @@ export function loadConfig(): IndexerConfig {
       process.env.INDEXER_REGISTRY_CONTRACT_ID ??
       process.env.NEXT_PUBLIC_IDENTITY_REGISTRY_ID ??
       '',
+    attestationRegistryId:
+      process.env.INDEXER_ATTESTATION_REGISTRY_ID || process.env.ATTESTATION_REGISTRY_ID || '',
     eventWindowLedgers: intEnv('INDEXER_EVENT_WINDOW_LEDGERS', 8_000, { min: 1 }),
     operationsRetentionDays: intEnv('INDEXER_OPERATIONS_RETENTION_DAYS', 90, { min: 0 }),
     snapshotsRetentionDays: intEnv('INDEXER_SNAPSHOTS_RETENTION_DAYS', 30, { min: 0 }),

@@ -8,6 +8,7 @@ import { createHorizonServer, sleep } from './stellar.js';
 import { createSorobanRpcServer } from './soroban-rpc.js';
 import { createContractExecutableReader } from './contract-executable.js';
 import { runDeploymentWorker } from './workers/deployment.js';
+import { runVerificationWorker, type VerificationStore } from './workers/verification.js';
 import { runActivityWorker } from './workers/activity.js';
 import { runAttestationWorker } from './workers/attestation.js';
 import { runOperationsWorker } from './workers/operations.js';
@@ -73,6 +74,8 @@ async function tick(
   // them are in `runTick`. This only binds each one to its clients and store.
   const summary = await runTick({
     attestation: () => runAttestationWorker(soroban, config),
+    verification: () =>
+      runVerificationWorker(soroban, config, prisma as unknown as VerificationStore),
     deployment: () =>
       runDeploymentWorker(horizon, config, prisma, createContractExecutableReader(soroban)),
     activity: () => runActivityWorker(prisma, config),
@@ -121,6 +124,7 @@ async function main(): Promise<void> {
       horizon: config.horizonUrl,
       rpc: config.rpcUrl,
       registry: config.registryContractId || '(unset)',
+      attestationRegistry: config.attestationRegistryId || '(unset)',
       interval: config.tickIntervalMs,
     },
     'indexer.starting',

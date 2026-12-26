@@ -88,6 +88,13 @@ export type {
   AttestationVerdict,
 } from './attestation-reasons.ts';
 
+// How the methods and verdicts are stored in the database.
+export {
+  attestationMethodFromDb,
+  attestationVariantToDb,
+  attestationVerdictFromDb,
+} from './attestation-enums.ts';
+
 // Attestation registry error codes (mirrored from its contract's Error enum).
 export { ATTESTATION_ERROR_MESSAGES } from './attestation-errors.ts';
 
