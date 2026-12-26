@@ -86,7 +86,7 @@ test('deployed by the applicant names the bound wallet', () => {
   const row = buildEvidenceRow(contract(), 'aquawolf');
   assert.equal(row.deployed, 'Deployed by a wallet bound to @aquawolf (GDEPLOYE...AAAAAA).');
   assert.equal(row.verification.href, `/verify/${A}`);
-  assert.equal(row.verification.text, 'Source rebuilt and matched, signed by 2 verifiers.');
+  assert.equal(row.verification.text, 'Source rebuilt and matched. 2 signed results on record.');
   assert.equal(row.activity, '14 distinct callers and 120 invocations in the last 30 days.');
   assert.deepEqual(row.notes, []);
 });
@@ -168,7 +168,7 @@ test('verification states are words, with no verdict on the applicant', () => {
   );
   assert.equal(
     text({ status: 'verified', signedCount: 1 }),
-    'Source rebuilt and matched, signed by 1 verifier.',
+    'Source rebuilt and matched. 1 signed result on record.',
   );
 });
 

@@ -129,8 +129,9 @@ function deployedText(contract: EvidenceContract, handle: string): string {
 function verificationText(contract: EvidenceContract): string {
   const v = contract.verification;
   if (!v) return 'Source not checked yet.';
-  const by = `${v.signedCount} verifier${v.signedCount === 1 ? '' : 's'}`;
-  if (v.status === 'verified') return `Source rebuilt and matched, signed by ${by}.`;
+  // The count is of every signed result, so it cannot say how many of them matched.
+  const signed = `${v.signedCount} signed result${v.signedCount === 1 ? '' : 's'}`;
+  if (v.status === 'verified') return `Source rebuilt and matched. ${signed} on record.`;
   if (v.status === 'mismatched')
     return 'A verifier found the source does not rebuild to this code.';
   return 'No verifier has matched the source yet.';
