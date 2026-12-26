@@ -46,7 +46,7 @@ export default function ApiOverviewPage() {
       </h1>
       <p className="mt-6 max-w-[600px] text-[15px] leading-[1.7] text-[#8a8779]">
         Signet&apos;s public API is read-only and versioned: every endpoint answers a GET with JSON
-        (one returns an SVG badge), and v1 only ever changes by adding things. It is what{' '}
+        (two return an SVG badge), and v1 only ever changes by adding things. It is what{' '}
         <code>@signet/sdk</code> reads.
       </p>
 

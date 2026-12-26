@@ -5,6 +5,26 @@
  */
 
 export interface paths {
+    "/badge/contract/{address}.svg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Contract source badge
+         * @description A self-contained SVG badge that says how a contract's live code was checked, from signed attestations only. source-rebuilt: a signed SEP-58 rebuild matched. build-attested: a signed SEP-55 GitHub build attestation matched. source-submitted: source submitted separately was rebuilt and matched. mismatch: a signed check found the code does not match its source; it wins over every other result. unverified: no signed match or mismatch, no such contract, or not a contract ID. unavailable: Signet could not check (grey). Apart from mismatch, the strongest method wins, in the order listed. Unsigned reports never change the badge. Always 200 image/svg+xml so an embed never breaks; the state is in X-Signet-Badge-State. Matching source shows where the code came from, not that it is safe.
+         */
+        get: operations["getContractBadge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/badge/{handle}.svg": {
         parameters: {
             query?: never;
@@ -738,6 +758,47 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getContractBadge: {
+        parameters: {
+            query?: {
+                /** @description flat (colour by state, the default) or plain (one colour family). */
+                style?: "flat" | "plain";
+                /** @description The network the contract is on. Defaults to this deployment's network, the only one it can read: any other value renders unavailable. */
+                network?: string;
+            };
+            header?: never;
+            path: {
+                /** @description A C... contract ID. Anything else renders unverified and is never echoed. */
+                address: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The badge, in every state. */
+            200: {
+                headers: {
+                    /** @description public, max-age=300; no-store for unavailable. */
+                    "Cache-Control"?: string;
+                    /** @description Weak validator of the SVG. */
+                    ETag?: string;
+                    /** @description The state the badge shows. */
+                    "X-Signet-Badge-State"?: "source-rebuilt" | "build-attested" | "source-submitted" | "mismatch" | "unverified" | "unavailable";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/svg+xml": string;
+                };
+            };
+            /** @description Not modified (If-None-Match matched the ETag). */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getBadge: {
         parameters: {
             query?: {

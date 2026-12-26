@@ -8,7 +8,10 @@ import { paths } from './openapi.ts';
 const ROUTES_DIR = join(dirname(fileURLToPath(import.meta.url)), '../../../app/api/v1');
 
 /** Routes whose public path is not the folder path with `[x]` written as `{x}`. */
-const RENAMED: Record<string, string> = { '/badge/[file]': '/badge/{handle}.svg' };
+const RENAMED: Record<string, string> = {
+  '/badge/[file]': '/badge/{handle}.svg',
+  '/badge/contract/[file]': '/badge/contract/{address}.svg',
+};
 
 function toOpenApiPath(folder: string): string {
   return RENAMED[folder] ?? folder.replace(/\[([^\]]+)\]/g, '{$1}');
