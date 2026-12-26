@@ -30,6 +30,7 @@ function fakeWorkers(failing: string[] = []) {
     };
   const workers: TickWorkers = {
     attestation: worker('attestation', { eventsDecoded: 0 }),
+    verification: worker('verification', { verificationEventsDecoded: 0 }),
     deployment: worker('deployment', {
       highestLedger: 0,
       walletsScanned: 0,
