@@ -218,6 +218,27 @@ test('a truncated stream ends early and says so', async () => {
   assert.equal(it.truncated, true);
 });
 
+test('listVerifierAttestations and iterateVerifierAttestations read a verifier\'s record', async () => {
+  const verifier = { address: WALLET, handle: 'alice', registeredLedger: 7, suspended: true };
+  const body = (ledgers: number[], nextCursor: string | null) => ({
+    body: { data: ledgers.map((ledger) => ({ ledger })), meta: { nextCursor, verifier } },
+  });
+  const { client, urls } = routes({
+    '/api/v1/verifiers/alice/attestations?limit=2': body([9, 8], 'more'),
+    '/api/v1/verifiers/alice/attestations?limit=2&cursor=more': body([7], null),
+  });
+
+  const first = await client.listVerifierAttestations('alice', { limit: 2 });
+  assert.deepEqual(first.meta, { nextCursor: 'more', verifier });
+
+  const ledgers: number[] = [];
+  const it = client.iterateVerifierAttestations('alice', { pageSize: 2 });
+  for await (const attestation of it) ledgers.push(attestation.ledger);
+  assert.deepEqual(ledgers, [9, 8, 7]);
+  assert.equal(it.truncated, false);
+  assert.equal(urls.length, 3);
+});
+
 test('an empty list iterates nothing, not truncated', async () => {
   const { client } = routes({ '/api/v1/profiles/alice/contracts': page([], null) });
   const it = client.iterateContracts('alice');
