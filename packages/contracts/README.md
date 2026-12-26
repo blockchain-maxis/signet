@@ -75,11 +75,19 @@ Three layers, in the `contracts` CI job's `cargo test` run:
   tests measuring instructions, memory, read/write entries, read/write bytes, and event
   bytes for each entry point against a committed baseline (`identity-registry/cost_baseline.json`).
   The test allows a small tolerance (5% for CPU instructions and memory; 0% for entries).
-  To rewrite the baseline on purpose, run:
+  The attestation registry has its own (`attestation-registry/src/cost_test.rs` and
+  `attestation-registry/cost_baseline.json`), with the largest records and fullest
+  index it allows, and the size of each return value as one more metric.
+  To rewrite both baselines on purpose, run:
 
   ```bash
   UPDATE_GOLDEN=1 cargo test --manifest-path packages/contracts/Cargo.toml
   ```
+
+  Add `-p identity-registry` or `-p signet-attestation-registry` for one of them.
+  Commit the new baseline with the change that moved it, and say in the PR why it
+  moved. If the attestation registry's costs went up, update its
+  [Resource limits](./attestation-registry/README.md#resource-limits) table too.
 
 `proptest` is a dev-dependency, so none of this reaches the deployment wasm.
 

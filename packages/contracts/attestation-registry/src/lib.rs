@@ -37,8 +37,10 @@ const MAX_BUILD_IMAGE_LEN: u32 = 256;
 /// Maximum number of distinct verifiers in one wasm hash's index. Each holds at
 /// most one entry per [`Method`], which bounds what `get` reads.
 const MAX_VERIFIERS_PER_HASH: u32 = 16;
-/// Maximum page size of `list` and `list_verifiers`.
-const MAX_PAGE: u32 = 10;
+/// Maximum page size of `list` and `list_verifiers`. Seven of the largest
+/// records are the most that stay under half of what a transaction may return
+/// (the README's "Resource limits").
+const MAX_PAGE: u32 = 7;
 /// Maximum number of verifiers suspended at once. The set lives in instance
 /// storage, which every call loads, so it has to stay small.
 const MAX_SUSPENDED: u32 = 64;
@@ -860,5 +862,6 @@ fn without_suspended(
     kept
 }
 
+mod cost_test;
 mod property_test;
 mod test;

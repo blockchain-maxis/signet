@@ -10,7 +10,8 @@
 import { readFileSync } from 'node:fs';
 
 export const DEFAULT_FOOTPRINT_BATCH_SIZE = 40;
-export const VERIFIER_PAGE_SIZE = 10;
+/** The registry's `MAX_PAGE`. */
+export const VERIFIER_PAGE_SIZE = 7;
 
 export function buildAttestationKeyDescriptors(input) {
   const keys = [{ variant: 'Instance', args: [] }];
