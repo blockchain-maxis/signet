@@ -70,6 +70,9 @@ export default async function VerifyPastePage({ searchParams }: { searchParams: 
               type="text"
               defaultValue={raw}
               placeholder="C… or 64-hex hash or explorer URL"
+              // Focus reads the field's name and the error it is described by, so the
+              // error is announced on a full page load, where an alert is not.
+              autoFocus={errorMessage !== null}
               aria-invalid={errorMessage ? true : undefined}
               aria-describedby={errorMessage ? 'verify-error' : undefined}
               className="flex-1 rounded border border-[#3a3632] bg-[#141210] px-4 py-3 font-mono text-sm text-[#f5f2ed]"

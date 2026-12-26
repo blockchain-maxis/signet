@@ -120,7 +120,7 @@ export default async function EvidencePage({ searchParams }: { searchParams: Sea
             defaultValue={handleRaw}
             autoComplete="off"
             spellCheck={false}
-            className="min-h-11 border border-[#1f1d19] bg-[#0e0d0b] px-4 py-2 text-[14px] text-[#f5f4ee] focus:border-[#8b1a1a] focus:outline-none"
+            className="min-h-11 border border-[#1f1d19] bg-[#0e0d0b] px-4 py-2 text-[14px] text-[#f5f4ee] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b]"
             style={MONO}
           />
           <label
@@ -137,7 +137,7 @@ export default async function EvidencePage({ searchParams }: { searchParams: Sea
             defaultValue={contractsRaw}
             aria-describedby="contracts-hint"
             spellCheck={false}
-            className="border border-[#1f1d19] bg-[#0e0d0b] px-4 py-2 text-[14px] text-[#f5f4ee] focus:border-[#8b1a1a] focus:outline-none"
+            className="border border-[#1f1d19] bg-[#0e0d0b] px-4 py-2 text-[14px] text-[#f5f4ee] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b]"
             style={MONO}
           />
           <p id="contracts-hint" className="text-[12px] text-[#8a8779]">

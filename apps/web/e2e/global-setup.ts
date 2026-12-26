@@ -1,6 +1,7 @@
 import { seedContractFixture } from './fixtures/contracts';
 import { seedDocsRegistryFixture } from './fixtures/docs-registry';
 import { seedGroupedFixture } from './fixtures/grouped';
+import { seedVerdictFixture } from './fixtures/verdict';
 import { seedDocsFailureFixture, startMockRpc } from './fixtures/docs-failures';
 
 /**
@@ -17,5 +18,6 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   await seedDocsFailureFixture();
   await seedDocsRegistryFixture();
   await seedGroupedFixture();
+  await seedVerdictFixture();
   return startMockRpc();
 }

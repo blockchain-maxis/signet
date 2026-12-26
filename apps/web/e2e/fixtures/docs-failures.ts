@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import { Address, SorobanDataBuilder, StrKey, xdr } from '@stellar/stellar-sdk';
+import { attestationRegistryAnswer, MOCK_ATTESTATION_REGISTRY_ID, verifierWallet } from './verdict';
 
 /**
  * Fixtures and a mock Soroban RPC for the docs failure-state e2e (#470).
@@ -137,32 +138,46 @@ function answerFor(keyXdr: string): Answer {
   return { status: 200, entries: [] };
 }
 
-/**
- * The handle a `simulateTransaction` asks the registry to `resolve`, or null
- * when the transaction is anything else.
- */
-function resolvedHandle(txXdr: unknown): string | null {
+/** The contract call a `simulateTransaction` makes, or null when it is anything else. */
+function contractCall(
+  txXdr: unknown,
+): { contract: string; name: string; args: xdr.ScVal[] } | null {
   if (typeof txXdr !== 'string') return null;
   try {
     const op = xdr.TransactionEnvelope.fromXDR(txXdr, 'base64').v1().tx().operations()[0];
     const call = op?.body().invokeHostFunctionOp().hostFunction().invokeContract();
-    if (!call || call.functionName().toString() !== 'resolve') return null;
-    return call.args()[0]?.str().toString() ?? null;
+    if (!call) return null;
+    return {
+      contract: Address.fromScAddress(call.contractAddress()).toString(),
+      name: call.functionName().toString(),
+      args: call.args(),
+    };
   } catch {
     return null;
   }
 }
 
 /**
- * A successful simulation returning `None`. With `archived`, it also reports
- * an archived entry to restore, which `rpc.Api.isSimulationRestore` detects.
+ * A successful simulation, returning `None` unless the call is one a fixture
+ * answers. For the archived handle it also reports an entry to restore, which
+ * `rpc.Api.isSimulationRestore` detects.
  */
-function simulation(archived: boolean): Record<string, unknown> {
+function simulation(txXdr: unknown): Record<string, unknown> {
+  const call = contractCall(txXdr);
+  let value: xdr.ScVal | null = null;
+  let archived = false;
+  if (call?.contract === MOCK_ATTESTATION_REGISTRY_ID) {
+    value = attestationRegistryAnswer(call.name, call.args);
+  } else if (call?.name === 'resolve') {
+    const handle = call.args[0]?.str().toString() ?? '';
+    archived = handle === ARCHIVED_HANDLE;
+    value = verifierWallet(handle);
+  }
   const data = new SorobanDataBuilder().build().toXDR('base64');
   return {
     transactionData: data,
     minResourceFee: '100',
-    results: [{ auth: [], xdr: xdr.ScVal.scvVoid().toXDR('base64') }],
+    results: [{ auth: [], xdr: (value ?? xdr.ScVal.scvVoid()).toXDR('base64') }],
     ...(archived ? { restorePreamble: { transactionData: data, minResourceFee: '100' } } : {}),
     latestLedger: 1_000_001,
   };
@@ -183,9 +198,10 @@ export async function startMockRpc(): Promise<() => Promise<void>> {
         };
         id = rpc.id ?? 1;
         if (rpc.method === 'simulateTransaction') {
-          const archived = resolvedHandle(rpc.params?.transaction) === ARCHIVED_HANDLE;
           res.writeHead(200, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ jsonrpc: '2.0', id, result: simulation(archived) }));
+          res.end(
+            JSON.stringify({ jsonrpc: '2.0', id, result: simulation(rpc.params?.transaction) }),
+          );
           return;
         }
         if (rpc.method !== 'getLedgerEntries') {

@@ -113,7 +113,9 @@ export function SignatureList({ payload }: { payload: VerifySignaturePayload }) 
               </td>
               <td className="px-3 py-3">
                 <span className="block">{row.signedAt}</span>
-                {row.tx.url ? (
+                {row.tx === null ? (
+                  <span className="block text-[#8a8779]">Signing transaction not indexed</span>
+                ) : row.tx.url ? (
                   <a
                     href={row.tx.url}
                     target="_blank"

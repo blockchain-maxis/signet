@@ -1,5 +1,7 @@
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 import { MOCK_REGISTRY_ID, mockRpcUrl } from './e2e/fixtures/docs-failures';
+import { MOCK_ATTESTATION_REGISTRY_ID } from './e2e/fixtures/verdict';
 
 /**
  * E2E config. Excluded from `tsc`/`pnpm test` so the gates don't require
@@ -68,6 +70,8 @@ export default defineConfig({
             // per-IP contract page budget (#462) would throttle the contract-page specs.
             // The limit itself is covered by rate-limit.spec.ts and its unit test.
             SIGNET_CONTRACT_PAGE_RATE_LIMIT_PER_MIN: '100000',
+            // `/upgrade/{hash}` reads its reports from here.
+            SIGNET_UPGRADE_REPORTS_DIR: join(process.cwd(), 'e2e/fixtures/upgrade'),
             ...(process.env.DATABASE_URL ? { DATABASE_URL: process.env.DATABASE_URL } : {}),
             // With a database the contract pages resolve interfaces over RPC. Point
             // them at the mock `globalSetup` starts (#470) so the docs failure
@@ -76,7 +80,11 @@ export default defineConfig({
             // answers only for the archived-profile fixture (#896).
             // Not set for the testnet spec, which needs the real endpoint.
             ...(process.env.DATABASE_URL && !process.env.SIGNET_TESTNET_E2E
-              ? { SOROBAN_RPC_URL: mockRpcUrl(), REGISTRY_CONTRACT_ID: MOCK_REGISTRY_ID }
+              ? {
+                  SOROBAN_RPC_URL: mockRpcUrl(),
+                  REGISTRY_CONTRACT_ID: MOCK_REGISTRY_ID,
+                  ATTESTATION_REGISTRY_ID: MOCK_ATTESTATION_REGISTRY_ID,
+                }
               : {}),
             // The opt-in testnet spec (e2e/testnet-claim.spec.ts) needs the server's
             // chain fallback pointed at the registry it claims on. These are
