@@ -21,8 +21,9 @@ const HIT_TTL_MS = 60_000;
 const EMPTY_TTL_MS = 15_000;
 const VERIFIERS_TTL_MS = 5 * 60_000;
 const MAX_ENTRIES = 500;
-const VERIFIER_PAGE = 10;
-const MAX_VERIFIER_PAGES = 20;
+/** The registry's `MAX_PAGE`. */
+const VERIFIER_PAGE = 7;
+const MAX_VERIFIER_PAGES = 29;
 const MAX_EVENT_PAGES = 15;
 const EVENTS_TIMEOUT_MS = 2_000;
 

@@ -32,7 +32,7 @@ export const ATTESTATION_ERROR_MESSAGES: Readonly<Record<number, string | undefi
   // TooManyVerifiers
   10: 'This wasm hash already has attestations from 16 verifiers, the most it can hold.',
   // PageTooLarge
-  11: 'The page is too large: ask for at most 10 entries at a time.',
+  11: 'The page is too large: ask for at most 7 entries at a time.',
   // AttestationNotFound
   12: 'This verifier has no attestation to revoke for this wasm hash and method.',
   // VerifierSuspended

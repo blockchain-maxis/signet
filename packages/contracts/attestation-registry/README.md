@@ -103,7 +103,7 @@ codes are append-only: a deployed contract keeps its numbering forever.
 | 8    | `InvalidReason`               | The reason code must be 0 for Verified and Passed, and non-zero for every other verdict.                             |
 | 9    | `FieldTooLong`                | A field is too long: a handle can have at most 32 bytes, and a source URI or build image at most 256.                |
 | 10   | `TooManyVerifiers`            | This wasm hash already has attestations from 16 verifiers, the most it can hold.                                     |
-| 11   | `PageTooLarge`                | The page is too large: ask for at most 10 entries at a time.                                                         |
+| 11   | `PageTooLarge`                | The page is too large: ask for at most 7 entries at a time.                                                          |
 | 12   | `AttestationNotFound`         | This verifier has no attestation to revoke for this wasm hash and method.                                            |
 | 13   | `VerifierSuspended`           | This verifier is suspended, so it cannot register or attest until the admin lifts the suspension.                    |
 | 14   | `AlreadySuspended`            | This verifier is already suspended.                                                                                  |
@@ -115,6 +115,57 @@ TypeScript callers get the same messages from
 [`scripts/check-contract-errors.mjs`](../../../scripts/check-contract-errors.mjs)
 fails in CI when the enum, that file and this table differ, or when an existing
 code changes.
+
+## Resource limits
+
+One wasm hash can hold 64 records: 16 verifiers with one record for each of the
+four methods. The worst case of each resource, with every field at its maximum
+length, against the network's limit for one transaction:
+
+| Limit                           | Per transaction | Worst case | Call                                             | Headroom      |
+| ------------------------------- | --------------- | ---------- | ------------------------------------------------ | ------------- |
+| Return value and events (bytes) | 16,384          | **67,788** | `get`, 64 records                                | **4.1× over** |
+|                                 |                 | 7,432      | `list`, 7 records                                | 2.2×          |
+|                                 |                 | 1,044      | `attest`, overwrite                              | 15×           |
+| Ledger entries in the footprint | 400             | 67         | `get`, 64 records                                | 6×            |
+| Memory (bytes)                  | 41,943,040      | 2,537,188  | `attest`, overwrite                              | 16×           |
+| Write bytes                     | 132,096         | 7,160      | `attest`, 64th entry                             | 18×           |
+| Instructions                    | 400,000,000     | 15,770,369 | `get`, 64 records, 63 suspended verifiers        | 25×           |
+| Write entries                   | 200             | 5          | `register_verifier`                              | 40×           |
+| Disk read entries               | 200             | 0          | none reads from disk unless an entry is archived | —             |
+| Disk read bytes                 | 200,000         | 0          | same                                             | —             |
+
+**A submitted `get` fails once a hash has more than about 15 of the largest
+records.** The network counts a call's return value together with its events
+([`InvokeHostFunctionOpFrame.cpp`](https://github.com/stellar/stellar-core/blob/master/src/transactions/InvokeHostFunctionOpFrame.cpp)),
+and each of those records is about 1,060 bytes. So:
+
+- **Reading by simulation**, as the website does, is not held to this limit,
+  only to instructions and memory. `get` works there at the full cap.
+- **In a transaction**, for example to extend records, call `list` instead. Its
+  page is capped at 7 records for this reason.
+- **From another contract**, `get` is not limited by it either. Only what the
+  outermost call returns is counted.
+
+The worst cases are measured by [`src/cost_test.rs`](./src/cost_test.rs) on the
+release wasm, on 2026-12-26. To measure again, from `packages/contracts`:
+
+```bash
+stellar contract build
+cargo test -p signet-attestation-registry wasm_costs -- --ignored --nocapture
+```
+
+`cargo test` compares the same calls with `cost_baseline.json`. It runs the
+contract natively, so its instruction and memory figures are lower than these.
+
+The limits were read from testnet and mainnet on the same day, and are the same
+on both (stellar-cli 25.2.0):
+
+```bash
+stellar network settings --network testnet --output json-formatted
+stellar network settings --rpc-url <mainnet RPC> \
+  --network-passphrase 'Public Global Stellar Network ; September 2015' --output json-formatted
+```
 
 ## Storage lifetime
 
