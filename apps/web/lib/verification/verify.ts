@@ -92,7 +92,7 @@ function mapVerdictStatus(
   return 'unverified';
 }
 
-function mapReason(code: number): { code: number; slug: string; text: string } | null {
+export function mapReason(code: number): { code: number; slug: string; text: string } | null {
   if (!code) return null;
   const found = reasonByCode(code);
   if (found) return { code, slug: found.slug, text: found.text };

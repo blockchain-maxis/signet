@@ -523,6 +523,71 @@ export const schemas: Record<string, OpenApiSchema> = {
     additionalProperties: false,
   },
 
+  VerifierAttestation: {
+    type: 'object',
+    description:
+      'One verdict a verifier signed. It is current while supersededAt and revokedAt are null.',
+    required: [
+      'wasmHash',
+      'method',
+      'result',
+      'reason',
+      'sourceUri',
+      'sourceSha256',
+      'buildImage',
+      'ledger',
+      'tx',
+      'createdAt',
+      'supersededAt',
+      'revokedAt',
+      'revokeTx',
+    ],
+    properties: {
+      wasmHash: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+      method: {
+        type: 'string',
+        enum: ['Sep58Rebuild', 'Sep55Attestation', 'OutOfBand', 'UpgradeCheck'],
+      },
+      result: {
+        type: 'string',
+        enum: ['Verified', 'Mismatch', 'Unreproducible', 'Error', 'Passed', 'Failed'],
+      },
+      reason: {
+        type: ['object', 'null'],
+        description: 'Why the verdict is not Verified or Passed, otherwise null.',
+        required: ['code', 'slug', 'text'],
+        properties: {
+          code: { type: 'integer' },
+          slug: { type: 'string' },
+          text: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
+      sourceUri: { type: 'string' },
+      sourceSha256: { type: ['string', 'null'] },
+      buildImage: { type: ['string', 'null'] },
+      ledger: { type: 'integer' },
+      tx: {
+        type: ['string', 'null'],
+        description:
+          'The transaction that carries the signature. Null for a record read back from contract state.',
+      },
+      createdAt: { type: 'string', format: 'date-time', description: 'When it was signed.' },
+      supersededAt: {
+        type: ['string', 'null'],
+        format: 'date-time',
+        description: 'When the verifier signed a newer verdict for the same code and method.',
+      },
+      revokedAt: {
+        type: ['string', 'null'],
+        format: 'date-time',
+        description: 'When the verifier withdrew it.',
+      },
+      revokeTx: { type: ['string', 'null'], description: 'The transaction that withdrew it.' },
+    },
+    additionalProperties: false,
+  },
+
   SuccessEnvelope: {
     type: 'object',
     required: ['data'],
@@ -803,6 +868,113 @@ export const paths: Record<string, OpenApiPathItem> = {
         },
         '503': {
           description: 'The on-chain verification source could not be read.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+      },
+    },
+  },
+  '/verifiers/{handle}/attestations': {
+    get: {
+      operationId: 'getVerifierAttestations',
+      summary: 'Everything a verifier has signed',
+      description:
+        "A verifier's whole record on the attestation registry, newest first: one row per signed verdict, including the ones it replaced (supersededAt) or withdrew (revokedAt), and those of a suspended verifier. meta.verifier is read live from the registry and cached for 5 minutes. A handle that is not a registered verifier is a 404 with details.reason not_a_verifier. Without a database, or when a registry cannot be read, a 503, never an empty list.",
+      tags: ['Verification'],
+      parameters: [
+        {
+          name: 'handle',
+          in: 'path',
+          required: true,
+          description: "The verifier's handle (case-insensitive).",
+          schema: { type: 'string', pattern: '^[a-z0-9_-]{1,32}$' },
+        },
+        {
+          name: 'cursor',
+          in: 'query',
+          required: false,
+          description: 'Opaque pagination cursor from meta.nextCursor.',
+          schema: { type: 'string' },
+        },
+        {
+          name: 'limit',
+          in: 'query',
+          required: false,
+          description: 'Number of attestations to return (default 25, max 100).',
+          schema: { type: 'integer', minimum: 1, maximum: 100, default: 25 },
+        },
+      ],
+      responses: {
+        '200': {
+          description: 'One page of signed verdicts.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['data', 'meta'],
+                properties: {
+                  data: {
+                    type: 'array',
+                    items: { $ref: '#/components/schemas/VerifierAttestation' },
+                  },
+                  meta: {
+                    type: 'object',
+                    required: ['nextCursor', 'verifier'],
+                    properties: {
+                      nextCursor: {
+                        type: ['string', 'null'],
+                        description: 'Opaque cursor for the next page, or null.',
+                      },
+                      verifier: {
+                        type: 'object',
+                        required: ['address', 'handle', 'registeredLedger', 'suspended'],
+                        properties: {
+                          address: { type: 'string', pattern: '^[GC][A-Z2-7]{55}$' },
+                          handle: { type: 'string' },
+                          registeredLedger: { type: 'integer' },
+                          suspended: {
+                            type: 'boolean',
+                            description: "Whether the registry's admin has suspended it.",
+                          },
+                        },
+                        additionalProperties: false,
+                      },
+                    },
+                    additionalProperties: false,
+                  },
+                },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+        '400': {
+          description: 'Invalid handle or pagination parameters.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '404': {
+          description: 'Not a registered verifier.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '429': {
+          description: 'Rate limit exceeded.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '500': {
+          description: 'Internal server error.',
+          content: {
+            'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+          },
+        },
+        '503': {
+          description: 'No database or registry on this deployment, or one could not be read.',
           content: {
             'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
           },

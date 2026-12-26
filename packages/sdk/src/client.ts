@@ -522,6 +522,20 @@ export class SignetClient {
   }
 
   /**
+   * One page of everything a verifier has signed, newest first
+   * (`GET /api/v1/verifiers/{handle}/attestations`). Verdicts it replaced or
+   * withdrew are included, marked by `supersededAt` and `revokedAt`.
+   * `meta.verifier` says who it is and whether it is suspended. A handle that
+   * is not a verifier rejects with `not_found`.
+   */
+  async listVerifierAttestations(
+    handle: Handle,
+    options: PageOptions = {},
+  ): Promise<Page<V1Schemas['VerifierAttestation'], V1Meta<'getVerifierAttestations'>>> {
+    return this.page(`/verifiers/${encodeURIComponent(handle)}/attestations`, options);
+  }
+
+  /**
    * The whole reverse lookup (`GET /api/v1/lookup/{address}`): the handle,
    * how the wallet was linked (`source`) and whether it is primary. `handle`
    * is null for a wallet linked to nothing.
@@ -563,6 +577,20 @@ export class SignetClient {
   ): PageIterator<V1Schemas['Operation']> {
     return new PageIterator((cursor) =>
       this.listOperations(handle, { cursor, limit: options.pageSize, signal: options.signal }),
+    );
+  }
+
+  /** Everything a verifier has signed, as `iterateContracts` does for contracts. */
+  iterateVerifierAttestations(
+    handle: Handle,
+    options: { pageSize?: number; signal?: AbortSignal } = {},
+  ): PageIterator<V1Schemas['VerifierAttestation']> {
+    return new PageIterator((cursor) =>
+      this.listVerifierAttestations(handle, {
+        cursor,
+        limit: options.pageSize,
+        signal: options.signal,
+      }),
     );
   }
 
