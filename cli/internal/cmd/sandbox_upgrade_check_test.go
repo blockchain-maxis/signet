@@ -206,6 +206,41 @@ func TestSandboxUpgradeCheckIsCleanForTheDeployedCode(t *testing.T) {
 	}
 }
 
+func TestSandboxUpgradeCheckPrefetchesTheThreeRealTransactionFootprints(t *testing.T) {
+	e, contract := upgradeCheckEnv(t)
+	run := upgradeCheck(t, e, contract, "counter_v1", "--verbose")
+	if run.code != exitcode.OK || run.result.Real != 3 {
+		t.Fatalf("three recorded real transactions should replay: exit %d, real %d\n%s", run.code, run.result.Real, run.stderr)
+	}
+	if !strings.Contains(run.stderr, "real-transaction footprint keys; ") ||
+		!strings.Contains(run.stderr, "real-transaction replays needed a fetch") {
+		t.Fatalf("verbose output does not report prefetched keys and replay fetches:\n%s", run.stderr)
+	}
+
+	e.rpc.mu.Lock()
+	methods := append([]string(nil), e.rpc.methods...)
+	batches := append([][]string(nil), e.rpc.batches...)
+	e.rpc.mu.Unlock()
+	lastTransaction := -1
+	for i, method := range methods {
+		if method == "getTransaction" {
+			lastTransaction = i
+		}
+	}
+	if lastTransaction < 0 {
+		t.Fatal("the recorded real transactions were not collected")
+	}
+	afterCollection := 0
+	for _, method := range methods[lastTransaction+1:] {
+		if method == "getLedgerEntries" {
+			afterCollection++
+		}
+	}
+	if afterCollection != 1 {
+		t.Fatalf("after transaction collection, getLedgerEntries ran %d times; want one footprint batch and no replay fetches (all batches: %v)", afterCollection, batches)
+	}
+}
+
 // The flags are read before anything touches the network or the simulator.
 func TestSandboxUpgradeCheckRefusesBadFlags(t *testing.T) {
 	isolateConfigDir(t)

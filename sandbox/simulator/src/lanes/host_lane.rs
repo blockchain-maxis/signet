@@ -17,13 +17,14 @@ use soroban_env_host::e2e_invoke::{RecordingInvocationAuthMode, RecordingInvocat
 use soroban_env_host::storage::{EntryWithLiveUntil, SnapshotSource};
 use soroban_env_host::xdr::{
     AccountId, ConfigSettingId, ContractCodeEntry, ContractCodeEntryExt, ContractDataDurability,
-    ContractDataEntry, ContractEvent, ContractEventBody, DiagnosticEvent, ContractExecutable, ContractId,
+    ContractDataEntry, ContractEvent, ContractEventBody, ContractExecutable, ContractId, DiagnosticEvent,
     ExtensionPoint, FeeBumpTransactionInnerTx, Hash, HostFunction, InvokeContractArgs, LedgerEntry,
     LedgerEntryData, LedgerEntryExt, LedgerKey, LedgerKeyAccount, LedgerKeyConfigSetting,
     LedgerKeyContractCode, LedgerKeyContractData, Limited, Limits, MuxedAccount, OperationBody,
     ReadXdr, ScAddress, ScContractInstance, ScEnvMetaEntry, ScError, ScErrorCode, ScErrorType, ScMap, ScMapEntry,
     ScSpecEntry, ScSymbol, ScVal, SorobanAuthorizationEntry, SorobanAuthorizedFunction,
-    SorobanCredentials, SorobanTransactionData, StringM, TransactionEnvelope, TransactionMeta,
+    SorobanCredentials, SorobanTransactionData, StringM, TransactionEnvelope, TransactionExt,
+    TransactionMeta,
     WriteXdr,
 };
 use soroban_env_host::{HostError, LedgerInfo};
@@ -607,6 +608,24 @@ impl Lane for HostLane {
             "fee_bump": fee_bump,
             "operation_count": operations.len(),
         });
+        let transaction_data = match &envelope {
+            TransactionEnvelope::TxV0(_) => None,
+            TransactionEnvelope::Tx(v1) => match &v1.tx.ext {
+                TransactionExt::V0 => None,
+                TransactionExt::V1(data) => Some(data),
+            },
+            TransactionEnvelope::TxFeeBump(bump) => {
+                let FeeBumpTransactionInnerTx::Tx(inner) = &bump.tx.inner_tx;
+                match &inner.tx.ext {
+                    TransactionExt::V0 => None,
+                    TransactionExt::V1(data) => Some(data),
+                }
+            }
+        };
+        if let Some(data) = transaction_data {
+            out["transaction_data_xdr"] =
+                json!(base64(&encode(data, "SorobanTransactionData")?));
+        }
         // A Soroban transaction carries exactly one operation.
         let invoke = match operations.as_slice() {
             [op] => match &op.body {

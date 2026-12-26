@@ -34,6 +34,13 @@ type Fetcher struct {
 	drifted map[string]uint32 // key -> lastModifiedLedgerSeq
 }
 
+// Prefetch stores the requested keys, including keys RPC says are absent.
+// GetLedgerEntries splits the request into its 200-key pages.
+func (f *Fetcher) Prefetch(keys []string) error {
+	_, err := f.Fetch(keys)
+	return err
+}
+
 // Drift is what a run read that changed on-chain after the fork ledger.
 type Drift struct {
 	ForkLedger uint32 `json:"forkLedger"`

@@ -255,8 +255,10 @@ it did on-chain is listed apart, as `low-fidelity (not counted)`. A failed
 build says which build is still active. `--verbose` prints every difference
 of every replay (a storage table with before and after, the events, the auth
 tree, the resource deltas) and the time by phase: install, swap, the A runs,
-the B runs, and the diffs. On a terminal the marks are coloured and `--clear`
-clears the screen before each cycle; piped, the output is plain and
+the B runs, and the diffs. It also reports how many real-transaction footprint
+keys were prefetched and how many real-transaction replays still needed a
+fetch. On a terminal the marks are coloured and `--clear` clears the screen
+before each cycle; piped, the output is plain and
 append-only.
 
 A depends only on the fork and the call, so it is run once and reused: a
@@ -384,7 +386,12 @@ ways, each counted in the startup line:
 
 A transaction found more than once is replayed once, and the newest
 `recent_transactions` are kept. Transactions are cached in the fork, so a
-second session reads them without RPC.
+second session reads them without RPC. Before the first replay, the simulator
+decodes the kept transactions' SorobanTransactionData and their read-only and
+read-write footprints are fetched together at the fork's pinned ledger, in
+200-key RPC pages. Keys absent from RPC are saved as absent in the fork too.
+`signet sandbox upgrade-check --verbose` prints the same prefetch and
+replay-fetch counts as `signet dev --verbose`.
 
 ```text
 3 real transactions to replay (ledgers 4778014–4899013): found 3 by events; 1 no longer retrievable; 1 skipped

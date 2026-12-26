@@ -47,6 +47,8 @@ type devSession struct {
 	events *devui.Events
 	// real are the contract's recent real transactions as replays (#636).
 	real []dev.Replay
+	fetcher        *fork.Fetcher
+	prefetchedKeys int
 	// view is how cycles print (#637).
 	view dev.RenderOptions
 	// timings receives --timings=json's lines (#638); nil without it.
@@ -111,8 +113,9 @@ func openDevSession(ctx context.Context, deps Deps, network rpc.Network, client 
 	if err != nil {
 		return nil, err
 	}
-	s := &devSession{cache: cache, sim: sim, manifest: m, forkID: info.ID}
-	sim.HandleFetch((&fork.Fetcher{Ctx: ctx, Cache: cache, RPC: client, ForkLedger: m.ForkLedger}).Fetch)
+	fetcher := &fork.Fetcher{Ctx: ctx, Cache: cache, RPC: client, ForkLedger: m.ForkLedger}
+	s := &devSession{cache: cache, sim: sim, manifest: m, forkID: info.ID, fetcher: fetcher}
+	sim.HandleFetch(fetcher.Fetch)
 	if err := s.reset(ctx, overrides); err != nil {
 		s.Close()
 		return nil, err
@@ -214,6 +217,23 @@ func (s *devSession) runCycle(ctx context.Context, wasmPath string, build time.D
 		s.publish("drift", map[string]int{"count": n})
 	}
 	progress(strings.TrimSuffix(dev.Render(dev.Frame{Build: build, Cycle: &cycle, Wasm: s.wasm}, s.view), "\n"))
+	if s.view.Verbose {
+		needed := 0
+		for i, replay := range replays {
+			if replay.Real == nil || i >= len(cycle.Outcomes) {
+				continue
+			}
+			outcome := cycle.Outcomes[i]
+			hasMisses := func(run dev.Run) bool {
+				return run.Result != nil && len(run.Result.Misses) > 0 ||
+					run.Error != nil && len(run.Error.Misses) > 0
+			}
+			if (!outcome.A.Cached && hasMisses(outcome.A)) || hasMisses(outcome.B) {
+				needed++
+			}
+		}
+		progress(fmt.Sprintf("prefetched %d real-transaction footprint keys; %d real-transaction replays needed a fetch", s.prefetchedKeys, needed))
+	}
 	t := cycle.Timing
 	s.writeTiming(cycleTiming{
 		Event: "cycle", Cycle: id, BuildMS: ms(build), InstallMS: ms(t.Install), SwapMS: ms(t.Swap),
