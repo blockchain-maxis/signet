@@ -4,8 +4,9 @@
  *
  * - A record that does not decode strictly is dropped and logged once. It never
  *   reaches a response.
- * - `tx` comes from the `attested` events, which a public RPC keeps only for a
- *   while. Outside that window it is null, and so is the signing time.
+ * - `tx` and the signing time come from the `attested` events: the ones the
+ *   indexer stored, when there is a database (#1220), then the RPC's, which a
+ *   public one keeps only for a while. In neither, both are null.
  * - A hit is remembered for 60 s, an empty answer for 15 s, a failure never.
  */
 
@@ -55,6 +56,8 @@ export interface OnChainSourceConfig {
 export interface OnChainSourceDeps {
   reader?: RegistryReader;
   resolveHandle?: (handle: string) => Promise<HandleResolution>;
+  /** The events the indexer stored for a hash. */
+  indexedEvents?: (wasmHash: string) => Promise<AttestedEvent[]>;
   now?: () => number;
   log?: (message: string) => void;
 }
@@ -199,6 +202,16 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   return Promise.race([promise.catch(() => fallback), late]).finally(() => clearTimeout(timer));
 }
 
+/** The event of this very write: same signer, method and ledger, the last if several. */
+function eventOf(events: AttestedEvent[], record: DecodedRecord): AttestedEvent | undefined {
+  return events
+    .filter(
+      (e) =>
+        e.verifier === record.verifier && e.method === record.method && e.ledger === record.ledger,
+    )
+    .at(-1);
+}
+
 export function createOnChainSource(
   config: OnChainSourceConfig,
   deps: OnChainSourceDeps = {},
@@ -238,7 +251,17 @@ export function createOnChainSource(
     });
     if (decoded.length === 0) return [];
 
-    const events = await withTimeout(read().attestedEvents(wasmHash), EVENTS_TIMEOUT_MS, []);
+    const { indexedEvents } = deps;
+    const indexed = indexedEvents
+      ? await withTimeout(indexedEvents(wasmHash), EVENTS_TIMEOUT_MS, [])
+      : [];
+    // Only a record the indexer has not caught up on is worth asking the RPC for.
+    const events = decoded.every((record) => eventOf(indexed, record))
+      ? indexed
+      : [
+          ...(await withTimeout(read().attestedEvents(wasmHash), EVENTS_TIMEOUT_MS, [])),
+          ...indexed,
+        ];
     const bound = new Map<string, Promise<boolean | undefined>>();
 
     return Promise.all(
@@ -246,15 +269,7 @@ export function createOnChainSource(
         const key = `${record.verifier}|${record.handle}`;
         if (!bound.has(key)) bound.set(key, handleBound(record.handle, record.verifier));
         const isBound = await bound.get(key)!;
-        // The event of this very write: same signer, method and ledger.
-        const event = [...events]
-          .reverse()
-          .find(
-            (e) =>
-              e.verifier === record.verifier &&
-              e.method === record.method &&
-              e.ledger === record.ledger,
-          );
+        const event = eventOf(events, record);
         return {
           verifier: {
             name: record.handle,

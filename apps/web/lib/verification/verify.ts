@@ -8,6 +8,7 @@ import {
   type AttestationSource,
   type SourceRecord,
 } from './source.ts';
+import { indexedEventsFromEnv } from './db-source.ts';
 import { createOnChainSource, onChainConfigFromEnv } from './onchain-source.ts';
 
 export const CLOSED_UNVERIFIED_REASONS = new Set([
@@ -142,7 +143,10 @@ function defaultSources(): readonly AttestationSource[] {
   if (!configured) {
     const onChain = onChainConfigFromEnv();
     configured = onChain
-      ? [...DEFAULT_ATTESTATION_SOURCES, createOnChainSource(onChain)]
+      ? [
+          ...DEFAULT_ATTESTATION_SOURCES,
+          createOnChainSource(onChain, { indexedEvents: indexedEventsFromEnv(onChain.contractId) }),
+        ]
       : DEFAULT_ATTESTATION_SOURCES;
   }
   return configured;
