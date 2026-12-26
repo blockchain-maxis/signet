@@ -164,6 +164,48 @@ throws `UnavailableError` rather than answering "not verified".
 const { verified, attribution } = await signet.verifyDeployment('alice', 'CA…');
 ```
 
+### Verification
+
+Who deployed a contract, and whether its live code matches published source.
+
+| Method | Requests | Returns |
+|--|--|--|
+| `getProvenance(address, { network })` | `GET /api/v1/contracts/{address}/provenance` | the deployer, their handle and the live code's hash, or `null` when there is no such contract |
+| `getVerification(wasmHash)` | `GET /api/v1/verify/{wasmHash}` | every verifier's result for the code; never `null` |
+| `getEvidence(handle, contracts)` | `GET /api/v1/evidence` | facts about up to 20 contracts a handle claims, or `null` for an unbound handle |
+
+> **`getProvenance` needs a route that is not served yet**
+> ([#1162](https://github.com/blockchain-maxis/signet/issues/1162)). Until a deployment has it,
+> the call throws `NotFoundError` with no `code`, not `null`: a missing route says nothing about
+> the contract.
+
+```ts
+const v = await signet.getVerification(wasmHash);
+
+const signed = v.attestations.filter((a) => a.signed);
+const reports = v.attestations.filter((a) => !a.signed);
+
+if (v.status === 'verified') {
+  const names = signed.filter((a) => a.status === 'verified').map((a) => a.verifier.name);
+  console.log(`The code matches its published source, signed on-chain by ${names.join(', ')}.`);
+} else if (v.status === 'mismatched') {
+  console.log('A verifier signed on-chain that the code does not match its published source.');
+} else {
+  console.log(`Nobody has signed a match for this code (${v.unverifiedReasons.join(', ')}).`);
+}
+if (reports.length) console.log(`${reports.length} unsigned report(s), which do not count above.`);
+```
+
+- **`signed: false` items are reports, not attestations.** An attestation is signed on-chain by its
+  verifier. A report is what a third party says, and it never counts toward `status`.
+- "Verified" means the code matches the source. It does not mean the code is safe or audited.
+- "Unverified" means nobody has signed a match, not that something is wrong. When Signet could not
+  check, the calls throw `UnavailableError` instead.
+- `getEvidence` rejects more than 20 contracts with a `ValidationError` before any request.
+
+The types are `Provenance`, `Verification`, `VerificationAttestation`, `Evidence`,
+`EvidenceContract` and `UnverifiedReason`.
+
 ### Wallets, operations, lookup, stats, health
 
 | Method | Requests | Returns |

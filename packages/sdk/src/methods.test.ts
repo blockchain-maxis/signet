@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SignetClient } from './client.ts';
-import { UnavailableError } from './errors.ts';
+import { NotFoundError, UnavailableError, ValidationError } from './errors.ts';
 
 const BASE = 'https://signet.dev';
 const WALLET = 'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
@@ -388,3 +388,101 @@ test('getContractVersions returns data and meta, or null on 404', async () => {
   ]);
 });
 
+
+// ─── Provenance, verification and evidence (#1180) ───────────────────────────
+
+const unattested = {
+  wasmHash: HASH,
+  schemaVersion: '1.0',
+  updatedAt: null,
+  registry: { contractId: CONTRACT, network: 'testnet' },
+  status: 'unverified',
+  attestations: [],
+  upgradeChecks: [],
+  queriedVerifiers: [],
+  failedVerifiers: [],
+  unverifiedReasons: ['no_attestations'],
+};
+
+/** A client whose every request gets this status and body, counting the requests. */
+function always(status: number, body: string, maxRetries: number) {
+  const calls = { count: 0 };
+  const fetchImpl = (async () => {
+    calls.count++;
+    return new Response(body, { status });
+  }) as typeof fetch;
+  return { client: new SignetClient({ baseUrl: BASE, fetch: fetchImpl, maxRetries }), calls };
+}
+
+const unavailable = JSON.stringify({ error: { code: 'unavailable', message: 'down' } });
+
+test('getProvenance passes the network, and is null on a 404', async () => {
+  const provenance = { address: CONTRACT, network: 'mainnet', wasmHash: HASH, builder: null };
+  const path = `/api/v1/contracts/${CONTRACT}/provenance`;
+  const { client, urls } = routes({
+    [path]: { body: { data: provenance } },
+    [`${path}?network=mainnet`]: { body: { data: provenance } },
+  });
+  assert.deepEqual(await client.getProvenance(CONTRACT), provenance);
+  assert.deepEqual(await client.getProvenance(CONTRACT, { network: 'mainnet' }), provenance);
+  assert.equal(await client.getProvenance(CONTRACT, { network: 'test&net' }), null);
+  assert.equal(await client.getProvenance('C/x'), null);
+  assert.deepEqual(urls, [
+    path,
+    `${path}?network=mainnet`,
+    `${path}?network=test%26net`,
+    '/api/v1/contracts/C%2Fx/provenance',
+  ]);
+});
+
+test('a 404 page from a deployment without the route is not "no such contract"', async () => {
+  const { client } = always(404, '<!DOCTYPE html>', 0);
+  await assert.rejects(client.getProvenance(CONTRACT), NotFoundError);
+  await assert.rejects(client.getEvidence('alice', [CONTRACT]), NotFoundError);
+});
+
+test('getVerification returns an unattested hash as an answer', async () => {
+  const { client, urls } = routes({ [`/api/v1/verify/${HASH}`]: { body: { data: unattested } } });
+  const verification = await client.getVerification(HASH);
+  assert.deepEqual(verification, unattested);
+  assert.deepEqual(urls, [`/api/v1/verify/${HASH}`]);
+});
+
+test('getVerification on a 503 throws UnavailableError after the retry budget', async () => {
+  const { client, calls } = always(503, unavailable, 2);
+  await assert.rejects(client.getVerification(HASH), UnavailableError);
+  assert.equal(calls.count, 3);
+});
+
+test('getProvenance and getEvidence never turn a 503 into an answer', async () => {
+  const { client } = always(503, unavailable, 0);
+  await assert.rejects(client.getProvenance(CONTRACT), UnavailableError);
+  await assert.rejects(client.getEvidence('alice', [CONTRACT]), UnavailableError);
+});
+
+test('getEvidence sends the handle and the contracts, and is null for an unbound handle', async () => {
+  const ids = [contract(0).address, contract(1).address];
+  const evidence = {
+    handle: 'alice',
+    network: 'testnet',
+    generatedAt: '2026-12-25T00:00:00.000Z',
+    wallets: [],
+    contracts: [],
+  };
+  const url = (handle: string) => `/api/v1/evidence?handle=${handle}&contracts=${ids.join('%2C')}`;
+  const { client, urls } = routes({ [url('alice')]: { body: { data: evidence } } });
+  assert.deepEqual(await client.getEvidence('alice', ids), evidence);
+  assert.equal(await client.getEvidence('bob', ids), null);
+  assert.deepEqual(urls, [url('alice'), url('bob')]);
+});
+
+test('getEvidence takes 20 contracts, and rejects 21 before any fetch', async () => {
+  const { client, calls } = always(200, JSON.stringify({ data: {} }), 0);
+  await assert.rejects(
+    client.getEvidence('alice', Array(21).fill(CONTRACT)),
+    (err) => err instanceof ValidationError && err.parameter === 'contracts',
+  );
+  assert.equal(calls.count, 0);
+  await client.getEvidence('alice', Array(20).fill(CONTRACT));
+  assert.equal(calls.count, 1);
+});
