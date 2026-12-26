@@ -12,7 +12,7 @@ const mono = { fontFamily: 'var(--font-mono)' } as const;
  * mounts at the same moment as its text is frequently missed by screen readers,
  * so only its text changes, and that change is the announcement.
  */
-export function CopyCommand({ command }: { command: string }) {
+export function CopyCommand({ command, className = '' }: { command: string; className?: string }) {
   const [copied, setCopied] = useState(false);
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -47,7 +47,7 @@ export function CopyCommand({ command }: { command: string }) {
     <button
       type="button"
       onClick={handleCopy}
-      className="inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[var(--text-accent)] transition-colors hover:text-[var(--text-accent)]"
+      className={`inline-flex items-center gap-2 text-[10px] uppercase tracking-[0.2em] text-[var(--text-accent)] transition-colors hover:text-[var(--text-accent)] ${className}`}
       style={mono}
     >
       <span aria-hidden="true">{copied ? 'Copied' : 'Copy'}</span>

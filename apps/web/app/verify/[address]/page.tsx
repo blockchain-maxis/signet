@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { CopyAddress } from '../../p/[handle]/copy-address';
 import { SiteFooter } from '../../p/[handle]/_components/site-footer';
 import { SiteNav } from '../../p/[handle]/_components/site-nav';
+import { truncateMiddle } from '../../../lib/contract-header';
 import { buildSelfCheck } from '../../../lib/verify/self-check';
 import { loadCardInput } from '../../../lib/verify/card-data';
 import { verifyPageMetadata } from '../../../lib/verify/card-text';
@@ -71,7 +73,7 @@ export default async function VerifyVerdictPage(props: { params: Promise<{ addre
     <div className="flex min-h-screen flex-col bg-[#0a0908] text-[#f5f2ed]">
       <SiteNav />
       <main className="flex-1 px-6 py-16">
-        <div className="mx-auto max-w-3xl space-y-6">
+        <div className="mx-auto max-w-5xl space-y-6">
           <p
             className="text-xs uppercase tracking-widest text-[#a69f95]"
             style={{ fontFamily: 'var(--font-mono)' }}
@@ -83,20 +85,36 @@ export default async function VerifyVerdictPage(props: { params: Promise<{ addre
           <VerdictAnnouncer headline={model.headline} />
           <p className="text-base text-[#c8c2b9]">{model.explanation}</p>
           <p className="text-sm text-[#a69f95]">{model.disclaimer}</p>
-          <div
-            className="break-all text-xs text-[#a69f95]"
-            style={{ fontFamily: 'var(--font-mono)' }}
-          >
-            {isContract ? address : wasmHash}
-          </div>
-          {isContract && wasmHash ? (
-            <div
-              className="break-all text-xs text-[#8a8779]"
-              style={{ fontFamily: 'var(--font-mono)' }}
-            >
-              wasm {wasmHash}
-            </div>
-          ) : null}
+          <dl className="text-xs text-[#a69f95]" style={{ fontFamily: 'var(--font-mono)' }}>
+            {isContract ? (
+              <div>
+                <dt className="uppercase tracking-widest">Contract</dt>
+                <dd>
+                  <CopyAddress
+                    address={address}
+                    display={address}
+                    shortDisplay={truncateMiddle(address, 10, 8)}
+                    label="contract address"
+                    copiedLabel="Contract address copied"
+                  />
+                </dd>
+              </div>
+            ) : null}
+            {wasmHash ? (
+              <div>
+                <dt className="uppercase tracking-widest">WASM hash</dt>
+                <dd>
+                  <CopyAddress
+                    address={wasmHash}
+                    display={wasmHash}
+                    shortDisplay={truncateMiddle(wasmHash, 10, 8)}
+                    label="WASM hash"
+                    copiedLabel="WASM hash copied"
+                  />
+                </dd>
+              </div>
+            ) : null}
+          </dl>
           {isContract ? <section data-slot="deployer-card" /> : null}
           {verification?.ok && verification.data.registry ? (
             <section data-slot="signatures-list" aria-labelledby="signatures-heading">

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { CopyAddress } from '../../p/[handle]/copy-address';
 import { SiteFooter } from '../../p/[handle]/_components/site-footer';
 import { SiteNav } from '../../p/[handle]/_components/site-nav';
 import { truncateMiddle } from '../../../lib/contract-header';
@@ -90,23 +91,51 @@ export default async function UpgradeReportPage(props: {
               {view.contract ? (
                 <div>
                   <dt className="uppercase tracking-wider text-[#8a8779]">Contract</dt>
-                  <dd className="break-all text-[#f5f2ed]">{view.contract}</dd>
+                  <dd>
+                    <CopyAddress
+                      address={view.contract}
+                      display={truncateMiddle(view.contract, 10, 8)}
+                      label="contract address"
+                      copiedLabel="Contract address copied"
+                    />
+                  </dd>
                 </div>
               ) : null}
               <div>
                 <dt className="uppercase tracking-wider text-[#8a8779]">Bundle hash</dt>
-                <dd className="break-all text-[#f5f2ed]">{bundle_hash}</dd>
+                <dd>
+                  <CopyAddress
+                    address={bundle_hash}
+                    display={truncateMiddle(bundle_hash, 10, 8)}
+                    label="bundle hash"
+                    copiedLabel="Bundle hash copied"
+                  />
+                </dd>
               </div>
               {view.deployedWasmHash ? (
                 <div>
                   <dt className="uppercase tracking-wider text-[#8a8779]">Deployed WASM</dt>
-                  <dd className="break-all">{view.deployedWasmHash}</dd>
+                  <dd>
+                    <CopyAddress
+                      address={view.deployedWasmHash}
+                      display={truncateMiddle(view.deployedWasmHash, 10, 8)}
+                      label="deployed WASM hash"
+                      copiedLabel="Deployed WASM hash copied"
+                    />
+                  </dd>
                 </div>
               ) : null}
               {view.localWasmHash ? (
                 <div>
                   <dt className="uppercase tracking-wider text-[#8a8779]">Candidate WASM</dt>
-                  <dd className="break-all">{view.localWasmHash}</dd>
+                  <dd>
+                    <CopyAddress
+                      address={view.localWasmHash}
+                      display={truncateMiddle(view.localWasmHash, 10, 8)}
+                      label="candidate WASM hash"
+                      copiedLabel="Candidate WASM hash copied"
+                    />
+                  </dd>
                 </div>
               ) : null}
             </dl>
@@ -183,10 +212,10 @@ export default async function UpgradeReportPage(props: {
               tabIndex={0}
               className="overflow-x-auto border border-[#1f1d19] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b]"
             >
-              <table className="w-full text-left text-sm">
+              <table className="w-full min-w-[40rem] text-left text-sm">
                 <thead className="border-b border-[#1f1d19] bg-[#0e0d0b] font-mono text-xs uppercase tracking-wider text-[#8a8779]">
                   <tr>
-                    <th scope="col" className="px-4 py-3">
+                    <th scope="col" className="sticky left-0 bg-[#0e0d0b] px-4 py-3">
                       Call
                     </th>
                     <th scope="col" className="px-4 py-3">
@@ -206,7 +235,9 @@ export default async function UpgradeReportPage(props: {
                 <tbody className="divide-y divide-[#1f1d19]">
                   {view.replays.map((row, idx) => (
                     <tr key={`${row.name}-${idx}`}>
-                      <td className="px-4 py-3 font-mono text-xs text-[#f5f2ed]">{row.name}</td>
+                      <td className="sticky left-0 bg-[#0a0908] px-4 py-3 font-mono text-xs text-[#f5f2ed]">
+                        {row.name}
+                      </td>
                       <td className="px-4 py-3 font-mono text-xs text-[#c8c2b9]">
                         {row.functionName}
                       </td>
@@ -229,7 +260,7 @@ export default async function UpgradeReportPage(props: {
                             href={row.txUrl}
                             target="_blank"
                             rel="noreferrer"
-                            className="text-[#e05a4b] underline-offset-2 hover:underline"
+                            className="inline-flex min-h-11 min-w-11 items-center text-[#e05a4b] underline-offset-2 hover:underline"
                           >
                             {truncateMiddle(row.txHash, 8, 6)}
                           </a>
