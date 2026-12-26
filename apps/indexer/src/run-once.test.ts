@@ -57,7 +57,7 @@ test('one-shot: all workers ok exits 0 and refreshes liveness', async () => {
     },
   });
   assert.equal(code, 0);
-  assert.equal(ran.length, 5);
+  assert.equal(ran.length, 6);
   assert.equal(alive, 1);
   assert.deepEqual(state, { acquired: 1, released: 1 });
 });
