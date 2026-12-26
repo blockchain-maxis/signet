@@ -60,6 +60,7 @@ export default async function UpgradeReportPage(props: {
         <SiteNav />
         <main className="flex-1 px-6 py-16">
           <div className="mx-auto max-w-3xl space-y-4">
+            <h1 className="text-3xl font-semibold tracking-tight">This report cannot be shown</h1>
             <p className="font-mono text-sm text-[#f59e0b]">{check.message}</p>
           </div>
         </main>
@@ -169,18 +170,37 @@ export default async function UpgradeReportPage(props: {
           ) : null}
 
           <section className="space-y-4">
-            <h2 className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">
+            <h2
+              id="replays-heading"
+              className="font-mono text-xs uppercase tracking-widest text-[#a69f95]"
+            >
               Replayed calls ({view.replays.length})
             </h2>
-            <div className="overflow-x-auto border border-[#1f1d19]">
+            {/* Focusable, so the table can be scrolled with the keyboard. */}
+            <div
+              role="region"
+              aria-labelledby="replays-heading"
+              tabIndex={0}
+              className="overflow-x-auto border border-[#1f1d19] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b]"
+            >
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-[#1f1d19] bg-[#0e0d0b] font-mono text-xs uppercase tracking-wider text-[#8a8779]">
                   <tr>
-                    <th className="px-4 py-3">Call</th>
-                    <th className="px-4 py-3">Function</th>
-                    <th className="px-4 py-3">Result</th>
-                    <th className="px-4 py-3">Fidelity</th>
-                    <th className="px-4 py-3">Transaction</th>
+                    <th scope="col" className="px-4 py-3">
+                      Call
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Function
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Result
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Fidelity
+                    </th>
+                    <th scope="col" className="px-4 py-3">
+                      Transaction
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1f1d19]">
@@ -225,7 +245,8 @@ export default async function UpgradeReportPage(props: {
           </section>
 
           <footer className="border-t border-[#1f1d19] pt-6 text-sm text-[#c8c2b9]">
-            Replay it yourself: <code className="font-mono text-[#f5f2ed]">signet sandbox replay repro.json</code>
+            Replay it yourself:{' '}
+            <code className="font-mono text-[#f5f2ed]">signet sandbox replay repro.json</code>
           </footer>
         </div>
       </main>

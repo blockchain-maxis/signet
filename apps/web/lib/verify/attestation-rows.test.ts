@@ -74,7 +74,7 @@ test('rows go strongest method first, then newest ledger first', () => {
     ]),
   );
   assert.deepEqual(
-    rows.map((row) => row.tx.hash),
+    rows.map((row) => row.tx?.hash),
     ['5', '4', '3', '2', '1'],
   );
 });
@@ -157,18 +157,24 @@ test('the signing transaction links to the registry network, not the configured 
     payload([item({ tx }), item({ method: 'Sep55Attestation', tx: 'e'.repeat(64) })], 'mainnet'),
   );
   assert.equal(rows.length, 2);
-  assert.equal(rows[0]?.tx.url, `https://stellar.expert/explorer/public/tx/${tx}`);
+  assert.equal(rows[0]?.tx?.url, `https://stellar.expert/explorer/public/tx/${tx}`);
   for (const row of rows) {
     assert.match(
-      row.tx.url ?? '',
+      row.tx?.url ?? '',
       /^https:\/\/stellar\.expert\/explorer\/public\/tx\/[0-9a-f]{64}$/,
     );
   }
   const [testnet] = buildSignatureRows(payload([item({ tx })], 'testnet'));
-  assert.equal(testnet?.tx.url, `https://stellar.expert/explorer/testnet/tx/${tx}`);
+  assert.equal(testnet?.tx?.url, `https://stellar.expert/explorer/testnet/tx/${tx}`);
 });
 
 test('without a known registry there is no transaction link', () => {
   const [row] = buildSignatureRows({ registry: null, attestations: [item()] });
-  assert.equal(row?.tx.url, null);
+  assert.equal(row?.tx?.url, null);
+});
+
+test('a signature whose transaction is no longer known still gets a row', () => {
+  const [row] = buildSignatureRows(payload([item({ tx: null, ledger: null })]));
+  assert.equal(row?.tx, null);
+  assert.equal(row?.signedAt, 'Signed on chain');
 });

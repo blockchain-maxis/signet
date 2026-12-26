@@ -34,8 +34,9 @@ export interface VerifyAttestationItem {
   sourceUri: string;
   sourceSha256: string | null;
   buildImage: string | null;
-  ledger: number;
-  tx: string;
+  ledger: number | null;
+  /** Null once the RPC has dropped the event and no indexer stored it. */
+  tx: string | null;
 }
 
 /** The parts of the #1161 response the signature list needs. */
@@ -124,7 +125,7 @@ export interface SignatureRow {
   sourceSha256: TruncatedValue | null;
   buildImage: TruncatedValue | null;
   signedAt: string;
-  tx: { hash: string; url: string | null };
+  tx: { hash: string; url: string | null } | null;
 }
 
 function truncated(value: string | null, head: number, tail: number): TruncatedValue | null {
@@ -155,9 +156,11 @@ export function buildSignatureRows(payload: VerifySignaturePayload): SignatureRo
   return payload.attestations
     .filter((item) => item.signed)
     .slice()
-    .sort((a, b) => methodRank(a.method) - methodRank(b.method) || b.ledger - a.ledger)
+    .sort(
+      (a, b) => methodRank(a.method) - methodRank(b.method) || (b.ledger ?? 0) - (a.ledger ?? 0),
+    )
     .map((item) => ({
-      key: `${item.verifier.address}:${item.method}:${item.tx}`,
+      key: `${item.verifier.address}:${item.method}:${item.ledger}`,
       verifier: {
         handle: item.verifier.handle,
         profileHref: item.verifier.handle ? `/p/${encodeURIComponent(item.verifier.handle)}` : null,
@@ -170,7 +173,9 @@ export function buildSignatureRows(payload: VerifySignaturePayload): SignatureRo
       source: sourceOf(item.sourceUri),
       sourceSha256: truncated(item.sourceSha256, 8, 8),
       buildImage: truncated(item.buildImage, 16, 8),
-      signedAt: `Signed at ledger ${item.ledger}`,
-      tx: { hash: item.tx, url: explorer ? stellarExpertTxUrl(item.tx, explorer) : null },
+      signedAt: item.ledger === null ? 'Signed on chain' : `Signed at ledger ${item.ledger}`,
+      tx: item.tx
+        ? { hash: item.tx, url: explorer ? stellarExpertTxUrl(item.tx, explorer) : null }
+        : null,
     }));
 }

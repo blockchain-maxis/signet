@@ -3,6 +3,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { DECORATIVE_FOOTER_WORDMARK, expectNoSeriousA11yViolations } from './a11y';
 import { apiSignIn } from './support';
 import { CONTRACT_A, FIXTURE_HANDLE } from './fixtures/contracts';
+import { VERDICT_CONTRACT } from './fixtures/verdict';
 import { listOperations, loadApiDocument } from '../lib/docs/api-reference';
 
 // Keep entrance animations at their visible resting state before axe scans.
@@ -27,6 +28,12 @@ const HAS_DB = Boolean(process.env.DATABASE_URL);
 
 const apiOperations = listOperations(loadApiDocument());
 
+/** A real contract ID that no database knows: the verdict page's no-data state. */
+const UNKNOWN_CONTRACT = 'CA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAXE';
+
+/** The report in `e2e/fixtures/upgrade`. */
+const UPGRADE_REPORT = '/upgrade/d82c50c30f2d31433972dcc3969021fa30df34ac6572fbbf48e5c069d35e36e7';
+
 const PUBLIC_ROUTES = [
   { label: 'landing', path: '/' },
   { label: 'handles', path: '/handles' },
@@ -42,6 +49,11 @@ const PUBLIC_ROUTES = [
   { label: 'link: no code', path: '/link' },
   { label: 'link: signed out gate', path: '/link?code=x' },
   { label: 'dashboard (signed out)', path: '/app' },
+  { label: 'verify', path: '/verify' },
+  { label: 'verify: error', path: '/verify?q=hello' },
+  { label: 'verify: no data', path: `/verify/${UNKNOWN_CONTRACT}` },
+  { label: 'evidence', path: '/evidence' },
+  { label: 'evidence: error', path: '/evidence?handle=x&contracts=bad' },
 ];
 
 test.describe('public route accessibility @remote', () => {
@@ -168,6 +180,19 @@ test.describe('database-backed route accessibility @db', () => {
       await page.goto(`${base}${tab.segment}`);
       await expectNoSeriousA11yViolations(page, `contract ${tab.label}`);
     }
+  });
+
+  test('a signed verdict has no serious axe violations', async ({ page }) => {
+    await page.goto(`/verify/${VERDICT_CONTRACT}`);
+    await expect(page.getByTestId('signature-row')).toHaveCount(2);
+    await page.getByText('Check this yourself').click();
+    await expectNoSeriousA11yViolations(page, 'signed verdict');
+  });
+
+  test('an upgrade report has no serious axe violations', async ({ page }) => {
+    await page.goto(UPGRADE_REPORT);
+    await expect(page.getByRole('table')).toBeVisible();
+    await expectNoSeriousA11yViolations(page, 'upgrade report');
   });
 
   test('the link approval page has no serious axe violations', async ({ page }) => {
