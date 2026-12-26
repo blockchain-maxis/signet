@@ -14,6 +14,7 @@ import {
   nativeToScVal,
   rpc,
   scValToNative,
+  xdr,
 } from '@stellar/stellar-sdk';
 
 import type { VerifierConfig } from '../config.js';
@@ -65,6 +66,34 @@ export function contractErrorOf(err: unknown): ContractError | null {
   return entry ? new ContractError(code, entry.message) : null;
 }
 
+/**
+ * The registry error a transaction that failed on-chain reports, or null. The
+ * result only says the call trapped; the code is in the diagnostic events,
+ * which the RPC returns by themselves or inside the result meta.
+ */
+export function contractErrorOfFailure(
+  failed: Pick<rpc.Api.GetFailedTransactionResponse, 'resultMetaXdr' | 'diagnosticEventsXdr'>,
+): ContractError | null {
+  const meta = failed.resultMetaXdr;
+  const inMeta =
+    meta?.switch() === 4
+      ? meta.v4().diagnosticEvents()
+      : meta?.switch() === 3
+        ? (meta.v3().sorobanMeta()?.diagnosticEvents() ?? [])
+        : [];
+  for (const diagnostic of [...(failed.diagnosticEventsXdr ?? []), ...inMeta]) {
+    const body = diagnostic.event().body().v0();
+    for (const value of [...body.topics(), body.data()]) {
+      if (value.switch().value !== xdr.ScValType.scvError().value) continue;
+      const error = value.error();
+      if (error.switch().value !== xdr.ScErrorType.sceContract().value) continue;
+      const known = contractErrorOf(`Error(Contract, #${error.contractCode()})`);
+      if (known) return known;
+    }
+  }
+  return null;
+}
+
 export function createRegistryChain(config: VerifierConfig): RegistryChain {
   const passphrase = networkPassphrase(config.registryNetwork);
   const allowHttp = config.registryRpcUrl.startsWith('http://');
@@ -86,17 +115,19 @@ export function createRegistryChain(config: VerifierConfig): RegistryChain {
 
   async function send(build: () => Promise<any>): Promise<SubmittedTx> {
     const tx = await build();
-    // A refusal shows in the simulation, before anything is signed.
-    if (tx.result?.isErr?.()) {
-      const { message } = tx.result.unwrapErr();
-      throw contractErrorOf(message) ?? new Error(message);
+    // A refusal shows in the simulation, before anything is signed. Its code is
+    // read from the simulation: the SDK's own message for a contract error is
+    // the error's doc comment, which this contract's errors do not have.
+    if (tx.simulation && rpc.Api.isSimulationError(tx.simulation)) {
+      const { error } = tx.simulation;
+      throw contractErrorOf(error) ?? new Error(error);
     }
     const sent = await tx.signAndSend();
     const final = sent.getTransactionResponse;
-    if (!final || final.status !== 'SUCCESS') {
-      const detail = `transaction ${final?.status ?? 'not confirmed'}`;
-      throw contractErrorOf(JSON.stringify(final?.resultMetaXdr ?? '')) ?? new Error(detail);
+    if (final?.status === 'FAILED') {
+      throw contractErrorOfFailure(final) ?? new Error('transaction FAILED');
     }
+    if (final?.status !== 'SUCCESS') throw new Error('transaction not confirmed');
     return { txHash: sent.sendTransactionResponse!.hash, ledger: final.ledger };
   }
 
