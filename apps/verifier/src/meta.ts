@@ -94,12 +94,14 @@ export function readBuildMeta(bytes: Uint8Array): BuildMeta {
     return emptyBuildMeta([`invalid wasm: ${msg}`]);
   }
 
-  const metaSection = sections.get(CONTRACT_META_SECTION)?.[0];
-  if (metaSection === undefined) {
+  const metaSections = sections.get(CONTRACT_META_SECTION);
+  if (metaSections === undefined) {
     return emptyBuildMeta();
   }
 
-  const decoded = readMetaEntries(metaSection);
+  // The SDK writes one section and `stellar contract build` appends another
+  // with `cliver` and every `--meta`. SEP-46 reads them as one stream.
+  const decoded = readMetaEntries(Buffer.concat(metaSections));
   if ('warning' in decoded) {
     return emptyBuildMeta([decoded.warning]);
   }

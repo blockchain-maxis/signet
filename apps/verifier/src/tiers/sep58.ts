@@ -32,9 +32,8 @@
  * `--meta` and has to be passed back. Never passed back: `cliver` (the CLI's),
  * `rsver` and `rssdkver` (soroban-sdk's, from the source), and any key outside
  * the SEP-58/SEP-55 set, which comes from the source's own `contractmeta!`.
- * The repo pins no build image yet (#1151), so this is checked against the
- * CLI source, not a pinned image; #1157's real rebuild is the end-to-end
- * check. If a future stellar-cli starts writing `bldopt` itself, drop it from
+ * #1157's integration test holds this rule to a real rebuild in the image
+ * pinned by test/fixture-contract/PINNED_IMAGE. If a future stellar-cli starts writing `bldopt` itself, drop it from
  * the set.
  *
  * Isolation. Baseline applied here: `--rm`, a unique `--name`, no host

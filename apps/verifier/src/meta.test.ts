@@ -37,6 +37,31 @@ function buildModule(pairs: Array<[string, string]>): Uint8Array {
 const VALID_DIGEST = 'a'.repeat(64);
 const VALID_IMG = `ghcr.io/stellar/stellar-cli@sha256:${VALID_DIGEST}`;
 
+test('reads every contractmetav0 section as one stream, as SEP-46 requires', () => {
+  // The SDK's section, then the one `stellar contract build` appends.
+  const meta = readBuildMeta(
+    moduleWith(
+      customSection('contractmetav0', metaEntry('rsver', '1.100.1')),
+      customSection(
+        'contractmetav0',
+        Buffer.concat([
+          metaEntry('cliver', '30.1.0'),
+          metaEntry('bldimg', VALID_IMG),
+          metaEntry('source_sha256', VALID_DIGEST),
+        ]),
+      ),
+    ),
+  );
+  assert.deepEqual(meta.problems, []);
+  assert.deepEqual(meta.toolchain, { rsver: '1.100.1', cliver: '30.1.0' });
+  assert.equal(meta.sep58.bldimg, VALID_IMG);
+  assert.equal(meta.sep58.sourceSha256, VALID_DIGEST);
+  assert.deepEqual(
+    meta.entries.map(([key]) => key),
+    ['rsver', 'cliver', 'bldimg', 'source_sha256'],
+  );
+});
+
 test('parses a full SEP-58 Appendix A style meta list in order', () => {
   const wasm = buildModule([
     ['rsver', '1.91.1'],
