@@ -339,6 +339,22 @@ answers with a `Deprecation` header naming this one.
 
 `GET /api/v1/verify/{wasmHash}` returns the signed verification records and upgrade checks for one WASM hash. Only signed records decide `status` (`verified`, `mismatched` or `unverified`), and a signed mismatch wins over a verified. `unverifiedReasons` says why when it is not verified. Until a verification source is configured the answer is `unverified` with `registry_not_configured`. When the on-chain source cannot be read, the response is a 503. The response is not cached.
 
+### What has a verifier signed?
+
+`GET /api/v1/verifiers/{handle}/attestations` (#1222) lists everything one verifier has signed,
+newest first, so a reader can weigh the signer and not only the signature:
+
+- One row per signed verdict. A verdict the verifier replaced has `supersededAt`, and one it withdrew
+  has `revokedAt` and `revokeTx`. A row is current while both dates are null.
+- `tx` is the transaction that carries the signature. It is null for a record read back from contract
+  state.
+- `meta.verifier` is `{ address, handle, registeredLedger, suspended }`, read from the registry and
+  cached for 5 minutes. A suspended verifier keeps its rows here, although the contract's own `get`
+  leaves them out.
+- The cursor is a keyset over `createdAt` and `id`. `limit` defaults to 25 and is at most 100.
+- A handle that is not a registered verifier is a `404` with `details.reason: "not_a_verifier"`.
+- Without a database, or when a registry cannot be read, it is a `503`, never an empty list.
+
 ### Badge
 
 `GET /api/v1/badge/{handle}.svg` (#656) is a "Verified by Signet" badge for a README or

@@ -1111,6 +1111,129 @@
         ],
         "type": "object"
       },
+      "VerifierAttestation": {
+        "additionalProperties": false,
+        "description": "One verdict a verifier signed. It is current while supersededAt and revokedAt are null.",
+        "properties": {
+          "buildImage": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "description": "When it was signed.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "ledger": {
+            "type": "integer"
+          },
+          "method": {
+            "enum": [
+              "Sep58Rebuild",
+              "Sep55Attestation",
+              "OutOfBand",
+              "UpgradeCheck"
+            ],
+            "type": "string"
+          },
+          "reason": {
+            "additionalProperties": false,
+            "description": "Why the verdict is not Verified or Passed, otherwise null.",
+            "properties": {
+              "code": {
+                "type": "integer"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "slug",
+              "text"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "result": {
+            "enum": [
+              "Verified",
+              "Mismatch",
+              "Unreproducible",
+              "Error",
+              "Passed",
+              "Failed"
+            ],
+            "type": "string"
+          },
+          "revokeTx": {
+            "description": "The transaction that withdrew it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "revokedAt": {
+            "description": "When the verifier withdrew it.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceSha256": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sourceUri": {
+            "type": "string"
+          },
+          "supersededAt": {
+            "description": "When the verifier signed a newer verdict for the same code and method.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tx": {
+            "description": "The transaction that carries the signature. Null for a record read back from contract state.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "wasmHash": {
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wasmHash",
+          "method",
+          "result",
+          "reason",
+          "sourceUri",
+          "sourceSha256",
+          "buildImage",
+          "ledger",
+          "tx",
+          "createdAt",
+          "supersededAt",
+          "revokedAt",
+          "revokeTx"
+        ],
+        "type": "object"
+      },
       "Wallet": {
         "additionalProperties": false,
         "properties": {
@@ -3415,6 +3538,167 @@
         "summary": "Embedded specification by WASM hash",
         "tags": [
           "Specifications"
+        ]
+      }
+    },
+    "/verifiers/{handle}/attestations": {
+      "get": {
+        "description": "A verifier's whole record on the attestation registry, newest first: one row per signed verdict, including the ones it replaced (supersededAt) or withdrew (revokedAt), and those of a suspended verifier. meta.verifier is read live from the registry and cached for 5 minutes. A handle that is not a registered verifier is a 404 with details.reason not_a_verifier. Without a database, or when a registry cannot be read, a 503, never an empty list.",
+        "operationId": "getVerifierAttestations",
+        "parameters": [
+          {
+            "description": "The verifier's handle (case-insensitive).",
+            "in": "path",
+            "name": "handle",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-z0-9_-]{1,32}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Opaque pagination cursor from meta.nextCursor.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Number of attestations to return (default 25, max 100).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "items": {
+                        "$ref": "#/components/schemas/VerifierAttestation"
+                      },
+                      "type": "array"
+                    },
+                    "meta": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "nextCursor": {
+                          "description": "Opaque cursor for the next page, or null.",
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "verifier": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "address": {
+                              "pattern": "^[GC][A-Z2-7]{55}$",
+                              "type": "string"
+                            },
+                            "handle": {
+                              "type": "string"
+                            },
+                            "registeredLedger": {
+                              "type": "integer"
+                            },
+                            "suspended": {
+                              "description": "Whether the registry's admin has suspended it.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "address",
+                            "handle",
+                            "registeredLedger",
+                            "suspended"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "nextCursor",
+                        "verifier"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "data",
+                    "meta"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One page of signed verdicts."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Invalid handle or pagination parameters."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not a registered verifier."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Rate limit exceeded."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Internal server error."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No database or registry on this deployment, or one could not be read."
+          }
+        },
+        "summary": "Everything a verifier has signed",
+        "tags": [
+          "Verification"
         ]
       }
     },

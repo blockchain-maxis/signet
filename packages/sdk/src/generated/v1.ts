@@ -365,6 +365,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/verifiers/{handle}/attestations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Everything a verifier has signed
+         * @description A verifier's whole record on the attestation registry, newest first: one row per signed verdict, including the ones it replaced (supersededAt) or withdrew (revokedAt), and those of a suspended verifier. meta.verifier is read live from the registry and cached for 5 minutes. A handle that is not a registered verifier is a 404 with details.reason not_a_verifier. Without a database, or when a registry cannot be read, a 503, never an empty list.
+         */
+        get: operations["getVerifierAttestations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/verify/{wasmHash}": {
         parameters: {
             query?: never;
@@ -623,6 +643,43 @@ export interface components {
             meta?: {
                 [key: string]: unknown;
             };
+        };
+        /** @description One verdict a verifier signed. It is current while supersededAt and revokedAt are null. */
+        VerifierAttestation: {
+            buildImage: string | null;
+            /**
+             * Format: date-time
+             * @description When it was signed.
+             */
+            createdAt: string;
+            ledger: number;
+            /** @enum {string} */
+            method: "Sep58Rebuild" | "Sep55Attestation" | "OutOfBand" | "UpgradeCheck";
+            /** @description Why the verdict is not Verified or Passed, otherwise null. */
+            reason: {
+                code: number;
+                slug: string;
+                text: string;
+            } | null;
+            /** @enum {string} */
+            result: "Verified" | "Mismatch" | "Unreproducible" | "Error" | "Passed" | "Failed";
+            /** @description The transaction that withdrew it. */
+            revokeTx: string | null;
+            /**
+             * Format: date-time
+             * @description When the verifier withdrew it.
+             */
+            revokedAt: string | null;
+            sourceSha256: string | null;
+            sourceUri: string;
+            /**
+             * Format: date-time
+             * @description When the verifier signed a newer verdict for the same code and method.
+             */
+            supersededAt: string | null;
+            /** @description The transaction that carries the signature. Null for a record read back from contract state. */
+            tx: string | null;
+            wasmHash: string;
         };
         Wallet: {
             /** @description Stellar account public key (G...) or contract ID (C...). */
@@ -1992,6 +2049,92 @@ export interface operations {
                 };
             };
             /** @description A standard v1 error. Missing contracts and embedded specs have distinct details.reason. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    getVerifierAttestations: {
+        parameters: {
+            query?: {
+                /** @description Opaque pagination cursor from meta.nextCursor. */
+                cursor?: string;
+                /** @description Number of attestations to return (default 25, max 100). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The verifier's handle (case-insensitive). */
+                handle: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of signed verdicts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["VerifierAttestation"][];
+                        meta: {
+                            /** @description Opaque cursor for the next page, or null. */
+                            nextCursor: string | null;
+                            verifier: {
+                                address: string;
+                                handle: string;
+                                registeredLedger: number;
+                                /** @description Whether the registry's admin has suspended it. */
+                                suspended: boolean;
+                            };
+                        };
+                    };
+                };
+            };
+            /** @description Invalid handle or pagination parameters. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not a registered verifier. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Rate limit exceeded. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal server error. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No database or registry on this deployment, or one could not be read. */
             503: {
                 headers: {
                     [name: string]: unknown;

@@ -172,6 +172,7 @@ Who deployed a contract, and whether its live code matches published source.
 |--|--|--|
 | `getProvenance(address, { network })` | `GET /api/v1/contracts/{address}/provenance` | the deployer, their handle and the live code's hash, or `null` when there is no such contract |
 | `getVerification(wasmHash)` | `GET /api/v1/verify/{wasmHash}` | every verifier's result for the code; never `null` |
+| `listVerifierAttestations(handle, { limit, cursor })` | `GET /api/v1/verifiers/{handle}/attestations` | `{ data, meta }`: one page of everything a verifier has signed, with what it replaced or withdrew; `meta.verifier` says whether it is suspended |
 | `getEvidence(handle, contracts)` | `GET /api/v1/evidence` | facts about up to 20 contracts a handle claims, or `null` for an unbound handle |
 
 > **`getProvenance` needs a route that is not served yet**
@@ -219,8 +220,8 @@ The types are `Provenance`, `Verification`, `VerificationAttestation`, `Evidence
 
 ### Iterating every page
 
-`iterateProfiles()`, `iterateContracts(handle)` and `iterateOperations(handle)` are
-`AsyncIterable`s that follow `meta.nextCursor` until the list ends (`{ pageSize }` sets the
+`iterateProfiles()`, `iterateContracts(handle)`, `iterateOperations(handle)` and
+`iterateVerifierAttestations(handle)` are `AsyncIterable`s that follow `meta.nextCursor` until the list ends (`{ pageSize }` sets the
 page size):
 
 ```ts

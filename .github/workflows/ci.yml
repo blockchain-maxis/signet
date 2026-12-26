@@ -620,7 +620,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             sandbox/fixtures/target
-          key: cargo-sandbox-fixtures-${{ hashFiles('sandbox/fixtures/Cargo.lock') }}
+            sandbox/fixtures/crates/p30_features/target
+          key: cargo-sandbox-fixtures-${{ hashFiles('sandbox/fixtures/Cargo.lock', 'sandbox/fixtures/crates/p30_features/Cargo.lock') }}
 
       - name: Install stellar-cli
         env:
@@ -629,6 +630,17 @@ jobs:
           curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
             | tar -xz -C "$RUNNER_TEMP" stellar
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      # soroban-sdk 30 refuses an older CLI, and a newer CLI would change the
+      # bytes of the other fixtures, so p30_features gets its own.
+      - name: Install stellar-cli 30 for p30_features
+        env:
+          STELLAR_CLI_VERSION: 30.1.0
+        run: |
+          mkdir "$RUNNER_TEMP/stellar-30"
+          curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/stellar-30" stellar
+          echo "STELLAR_CLI_30=$RUNNER_TEMP/stellar-30/stellar" >> "$GITHUB_ENV"
 
       - name: Verify fixtures match a fresh build
         run: bash sandbox/fixtures/build.sh && git diff --exit-code sandbox/fixtures/wasm

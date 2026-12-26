@@ -18,3 +18,10 @@ mkdir -p "$WASM_DIR"
 
 cd "$HERE"
 stellar contract build --locked --out-dir "$WASM_DIR"
+
+# p30_features is its own workspace, on soroban-sdk 30, which refuses to build
+# with a CLI older than 30. The other fixtures stay on the pinned one, because
+# the CLI writes its version into the WASM. Set STELLAR_CLI_30 when the
+# `stellar` on PATH is the older one.
+cd "$HERE/crates/p30_features"
+"${STELLAR_CLI_30:-stellar}" contract build --locked --out-dir "$WASM_DIR"
