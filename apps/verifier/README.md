@@ -84,6 +84,22 @@ The registry only accepts a verifier whose key holds a Signet handle. With
 `signet-verifier register` registers it, or moves it to a new handle. At startup
 a verifier that would submit exits if its key and handle no longer match.
 
+## Attestations
+
+`submitAttestation` ([`src/chain/attest.ts`](src/chain/attest.ts)) signs one
+verdict with the verifier's key and submits it to the registry (#1143). A
+verdict the registry already holds from this verifier is not signed again, and a
+429, a 5xx or a network failure is retried. A dry run logs the attestation as
+`attest.dry_run` and calls no RPC.
+
+What a refusal by the contract does:
+
+| Error                                                                      | Effect                                                      |
+| -------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `HandleNotBound`, `VerifierNotRegistered`, `VerifierSuspended`             | The worker stops: no job can succeed. The job stays queued. |
+| `TooManyVerifiers`                                                         | The job ends. The hash's index is full.                     |
+| `InvalidReason`, `VerdictNotAllowed`, `BundleHashRequired`, `FieldTooLong` | The job ends. This is a verifier bug.                       |
+
 ## Out-of-band submissions
 
 Contracts built before SEP-58 carry no build metadata, so someone has to say
@@ -125,6 +141,12 @@ part of the value.
 One JSON object per line, as the indexer writes them (`src/logger.ts`):
 `info` and `debug` to stdout, `warn` and `error` to stderr.
 
-| Message             | Level | Fields                                                                                         |
-| ------------------- | ----- | ---------------------------------------------------------------------------------------------- |
-| `verifier.starting` | info  | `publicKey`, `handle`, `sourceNetwork`, `registryNetwork`, `registry` (or `(unset)`), `dryRun` |
+| Message                 | Level | Fields                                                                                         |
+| ----------------------- | ----- | ---------------------------------------------------------------------------------------------- |
+| `verifier.starting`     | info  | `publicKey`, `handle`, `sourceNetwork`, `registryNetwork`, `registry` (or `(unset)`), `dryRun` |
+| `attest.submitted`      | info  | `wasmHash`, `method`, `verdict`, `slug`, `txHash`, `ledger`                                    |
+| `attest.unchanged`      | info  | `wasmHash`, `method`, `verdict`, `slug`                                                        |
+| `attest.dry_run`        | info  | `submitted` (`false`), `attestation`                                                           |
+| `verifier.not_eligible` | error | `wasmHash`, `method`, `verdict`, `slug`, `error`, `detail`                                     |
+| `attest.hash_full`      | warn  | `wasmHash`, `method`, `verdict`, `slug`, `detail`                                              |
+| `attest.invalid`        | error | `error`, `detail`, `attestation`                                                               |
