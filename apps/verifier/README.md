@@ -11,6 +11,26 @@ pnpm --filter @signet/verifier test         # unit tests
 pnpm --filter @signet/verifier typecheck
 ```
 
+## Integration tests
+
+`test:integration` also rebuilds a fixture contract in the real, pinned
+`stellar/stellar-cli` image and asks GitHub for a real SEP-55 attestation
+(#1157). Both are skipped unless `VERIFIER_INTEGRATION=1`, and the second also
+needs a GitHub token in `VERIFIER_GITHUB_TOKEN`. The rebuild needs Docker with
+buildx and network access.
+
+```bash
+VERIFIER_INTEGRATION=1 pnpm --filter @signet/verifier test:integration
+```
+
+The fixture is in `test/fixture-contract`. After changing its source or
+`test/fixture-contract/PINNED_IMAGE`, rebuild it and commit the result; CI runs the same script with
+`--check`:
+
+```bash
+bash apps/verifier/test/fixture-contract/build.sh
+```
+
 ## Two networks
 
 The verifier reads a contract's wasm from the network the contract lives on
