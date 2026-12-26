@@ -1,0 +1,27 @@
+# Its own workspace, so `soroban-sdk = "=30.0.0"` never enters the lock file the
+# other fixtures are built from and their bytes stay the same.
+[workspace]
+
+[package]
+name = "p30_features"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+soroban-sdk = "=30.0.0"
+
+# The same as the shared workspace's.
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
