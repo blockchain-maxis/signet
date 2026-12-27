@@ -46,7 +46,7 @@ type devSession struct {
 	// events is the UI's event stream; nil without --ui.
 	events *devui.Events
 	// real are the contract's recent real transactions as replays (#636).
-	real []dev.Replay
+	real           []dev.Replay
 	fetcher        *fork.Fetcher
 	prefetchedKeys int
 	// view is how cycles print (#637).

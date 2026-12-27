@@ -390,6 +390,7 @@ second session reads them without RPC. Before the first replay, the simulator
 decodes the kept transactions' SorobanTransactionData and their read-only and
 read-write footprints are fetched together at the fork's pinned ledger, in
 200-key RPC pages. Keys absent from RPC are saved as absent in the fork too.
+If that fetch fails, a warning says so and each replay fetches what it reads.
 `signet sandbox upgrade-check --verbose` prints the same prefetch and
 replay-fetch counts as `signet dev --verbose`.
 

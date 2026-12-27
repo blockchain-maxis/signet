@@ -186,10 +186,7 @@ func runUpgradeCheck(cmd *cobra.Command, contract string, o upgradeCheckFlags) e
 	session, m := live.session, live.m
 	failOnLow := file != nil && file.Replay.FailOnLowFidelity
 	session.view, session.wasm = dev.RenderOptions{FailOnLowFidelity: failOnLow, Verbose: o.verbose}, filepath.Base(o.wasm)
-	found, err := session.collectReal(ctx, live.client, live.network.Name, contract, o.recent, o.includeFailed, o.scan, printer.Progress)
-	if err != nil {
-		return err
-	}
+	found := session.collectReal(ctx, live.client, live.network.Name, contract, o.recent, o.includeFailed, o.scan, printer.Progress)
 
 	// A bundle is built from the session log, as signet sandbox export
 	// builds one: the log keeps the cycle's calls and build, the fork cache

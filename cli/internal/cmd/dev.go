@@ -241,10 +241,8 @@ func runDev(cmd *cobra.Command, args []string, path, pkg string, ci bool, deboun
 		view.FailOnLowFidelity = f.Replay.FailOnLowFidelity
 	}
 	session.view = view
-	if _, err := session.collectReal(ctx, live.client, network.Name, setup.contract, recentTransactions(setup.file),
-		setup.file != nil && setup.file.Replay.IncludeFailed, scan, printer.Progress); err != nil {
-		return err
-	}
+	session.collectReal(ctx, live.client, network.Name, setup.contract, recentTransactions(setup.file),
+		setup.file != nil && setup.file.Replay.IncludeFailed, scan, printer.Progress)
 	logDir := setup.fileDir
 	if logDir == "" {
 		logDir = cwd
