@@ -8,8 +8,8 @@
  *
  *   1. Missing `bldimg` and `source_sha256` is `Unreproducible`, "no SEP-58
  *      meta"; only one of them is "meta incomplete".
- *   2. The source comes from the `fetchSource` hook (#1149), which checks it
- *      against `source_sha256` and unpacks it.
+ *   2. The source comes from the `fetchSource` hook (`archiveSource`, #1149),
+ *      which checks it against `source_sha256` and unpacks it.
  *   3. The toolchain is the image's own: `<engine> run --rm --entrypoint
  *      rustup <bldimg> default`, first field.
  *   4. The build is one argv array, never a shell string:
@@ -32,9 +32,8 @@
  * `--meta` and has to be passed back. Never passed back: `cliver` (the CLI's),
  * `rsver` and `rssdkver` (soroban-sdk's, from the source), and any key outside
  * the SEP-58/SEP-55 set, which comes from the source's own `contractmeta!`.
- * The repo pins no build image yet (#1151), so this is checked against the
- * CLI source, not a pinned image; #1157's real rebuild is the end-to-end
- * check. If a future stellar-cli starts writing `bldopt` itself, drop it from
+ * #1157's integration test holds this rule to a real rebuild in the image
+ * pinned by test/fixture-contract/PINNED_IMAGE. If a future stellar-cli starts writing `bldopt` itself, drop it from
  * the set.
  *
  * Isolation. Baseline applied here: `--rm`, a unique `--name`, no host
@@ -57,6 +56,14 @@ import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import {
+  checkImageManifest,
+  checkStaticBuildPlan,
+  type AllowlistConfig,
+  type AllowlistDeps,
+  type BuildPlanCheckResult,
+} from '../build/allowlist.js';
+import { SOURCE_SLUGS, SourceError } from '../source/archive.js';
 
 /** SEP-58 meta as #1141's reader returns it. */
 export interface Sep58Meta {
@@ -93,8 +100,11 @@ export const SEP58_SLUGS = {
   noMeta: 'no_sep58_meta',
   metaIncomplete: 'sep58_meta_incomplete',
   imageNotAllowed: 'build_image_not_allowed',
+  argumentsNotAllowed: 'build_arguments_not_allowed',
   imageUnavailable: 'build_image_unavailable',
-  sourceUnavailable: 'source_unavailable',
+  sourceUnavailable: SOURCE_SLUGS.unavailable,
+  sourceHashDiffers: SOURCE_SLUGS.hashDiffers,
+  archiveUnsafeOrUnsupported: SOURCE_SLUGS.unsafeOrUnsupported,
   buildFailed: 'build_failed',
   buildTimedOut: 'build_timed_out',
   rebuiltHashDiffers: 'rebuilt_hash_differs',
@@ -113,6 +123,8 @@ export interface Sep58Evidence {
   matched?: string;
   /** Meta entries that differ between the deployed and rebuilt wasm, when a reader is configured. */
   metaDiff?: { key: string; deployed: string | null; rebuilt: string | null }[];
+  /** Non-fatal plan warnings (e.g. missing `--locked`). */
+  warnings?: string[];
   /** The last 4 KiB of the build's stderr. */
   stderrTail?: string;
 }
@@ -138,8 +150,14 @@ export interface RebuildConfig {
   pullTimeoutMs?: number;
   /** #1149: fetch the source `meta` names, verify it, and unpack it. */
   fetchSource: (meta: Sep58Meta) => Promise<FetchedSource>;
-  /** #1151 hook: whether a build image and its arguments may be run. */
-  imageAllowed?: (meta: Sep58Meta) => boolean | Promise<boolean>;
+  /**
+   * #1151 hook: optional override for build-plan validation. When omitted,
+   * `rebuildSep58` enforces `checkStaticBuildPlan` before any engine call and
+   * `checkImageManifest` before pulling or running the image.
+   */
+  imageAllowed?: (meta: Sep58Meta) => boolean | BuildPlanCheckResult | Promise<boolean | BuildPlanCheckResult>;
+  /** #1151 allowlist configuration and manifest-inspection override. */
+  allowlist?: AllowlistConfig & Pick<AllowlistDeps, 'inspectMediaType'>;
   /** #1154 hook: extra `run` flags that sandbox the build. */
   sandboxFlags?: () => string[];
   /** #1141's reader, to diff the rebuilt wasm's meta on a mismatch. */
@@ -332,8 +350,38 @@ export async function rebuildSep58(
     return { verdict: 'Unreproducible', slug: SEP58_SLUGS.metaIncomplete, evidence };
   }
   evidence.image = sep58.bldimg;
-  if (config.imageAllowed && !(await config.imageAllowed(sep58))) {
-    return { verdict: 'Unreproducible', slug: SEP58_SLUGS.imageNotAllowed, evidence };
+  if (config.imageAllowed) {
+    const allowed = await config.imageAllowed(sep58);
+    if (allowed === false) {
+      return { verdict: 'Unreproducible', slug: SEP58_SLUGS.imageNotAllowed, evidence };
+    }
+    if (typeof allowed === 'object') {
+      if (!allowed.ok) {
+        return {
+          verdict: 'Unreproducible',
+          slug: allowed.reasonSlug,
+          evidence: { ...evidence, stderrTail: tail(allowed.message) },
+        };
+      }
+      if (allowed.warnings.length > 0) {
+        evidence.warnings = [...allowed.warnings];
+      }
+    }
+  } else {
+    const staticCheck = checkStaticBuildPlan(
+      { bldimg: sep58.bldimg, bldarg: sep58.bldarg, bldopt: sep58.bldopt },
+      config.allowlist,
+    );
+    if (!staticCheck.ok) {
+      return {
+        verdict: 'Unreproducible',
+        slug: staticCheck.reasonSlug,
+        evidence: { ...evidence, stderrTail: tail(staticCheck.message) },
+      };
+    }
+    if (staticCheck.warnings.length > 0) {
+      evidence.warnings = [...staticCheck.warnings];
+    }
   }
 
   const info = await run(engine, ['info'], env, 30_000);
@@ -343,6 +391,33 @@ export async function rebuildSep58(
         ? `${engine} is not installed`
         : `${engine} is not running`;
     return { verdict: 'Error', message: `container engine unavailable: ${why}`, evidence };
+  }
+
+  if (!config.imageAllowed) {
+    let manifestCheck: BuildPlanCheckResult;
+    try {
+      manifestCheck = await checkImageManifest(sep58.bldimg, {
+        engine,
+        env,
+        inspectMediaType: config.allowlist?.inspectMediaType,
+      });
+    } catch (err) {
+      return {
+        verdict: 'Unreproducible',
+        slug: SEP58_SLUGS.imageUnavailable,
+        evidence: {
+          ...evidence,
+          stderrTail: tail(err instanceof Error ? err.message : String(err)),
+        },
+      };
+    }
+    if (!manifestCheck.ok) {
+      return {
+        verdict: 'Unreproducible',
+        slug: manifestCheck.reasonSlug,
+        evidence: { ...evidence, stderrTail: tail(manifestCheck.message) },
+      };
+    }
   }
 
   const pull = await run(engine, ['pull', sep58.bldimg], env, pullTimeoutMs);
@@ -383,7 +458,7 @@ export async function rebuildSep58(
   } catch (err) {
     return {
       verdict: 'Unreproducible',
-      slug: SEP58_SLUGS.sourceUnavailable,
+      slug: err instanceof SourceError ? err.slug : SEP58_SLUGS.sourceUnavailable,
       evidence: { ...evidence, stderrTail: tail(err instanceof Error ? err.message : String(err)) },
     };
   }

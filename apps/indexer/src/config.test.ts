@@ -138,6 +138,19 @@ test('loadConfig rejects INDEXER_INVOCATIONS_MAX_PER_CONTRACT=-1', () => {
   process.env.INDEXER_INVOCATIONS_MAX_PER_CONTRACT = '-1';
   assert.throws(
     () => loadConfig(),
-    (err: Error) => err.message.includes('INDEXER_INVOCATIONS_MAX_PER_CONTRACT') && err.message.includes('-1'),
+    (err: Error) =>
+      err.message.includes('INDEXER_INVOCATIONS_MAX_PER_CONTRACT') && err.message.includes('-1'),
   );
+});
+
+test('the attestation registry id has its own variable, and falls back to the shared one', () => {
+  const idFor = (own: string, shared: string) => {
+    process.env.INDEXER_ATTESTATION_REGISTRY_ID = own;
+    process.env.ATTESTATION_REGISTRY_ID = shared;
+    return loadConfig().attestationRegistryId;
+  };
+  assert.equal(idFor('COWN', 'CSHARED'), 'COWN');
+  // A line copied from .env.example is set, but empty.
+  assert.equal(idFor('', 'CSHARED'), 'CSHARED');
+  assert.equal(idFor('', ''), '');
 });

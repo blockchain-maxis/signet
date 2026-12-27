@@ -3,6 +3,7 @@ name: Claims Check
 on:
   schedule:
     - cron: '0 6 * * *'  # daily at 6 UTC
+    - cron: '0 7 * * 1'  # weekly on Mondays at 7 UTC (judge quickstart walk)
   workflow_dispatch:
   push:
     branches: [main]
@@ -37,3 +38,20 @@ jobs:
       - name: Status table check
         if: ${{ !cancelled() }}
         run: node scripts/status-table.mjs --check README.md
+
+  # Weekly walk of docs/JUDGE_QUICKSTART.md inside a bare Node container
+  # (no Go, Rust, or stellar-cli — simulating a judge's machine, #1227).
+  judge-quickstart:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 7 * * 1'
+    runs-on: ubuntu-latest
+    container:
+      image: node:22-bookworm-slim
+    timeout-minutes: 10
+    steps:
+      - name: Install curl and git
+        run: apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git && rm -rf /var/lib/apt/lists/*
+
+      - uses: actions/checkout@v7
+
+      - name: Walk judge quickstart steps 1-4
+        run: bash scripts/judge-quickstart.sh

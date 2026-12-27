@@ -27,12 +27,15 @@ The canonical machine-readable source of truth is [`reasons.json`](./reasons.jso
 | 101 | `source_unavailable` | Sep58Rebuild, Sep55Attestation, OutOfBand, UpgradeCheck | Unreproducible, Error | The contract source code could not be downloaded or read. |
 | 102 | `build_timed_out` | Sep58Rebuild, Sep55Attestation, OutOfBand, UpgradeCheck | Unreproducible, Error | The verification run exceeded the verifier's time limit. |
 | 103 | `internal_error` | Sep58Rebuild, Sep55Attestation, OutOfBand, UpgradeCheck | Error | The verifier hit an internal error while checking this contract. |
+| 104 | `wasm_not_found` | Sep58Rebuild, Sep55Attestation, OutOfBand, UpgradeCheck | Unreproducible, Error | The contract bytecode could not be found on the source network. |
+| 105 | `archive_unsafe_or_unsupported` | Sep58Rebuild, Sep55Attestation, OutOfBand, UpgradeCheck | Unreproducible | The source archive format is unsupported or failed safety checks. |
 | 201 | `sep58_metadata_missing` | Sep58Rebuild | Unreproducible | The contract bytecode has no SEP-58 build metadata in contractmetav0. |
 | 202 | `sep58_metadata_incomplete` | Sep58Rebuild | Unreproducible | The SEP-58 build metadata is missing required fields. |
 | 203 | `build_image_not_allowed` | Sep58Rebuild | Unreproducible | The SEP-58 build image is not on the verifier's pinned image allowlist. |
 | 204 | `build_arguments_not_allowed` | Sep58Rebuild | Unreproducible | The SEP-58 build arguments or options are not permitted by the verifier. |
 | 205 | `rebuild_hash_mismatch` | Sep58Rebuild | Mismatch | Rebuilding the claimed source with the SEP-58 metadata produced a different WASM hash. |
 | 206 | `build_failed` | Sep58Rebuild | Unreproducible, Error | The SEP-58 container build failed before producing a WASM binary. |
+| 207 | `sep58_source_hash_mismatch` | Sep58Rebuild | Mismatch, Unreproducible | The downloaded SEP-58 source archive did not match the declared source_sha256. |
 | 301 | `sep55_attestation_not_found` | Sep55Attestation | Unreproducible | No SEP-55 build provenance attestation was found for this WASM hash. |
 | 302 | `sep55_repo_mismatch` | Sep55Attestation | Mismatch | The SEP-55 attestation was signed for a different repository than the claimed source. |
 | 303 | `sep55_attestation_invalid` | Sep55Attestation | Mismatch, Unreproducible | The SEP-55 build provenance attestation failed verification. |

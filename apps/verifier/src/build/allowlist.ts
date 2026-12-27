@@ -1,22 +1,27 @@
 /**
  * Build-plan allowlist check for SEP-58 rebuilds (#1151).
  *
- * DRAFT NOTE: Hook integration with #1150's container runner and #1141's
- * SEP-58 metadata parser will be wired once those PRs merge.
+ * Enforces SEP-58's Security Concerns before any container rebuild runs:
+ * - `bldimg` must match #1141's `BLDIMG_RE`, start with an allowlisted
+ *   repository prefix (`VERIFIER_IMAGE_ALLOWLIST`), and point to a single-arch
+ *   manifest (not a multi-arch manifest list / OCI image index).
+ * - `bldarg` must be absent or exactly `["contract", "build"]`.
+ * - `bldopt` is restricted to a vetted subset of build flags; flags that write
+ *   outside `/source`, inject `--meta`, or reach the network are refused.
  */
 
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { BLDIMG_RE } from '../meta.js';
 
 const execFileAsync = promisify(execFile);
 
 export const DEFAULT_IMAGE_ALLOWLIST = ['docker.io/stellar/stellar-cli'] as const;
 
-/** SEP-58 build image pinned by SHA-256 digest (`<repo>@sha256:<64 hex>`). */
-export const BLDIMG_DIGEST_RE =
-  /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*@sha256:[0-9a-f]{64}$/;
+/** SEP-58 build image regex from #1141 (`<registry>/<repo>@sha256:<64 hex>`). */
+export const BLDIMG_DIGEST_RE = BLDIMG_RE;
 
-const MANIFEST_LIST_MEDIA_TYPES = new Set([
+export const MANIFEST_LIST_MEDIA_TYPES = new Set([
   'application/vnd.docker.distribution.manifest.list.v2+json',
   'application/vnd.oci.image.index.v1+json',
 ]);
@@ -47,6 +52,8 @@ export interface AllowlistConfig {
 
 export interface AllowlistDeps {
   inspectMediaType?: (image: string) => Promise<string | null>;
+  engine?: string;
+  env?: NodeJS.ProcessEnv;
 }
 
 export type BuildPlanCheckResult =
@@ -70,14 +77,16 @@ export function parseImageAllowlist(raw = process.env.VERIFIER_IMAGE_ALLOWLIST):
   return items.length > 0 ? items : [...DEFAULT_IMAGE_ALLOWLIST];
 }
 
-async function defaultInspectMediaType(image: string): Promise<string | null> {
-  const { stdout } = await execFileAsync('docker', [
-    'buildx',
-    'imagetools',
-    'inspect',
-    '--raw',
-    image,
-  ]);
+async function defaultInspectMediaType(
+  image: string,
+  engine = 'docker',
+  env?: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  const { stdout } = await execFileAsync(
+    engine,
+    ['buildx', 'imagetools', 'inspect', '--raw', image],
+    { encoding: 'utf8', ...(env ? { env } : {}) },
+  );
   const parsed = JSON.parse(stdout) as { mediaType?: unknown };
   return typeof parsed.mediaType === 'string' ? parsed.mediaType : null;
 }
@@ -90,23 +99,26 @@ function isSafeManifestPath(value: string): boolean {
   return normalized === 'Cargo.toml' || normalized.endsWith('/Cargo.toml');
 }
 
-export async function checkBuildPlan(
+/**
+ * Validates the build plan purely in memory (no container engine calls):
+ * `bldimg` syntax and allowlist prefix, `bldarg`, and `bldopt`.
+ */
+export function checkStaticBuildPlan(
   meta: BuildPlanMeta,
   config: AllowlistConfig = {},
-  deps: AllowlistDeps = {},
-): Promise<BuildPlanCheckResult> {
+): BuildPlanCheckResult {
   const allowlist =
     config.imageAllowlist && config.imageAllowlist.length > 0
       ? config.imageAllowlist
       : parseImageAllowlist();
 
-  // 1. Validate build image: digest-pinned and matching an allowed repo prefix.
-  if (!BLDIMG_DIGEST_RE.test(meta.bldimg)) {
+  // 1. Validate build image: digest-pinned with registry host and matching an allowed repo prefix.
+  if (!BLDIMG_RE.test(meta.bldimg)) {
     return {
       ok: false,
       verdict: 'Unreproducible',
       reasonSlug: 'build_image_not_allowed',
-      message: `Build image must be pinned by sha256 digest: ${meta.bldimg}`,
+      message: `Build image must match SEP-58 digest-pinned format: ${meta.bldimg}`,
     };
   }
   const repo = meta.bldimg.slice(0, meta.bldimg.indexOf('@'));
@@ -120,19 +132,7 @@ export async function checkBuildPlan(
     };
   }
 
-  // 2. Reject multi-arch manifest lists (SEP-58 §1 requires single-arch manifest).
-  const inspect = deps.inspectMediaType ?? defaultInspectMediaType;
-  const mediaType = await inspect(meta.bldimg);
-  if (mediaType && MANIFEST_LIST_MEDIA_TYPES.has(mediaType)) {
-    return {
-      ok: false,
-      verdict: 'Unreproducible',
-      reasonSlug: 'build_image_not_allowed',
-      message: `Build image digest points to a multi-arch manifest list (${mediaType}), not a single-architecture manifest`,
-    };
-  }
-
-  // 3. Validate bldarg: absent or exactly ["contract", "build"].
+  // 2. Validate bldarg: absent or exactly ["contract", "build"].
   if (meta.bldarg !== undefined && meta.bldarg.length > 0) {
     if (meta.bldarg.length !== 2 || meta.bldarg[0] !== 'contract' || meta.bldarg[1] !== 'build') {
       return {
@@ -144,7 +144,7 @@ export async function checkBuildPlan(
     }
   }
 
-  // 4. Validate bldopt allowlist.
+  // 3. Validate bldopt allowlist.
   const warnings: string[] = [];
   let hasLocked = false;
   for (const opt of meta.bldopt ?? []) {
@@ -162,6 +162,14 @@ export async function checkBuildPlan(
       };
     }
     const value = opt.slice(matchedPrefix.length);
+    if (!value || /\s/.test(value)) {
+      return {
+        ok: false,
+        verdict: 'Unreproducible',
+        reasonSlug: 'build_arguments_not_allowed',
+        message: `Invalid value for ${matchedPrefix}: ${value}`,
+      };
+    }
     if (matchedPrefix === '--manifest-path=' && !isSafeManifestPath(value)) {
       return {
         ok: false,
@@ -179,4 +187,40 @@ export async function checkBuildPlan(
   }
 
   return { ok: true, warnings };
+}
+
+/**
+ * Inspects the remote manifest media type and rejects multi-arch manifest
+ * lists / OCI image indexes (SEP-58 §1 requires a single-arch manifest).
+ */
+export async function checkImageManifest(
+  bldimg: string,
+  deps: AllowlistDeps = {},
+): Promise<BuildPlanCheckResult> {
+  const inspect =
+    deps.inspectMediaType ?? ((img: string) => defaultInspectMediaType(img, deps.engine, deps.env));
+  const mediaType = await inspect(bldimg);
+  if (mediaType && MANIFEST_LIST_MEDIA_TYPES.has(mediaType)) {
+    return {
+      ok: false,
+      verdict: 'Unreproducible',
+      reasonSlug: 'build_image_not_allowed',
+      message: `Build image digest points to a multi-arch manifest list (${mediaType}), not a single-architecture manifest`,
+    };
+  }
+  return { ok: true, warnings: [] };
+}
+
+export async function checkBuildPlan(
+  meta: BuildPlanMeta,
+  config: AllowlistConfig = {},
+  deps: AllowlistDeps = {},
+): Promise<BuildPlanCheckResult> {
+  const staticCheck = checkStaticBuildPlan(meta, config);
+  if (!staticCheck.ok) return staticCheck;
+
+  const manifestCheck = await checkImageManifest(meta.bldimg, deps);
+  if (!manifestCheck.ok) return manifestCheck;
+
+  return { ok: true, warnings: staticCheck.warnings };
 }

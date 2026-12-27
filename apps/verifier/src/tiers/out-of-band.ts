@@ -340,6 +340,8 @@ export async function verifyOutOfBand(
   } = config;
   const outcome = await rebuildSep58(wasm, meta, {
     ...rebuildConfig,
+    // Already validated by `config.imageAllowed(submission.build)` above.
+    imageAllowed: () => true,
     // Only what the submission lists goes back through --meta.
     passbackKeys: new Set((submission.build.meta ?? []).map(([k]) => k)),
     fetchSource: async () => {

@@ -176,6 +176,7 @@ indexer's Postgres sync is an accelerant for it, not a dependency.
 - `apps/indexer` — attestation + deployment + operations + activity workers; needs `DATABASE_URL`
 - `packages/db` — Prisma schema + committed migrations; no hosted Postgres yet
 - `packages/sdk` — external SDK over the `/api/v1` REST API; in-tree, not yet published to npm
+- `packages/mcp` — MCP server whose `check_contract` tool tells an AI agent who built a contract; in-tree, not yet published to npm
 
 ## Running the indexer
 

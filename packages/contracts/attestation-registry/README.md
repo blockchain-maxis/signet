@@ -51,6 +51,25 @@ the on-chain WASM sha256 and the `identity_registry` read-back.
 See [`docs/SECURITY_REVIEW.md` §8](../../../docs/SECURITY_REVIEW.md#8-attestation-registry-contract)
 for the checklist PRs touching `src/lib.rs` must keep true.
 
+## Auth matrix
+
+Every write needs exactly one signature, checked with `require_auth`. Nobody
+else's works, and the signature covers all the arguments: one given for an
+attestation cannot carry another.
+
+| Write                                    | Must be signed by | Refused when signed by                 | Test                                                                             |
+| ---------------------------------------- | ----------------- | -------------------------------------- | -------------------------------------------------------------------------------- |
+| `initialize`                             | `admin`           | anyone else                            | `auth_initialize_admin_only`                                                     |
+| `register_verifier`                      | `verifier`        | the handle's previous owner, the admin | `auth_register_verifier_verifier_only`                                           |
+| `attest`                                 | `verifier`        | another registered verifier, the admin | `auth_attest_verifier_only`, `auth_attest_signature_is_bound_to_the_attestation` |
+| `revoke`                                 | `verifier`        | another verifier, the admin            | `auth_revoke_verifier_only`                                                      |
+| `suspend_verifier`, `unsuspend_verifier` | the current admin | the verifier itself, another verifier  | `auth_suspend_and_unsuspend_admin_only`                                          |
+| `set_admin`                              | the current admin | the new admin, a verifier              | `auth_set_admin_current_admin_only`                                              |
+
+The `resolve` call that `register_verifier` and `attest` make on the identity
+registry needs no signature of its own. Reads need none either
+(`reads_need_no_auth`).
+
 ## Interface
 
 Every `pub fn` currently defined in [`src/lib.rs`](./src/lib.rs):
@@ -66,6 +85,87 @@ downstream bindings can rely on stable numbering; entry points for verifier
 registration, attestation submission/revocation, read/index lookups,
 suspension (#1131), and admin rotation will be added to this table as they land
 on `main`.
+
+## Errors
+
+A failed call reports `Error(Contract, #N)`, where `N` is one of these codes. The
+codes are append-only: a deployed contract keeps its numbering forever.
+
+| Code | Name                          | When                                                                                                                 |
+| ---- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1    | `AlreadyInitialized`          | The attestation registry is already initialized.                                                                     |
+| 2    | `NotInitialized`              | The attestation registry has not been initialized yet.                                                               |
+| 3    | `VerifierNotRegistered`       | This verifier is not registered on the attestation registry.                                                         |
+| 4    | `HandleNotBound`              | This handle is not bound to the verifier's wallet on the identity registry.                                          |
+| 5    | `IdentityRegistryUnavailable` | The identity registry could not be called to check the verifier's handle.                                            |
+| 6    | `VerdictNotAllowed`           | This verdict does not fit the method: UpgradeCheck takes only Passed or Failed, and no other method takes those two. |
+| 7    | `BundleHashRequired`          | An UpgradeCheck attestation must include a bundle hash.                                                              |
+| 8    | `InvalidReason`               | The reason code must be 0 for Verified and Passed, and non-zero for every other verdict.                             |
+| 9    | `FieldTooLong`                | A field is too long: a handle can have at most 32 bytes, and a source URI or build image at most 256.                |
+| 10   | `TooManyVerifiers`            | This wasm hash already has attestations from 16 verifiers, the most it can hold.                                     |
+| 11   | `PageTooLarge`                | The page is too large: ask for at most 7 entries at a time.                                                          |
+| 12   | `AttestationNotFound`         | This verifier has no attestation to revoke for this wasm hash and method.                                            |
+| 13   | `VerifierSuspended`           | This verifier is suspended, so it cannot register or attest until the admin lifts the suspension.                    |
+| 14   | `AlreadySuspended`            | This verifier is already suspended.                                                                                  |
+| 15   | `NotSuspended`                | This verifier is not suspended.                                                                                      |
+| 16   | `TooManySuspended`            | No more verifiers can be suspended, because 64 already are.                                                          |
+
+TypeScript callers get the same messages from
+[`packages/types/src/attestation-errors.ts`](../../types/src/attestation-errors.ts).
+[`scripts/check-contract-errors.mjs`](../../../scripts/check-contract-errors.mjs)
+fails in CI when the enum, that file and this table differ, or when an existing
+code changes.
+
+## Resource limits
+
+One wasm hash can hold 64 records: 16 verifiers with one record for each of the
+four methods. The worst case of each resource, with every field at its maximum
+length, against the network's limit for one transaction:
+
+| Limit                           | Per transaction | Worst case | Call                                             | Headroom      |
+| ------------------------------- | --------------- | ---------- | ------------------------------------------------ | ------------- |
+| Return value and events (bytes) | 16,384          | **67,788** | `get`, 64 records                                | **4.1× over** |
+|                                 |                 | 7,432      | `list`, 7 records                                | 2.2×          |
+|                                 |                 | 1,044      | `attest`, overwrite                              | 15×           |
+| Ledger entries in the footprint | 400             | 67         | `get`, 64 records                                | 6×            |
+| Memory (bytes)                  | 41,943,040      | 2,537,188  | `attest`, overwrite                              | 16×           |
+| Write bytes                     | 132,096         | 7,160      | `attest`, 64th entry                             | 18×           |
+| Instructions                    | 400,000,000     | 15,770,369 | `get`, 64 records, 63 suspended verifiers        | 25×           |
+| Write entries                   | 200             | 5          | `register_verifier`                              | 40×           |
+| Disk read entries               | 200             | 0          | none reads from disk unless an entry is archived | —             |
+| Disk read bytes                 | 200,000         | 0          | same                                             | —             |
+
+**A submitted `get` fails once a hash has more than about 15 of the largest
+records.** The network counts a call's return value together with its events
+([`InvokeHostFunctionOpFrame.cpp`](https://github.com/stellar/stellar-core/blob/master/src/transactions/InvokeHostFunctionOpFrame.cpp)),
+and each of those records is about 1,060 bytes. So:
+
+- **Reading by simulation**, as the website does, is not held to this limit,
+  only to instructions and memory. `get` works there at the full cap.
+- **In a transaction**, for example to extend records, call `list` instead. Its
+  page is capped at 7 records for this reason.
+- **From another contract**, `get` is not limited by it either. Only what the
+  outermost call returns is counted.
+
+The worst cases are measured by [`src/cost_test.rs`](./src/cost_test.rs) on the
+release wasm, on 2026-12-26. To measure again, from `packages/contracts`:
+
+```bash
+stellar contract build
+cargo test -p signet-attestation-registry wasm_costs -- --ignored --nocapture
+```
+
+`cargo test` compares the same calls with `cost_baseline.json`. It runs the
+contract natively, so its instruction and memory figures are lower than these.
+
+The limits were read from testnet and mainnet on the same day, and are the same
+on both (stellar-cli 25.2.0):
+
+```bash
+stellar network settings --network testnet --output json-formatted
+stellar network settings --rpc-url <mainnet RPC> \
+  --network-passphrase 'Public Global Stellar Network ; September 2015' --output json-formatted
+```
 
 ## Storage lifetime
 

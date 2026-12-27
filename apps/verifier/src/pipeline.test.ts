@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type Method, verifyJob } from './pipeline';
+import { StopWorkerError } from './queue/errors';
 
 test('signs only the tiers that reached a verdict', async () => {
   const signed: Method[] = [];
@@ -33,4 +34,14 @@ test('skips unknown outcomes and disabled tiers', async () => {
     },
   );
   assert.deepEqual(result, { signed: [], failed: ['sep55'] });
+});
+
+test('a verifier that may not sign stops the job instead of failing one method', async () => {
+  const stop = new StopWorkerError('suspended');
+  const deps = {
+    resolveWasm: async () => null,
+    tiers: { sep58: async () => ({ verdict: 'verified' }) },
+    sign: async () => Promise.reject(stop),
+  };
+  await assert.rejects(verifyJob({ wasmHash: 'aa', kind: 'auto' }, deps), stop);
 });

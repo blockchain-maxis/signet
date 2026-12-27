@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
+import { headers } from 'next/headers';
 import { SignetMonogram } from '../(marketing)/components/signet-monogram';
+import { CopyAddress } from '../p/[handle]/copy-address';
+import { truncateMiddle } from '@/lib/contract-header';
 import { loadEvidence } from '@/lib/evidence/loader';
 import {
   buildEvidenceView,
@@ -55,7 +58,7 @@ async function resolveView(handleRaw: string, contractsRaw: string): Promise<Evi
   if (parsed.kind !== 'ok') {
     return { kind: 'message', title: 'Check the contract IDs', text: contractListMessage(parsed) };
   }
-  return buildEvidenceView(await loadEvidence(handle, parsed.contracts));
+  return buildEvidenceView(await loadEvidence(handle, parsed.contracts, await headers()));
 }
 
 /**
@@ -71,8 +74,8 @@ export default async function EvidencePage({ searchParams }: { searchParams: Sea
 
   return (
     <div className="relative min-h-screen bg-[#0a0908] text-[#f5f4ee]">
-      <nav className="flex items-center justify-between border-b border-[#1f1d19] px-8 py-6 md:px-14">
-        <a href="/" className="flex items-center gap-3">
+      <nav className="flex items-center justify-between border-b border-[#1f1d19] px-8 py-3 md:px-14">
+        <a href="/" className="flex min-h-11 min-w-11 items-center gap-3">
           <SignetMonogram className="h-5 w-5 text-[#f5f4ee]" />
           <span className="text-[14px] font-medium tracking-tight">Signet</span>
         </a>
@@ -120,7 +123,7 @@ export default async function EvidencePage({ searchParams }: { searchParams: Sea
             defaultValue={handleRaw}
             autoComplete="off"
             spellCheck={false}
-            className="min-h-11 border border-[#1f1d19] bg-[#0e0d0b] px-4 py-2 text-[14px] text-[#f5f4ee] focus:border-[#8b1a1a] focus:outline-none"
+            className="min-h-11 border border-[#1f1d19] bg-[#0e0d0b] px-4 py-2 text-[14px] text-[#f5f4ee] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b]"
             style={MONO}
           />
           <label
@@ -137,7 +140,7 @@ export default async function EvidencePage({ searchParams }: { searchParams: Sea
             defaultValue={contractsRaw}
             aria-describedby="contracts-hint"
             spellCheck={false}
-            className="border border-[#1f1d19] bg-[#0e0d0b] px-4 py-2 text-[14px] text-[#f5f4ee] focus:border-[#8b1a1a] focus:outline-none"
+            className="border border-[#1f1d19] bg-[#0e0d0b] px-4 py-2 text-[14px] text-[#f5f4ee] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b]"
             style={MONO}
           />
           <p id="contracts-hint" className="text-[12px] text-[#8a8779]">
@@ -174,9 +177,13 @@ export default async function EvidencePage({ searchParams }: { searchParams: Sea
                   className="border-l-2 border-[#5c4a1f] px-5 py-4"
                   data-testid="evidence-row"
                 >
-                  <p className="break-all text-[13px] text-[#f5f4ee]" style={MONO}>
-                    {row.address}
-                  </p>
+                  <CopyAddress
+                    address={row.address}
+                    display={row.address}
+                    shortDisplay={truncateMiddle(row.address, 10, 8)}
+                    label="contract address"
+                    copiedLabel="Contract address copied"
+                  />
                   <dl className="mt-3 grid gap-x-6 gap-y-2 text-[13px] leading-[1.7] text-[#b8b5a8] md:grid-cols-[9rem_1fr]">
                     <dt
                       className="text-[10px] uppercase tracking-[0.22em] text-[#8a8779]"
@@ -192,8 +199,11 @@ export default async function EvidencePage({ searchParams }: { searchParams: Sea
                       Source check
                     </dt>
                     <dd>
-                      {row.verification.text}{' '}
-                      <a href={row.verification.href} className={LINK}>
+                      <span className="block">{row.verification.text}</span>
+                      <a
+                        href={row.verification.href}
+                        className={`inline-flex min-h-11 items-center ${LINK}`}
+                      >
                         See the verdict →
                       </a>
                     </dd>

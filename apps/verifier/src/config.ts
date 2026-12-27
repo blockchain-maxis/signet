@@ -3,6 +3,7 @@ import path from 'node:path';
 import { Keypair, StrKey, type FeeBumpTransaction, type Transaction } from '@stellar/stellar-sdk';
 import { isValidHandle, normalizeNetwork, type Network } from '@signet/types';
 import { assertNetworkUrls } from './network-guard.js';
+import { DEFAULT_MAX_ARCHIVE_BYTES } from './source/archive.js';
 
 /**
  * The verifier's configuration, read once at startup.
@@ -44,9 +45,21 @@ export interface VerifierConfig {
   concurrency: number;
   rebuildTimeoutMs: number;
   workDir: string;
+  /** Source archives by hash, `<sha256>.tar.gz` or `.tar` (#1149). */
+  archiveDir: string;
+  /** Largest source archive downloaded. */
+  maxArchiveBytes: number;
   logLevel: LogLevel;
   /** `VERIFIER_SUBMIT_TOKEN`; null turns `POST /submissions` off. */
   submitToken: string | null;
+  /** `VERIFIER_DATABASE_URL`; null selects the in-memory job store (#1159). */
+  databaseUrl: string | null;
+  /**
+   * `VERIFIER_INDEXER_FEED_MS`: how often to scan indexed contracts (#1159).
+   * Defaults to 10 minutes when `VERIFIER_DATABASE_URL` is set; null (off)
+   * when `VERIFIER_DATABASE_URL` is unset or `VERIFIER_INDEXER_FEED_MS=0`.
+   */
+  indexerFeedIntervalMs: number | null;
   /**
    * True when nothing will be submitted: `VERIFIER_DRY_RUN=true`, or no
    * secret, or no registry id.
@@ -178,6 +191,21 @@ export function loadConfig(env: Env = process.env): VerifierConfig {
     fail('VERIFIER_SUBMIT_TOKEN is too short: use at least 32 random characters.');
   }
 
+  const databaseUrl = read(env, 'VERIFIER_DATABASE_URL') ?? null;
+  const rawFeedMs = read(env, 'VERIFIER_INDEXER_FEED_MS');
+  let indexerFeedIntervalMs: number | null = null;
+  if (rawFeedMs !== undefined) {
+    const parsed = Number(rawFeedMs);
+    if (!Number.isInteger(parsed) || parsed < 0) {
+      fail(`Invalid VERIFIER_INDEXER_FEED_MS: "${rawFeedMs}". Expected an integer >= 0.`);
+    }
+    indexerFeedIntervalMs = parsed === 0 ? null : parsed;
+  } else if (databaseUrl !== null) {
+    indexerFeedIntervalMs = 600_000;
+  }
+
+  const workDir = read(env, 'VERIFIER_WORK_DIR') ?? path.join(os.tmpdir(), 'signet-verifier');
+
   return {
     sourceNetwork,
     sourceRpcUrl,
@@ -189,9 +217,15 @@ export function loadConfig(env: Env = process.env): VerifierConfig {
     handle,
     concurrency: intEnv(env, 'VERIFIER_CONCURRENCY', 1, { min: 1, max: 8 }),
     rebuildTimeoutMs: intEnv(env, 'VERIFIER_REBUILD_TIMEOUT_MS', 900_000, { min: 60_000 }),
-    workDir: read(env, 'VERIFIER_WORK_DIR') ?? path.join(os.tmpdir(), 'signet-verifier'),
+    workDir,
+    archiveDir: read(env, 'VERIFIER_ARCHIVE_DIR') ?? path.join(workDir, 'archives'),
+    maxArchiveBytes: intEnv(env, 'VERIFIER_MAX_ARCHIVE_BYTES', DEFAULT_MAX_ARCHIVE_BYTES, {
+      min: 1,
+    }),
     logLevel,
     submitToken,
+    databaseUrl,
+    indexerFeedIntervalMs,
     dryRun: booleanEnv(env, 'VERIFIER_DRY_RUN') || !signer || !attestationRegistryId,
   };
 }

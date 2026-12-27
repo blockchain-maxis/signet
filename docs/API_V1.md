@@ -339,6 +339,22 @@ answers with a `Deprecation` header naming this one.
 
 `GET /api/v1/verify/{wasmHash}` returns the signed verification records and upgrade checks for one WASM hash. Only signed records decide `status` (`verified`, `mismatched` or `unverified`), and a signed mismatch wins over a verified. `unverifiedReasons` says why when it is not verified. Until a verification source is configured the answer is `unverified` with `registry_not_configured`. When the on-chain source cannot be read, the response is a 503. The response is not cached.
 
+### What has a verifier signed?
+
+`GET /api/v1/verifiers/{handle}/attestations` (#1222) lists everything one verifier has signed,
+newest first, so a reader can weigh the signer and not only the signature:
+
+- One row per signed verdict. A verdict the verifier replaced has `supersededAt`, and one it withdrew
+  has `revokedAt` and `revokeTx`. A row is current while both dates are null.
+- `tx` is the transaction that carries the signature. It is null for a record read back from contract
+  state.
+- `meta.verifier` is `{ address, handle, registeredLedger, suspended }`, read from the registry and
+  cached for 5 minutes. A suspended verifier keeps its rows here, although the contract's own `get`
+  leaves them out.
+- The cursor is a keyset over `createdAt` and `id`. `limit` defaults to 25 and is at most 100.
+- A handle that is not a registered verifier is a `404` with `details.reason: "not_a_verifier"`.
+- Without a database, or when a registry cannot be read, it is a `503`, never an empty list.
+
 ### Badge
 
 `GET /api/v1/badge/{handle}.svg` (#656) is a "Verified by Signet" badge for a README or
@@ -379,6 +395,33 @@ safety or audit status, or for who the person behind the handle is.
 - The SVG is self-contained: no fonts, images or scripts are fetched, every string is
   escaped, and it has a `<title>`.
 - `Cache-Control: public, max-age=300` with a weak `ETag`; `unavailable` is `no-store`.
+
+#### Contract badge
+
+`GET /api/v1/badge/contract/{address}.svg` (#1184) says how a contract's live code was checked
+against its source. It reads the WASM hash the contract runs now, then the signed attestations
+for that hash (the answer of `/verify/{wasmHash}`):
+
+```markdown
+[![Signet source check](https://signet.example/api/v1/badge/contract/CAMY….svg)](https://signet.example/verify/CAMY…)
+```
+
+| State              | Shows                             | When                                                                                                                     |
+| ------------------ | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `source-rebuilt`   | `rebuilt from source · 2 signers` | A signed SEP-58 rebuild matched the live code.                                                                           |
+| `build-attested`   | `GitHub build attested`           | A signed SEP-55 check matched the live code to a GitHub build.                                                           |
+| `source-submitted` | `source submitted · 1 signer`     | Source submitted separately was rebuilt, matched and signed.                                                             |
+| `mismatch`         | `code does not match source`      | Any signed check found a mismatch, whatever the others found.                                                            |
+| `unverified`       | `not verified`                    | No signed match or mismatch, no such contract, a Stellar asset contract, or an invalid contract ID.                      |
+| `unavailable`      | `status unavailable`, grey        | The contract or the attestation registry could not be read, none is configured, or `?network=` is not this deployment's. |
+
+Apart from `mismatch`, the strongest method wins, in the order of the table. Signers are the
+distinct verifiers whose signed result matched by that method. Unsigned reports never change the
+badge. Matching source shows where the code came from, not that it is safe.
+
+The rules above for `?style=`, the network segment, caching and the rate limit apply here too.
+`?network=` names the network the contract is on. A deployment reads one network, so any other
+value is `unavailable`, never a verdict from the wrong network.
 
 ## Completeness
 

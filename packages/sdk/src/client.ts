@@ -1,11 +1,14 @@
 import type {
+  Evidence,
   Handle,
   ProfileResponse,
+  Provenance,
   RegistryCount,
   RegistryEntry,
   V1Data,
   V1Meta,
   V1Schemas,
+  Verification,
 } from './types.ts';
 import {
   ApiError,
@@ -57,6 +60,8 @@ const DEFAULT_MAX_RETRIES = 2;
 const MAX_BACKOFF_MS = 5_000;
 /** The longest `Retry-After` the client waits out by itself, in seconds. */
 const MAX_AUTO_RETRY_AFTER_S = 5;
+/** The most contracts `GET /api/v1/evidence` takes in one request. */
+const MAX_EVIDENCE_CONTRACTS = 20;
 
 /** An `AbortController`-aborted fetch, across browsers and Node 17+. */
 function isAbortError(err: unknown): boolean {
@@ -429,6 +434,72 @@ export class SignetClient {
     return contract ? { verified: true, attribution: contract.attribution } : { verified: false };
   }
 
+  /**
+   * As `dataOrNull`, but only the API's own `not_found` is the answer `null`. A
+   * deployment that does not serve the route sends a 404 page with no code; that
+   * throws, because it says nothing about what was asked.
+   */
+  private async answerOrNull<T>(path: string, options?: RequestOptions): Promise<T | null> {
+    try {
+      return (await this.request<T>(path, options)).data;
+    } catch (err) {
+      if (err instanceof NotFoundError && err.code === 'not_found') return null;
+      throw err;
+    }
+  }
+
+  /**
+   * Who deployed a contract, the handle behind that wallet, and what is known
+   * about the code it runs now (`GET /api/v1/contracts/{address}/provenance`);
+   * null when no such contract exists. "Could not check" throws
+   * (`UnavailableError`), and so does a deployment that does not serve this
+   * route yet (`NotFoundError` with no `code`).
+   */
+  async getProvenance(
+    address: string,
+    options: RequestOptions & { network?: string } = {},
+  ): Promise<Provenance | null> {
+    const { network, ...rest } = options;
+    return this.answerOrNull(`/contracts/${encodeURIComponent(address)}/provenance`, {
+      ...rest,
+      query: { ...rest.query, network },
+    });
+  }
+
+  /**
+   * Who verified the code behind a WASM hash (`GET /api/v1/verify/{wasmHash}`).
+   * Never null: a hash nobody attested is `status: 'unverified'` with the
+   * reasons. Only `signed` items count toward `status`. When the on-chain
+   * source could not be read this throws `UnavailableError`, so "could not
+   * check" is never reported as "unverified".
+   */
+  async getVerification(wasmHash: string, options?: RequestOptions): Promise<Verification> {
+    return (await this.request<Verification>(`/verify/${encodeURIComponent(wasmHash)}`, options)).data;
+  }
+
+  /**
+   * The facts about up to 20 contracts a handle claims (`GET /api/v1/evidence`):
+   * whether it deployed them, how their code was verified, and 30-day activity.
+   * Null when the handle is not bound. More than 20 contracts reject with a
+   * `ValidationError` before any request.
+   */
+  async getEvidence(
+    handle: Handle,
+    contracts: readonly string[],
+    options: RequestOptions = {},
+  ): Promise<Evidence | null> {
+    if (contracts.length > MAX_EVIDENCE_CONTRACTS) {
+      throw new ValidationError(
+        `getEvidence takes at most ${MAX_EVIDENCE_CONTRACTS} contracts, got ${contracts.length}`,
+        { parameter: 'contracts' },
+      );
+    }
+    return this.answerOrNull('/evidence', {
+      ...options,
+      query: { ...options.query, handle, contracts: contracts.join(',') },
+    });
+  }
+
   /** A deployed contract's embedded interface (`GET /api/v1/contracts/{address}/spec`); null when there is none. */
   async getContractSpec(address: string, options?: RequestOptions): Promise<V1Data<'getContractSpec'> | null> {
     return this.dataOrNull(`/contracts/${encodeURIComponent(address)}/spec`, options);
@@ -448,6 +519,20 @@ export class SignetClient {
     options: PageOptions = {},
   ): Promise<Page<V1Schemas['Operation'], V1Meta<'getProfileOperations'>>> {
     return this.page(`/profiles/${encodeURIComponent(handle)}/operations`, options);
+  }
+
+  /**
+   * One page of everything a verifier has signed, newest first
+   * (`GET /api/v1/verifiers/{handle}/attestations`). Verdicts it replaced or
+   * withdrew are included, marked by `supersededAt` and `revokedAt`.
+   * `meta.verifier` says who it is and whether it is suspended. A handle that
+   * is not a verifier rejects with `not_found`.
+   */
+  async listVerifierAttestations(
+    handle: Handle,
+    options: PageOptions = {},
+  ): Promise<Page<V1Schemas['VerifierAttestation'], V1Meta<'getVerifierAttestations'>>> {
+    return this.page(`/verifiers/${encodeURIComponent(handle)}/attestations`, options);
   }
 
   /**
@@ -492,6 +577,20 @@ export class SignetClient {
   ): PageIterator<V1Schemas['Operation']> {
     return new PageIterator((cursor) =>
       this.listOperations(handle, { cursor, limit: options.pageSize, signal: options.signal }),
+    );
+  }
+
+  /** Everything a verifier has signed, as `iterateContracts` does for contracts. */
+  iterateVerifierAttestations(
+    handle: Handle,
+    options: { pageSize?: number; signal?: AbortSignal } = {},
+  ): PageIterator<V1Schemas['VerifierAttestation']> {
+    return new PageIterator((cursor) =>
+      this.listVerifierAttestations(handle, {
+        cursor,
+        limit: options.pageSize,
+        signal: options.signal,
+      }),
     );
   }
 

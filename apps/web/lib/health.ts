@@ -32,6 +32,7 @@ import {
 import { getNonceStoreStatus } from './nonce-store.ts';
 import { getRateLimitStoreStatus } from './rate-limit.ts';
 import { logger } from './logger.ts';
+import { onChainConfigFromEnv } from './verification/onchain-source.ts';
 
 /** Per-dependency verdict. `skipped` means "not configured here", not "healthy". */
 export type CheckStatus = 'up' | 'down' | 'skipped';
@@ -67,6 +68,11 @@ export interface HealthChecks {
    * a reason to call the deployment degraded.
    */
   rateLimitStore: StoreStatus;
+  /**
+   * The on-chain Attestation Registry, via `verifier_count` simulation (#1221).
+   * `skipped` when `ATTESTATION_REGISTRY_ID` is unset.
+   */
+  attestationRegistry?: CheckStatus;
   /**
    * Pairing: whether a wallet↔handle binding can be established and read right
    * now. It has no dependency of its own — it is the *composition* of the two
@@ -149,7 +155,11 @@ export async function checkIndexer(
     const lastTickTime = tick.lastSuccessAt.getTime();
     const lagSeconds = Math.max(0, Math.floor((now - lastTickTime) / 1000));
     const staleAfterMs = options.staleAfterMs ?? getIndexerStaleAfterMs();
-    const isStale = now - lastTickTime > staleAfterMs;
+    const verification = rows.find((r) => r.worker === 'verification');
+    const verificationStale =
+      verification !== undefined &&
+      (!verification.lastSuccessAt || now - verification.lastSuccessAt.getTime() > staleAfterMs);
+    const isStale = now - lastTickTime > staleAfterMs || verificationStale;
 
     return {
       status: isStale ? 'down' : 'up',
@@ -219,6 +229,60 @@ export async function checkRegistry(options: RegistryReadOptions = {}): Promise<
   }
 }
 
+export interface AttestationRegistryHealthOptions {
+  contractId?: string;
+  probe?: (contractId: string, signal: AbortSignal) => Promise<number>;
+  timeoutMs?: number;
+}
+
+async function defaultAttestationRegistryProbe(contractId: string): Promise<number> {
+  const { Client } = await import('@signet/attestation-registry-client');
+  const { networkPassphrase } = await import('@signet/types');
+  const { rpc } = await import('@stellar/stellar-sdk');
+  const cfg = onChainConfigFromEnv({
+    ...process.env,
+    ATTESTATION_REGISTRY_ID: contractId,
+  });
+  if (!cfg) throw new Error('Attestation registry config unavailable');
+  const client = new Client({
+    contractId: cfg.contractId,
+    networkPassphrase: networkPassphrase(cfg.network),
+    rpcUrl: cfg.rpcUrl,
+    allowHttp: cfg.rpcUrl.startsWith('http://'),
+  });
+  const tx = await client.verifier_count();
+  if (tx.simulation && rpc.Api.isSimulationRestore(tx.simulation)) {
+    throw new Error('Attestation registry instance requires restore');
+  }
+  return Number(tx.result);
+}
+
+/**
+ * Attestation Registry readiness (#1221).
+ * `skipped` when `ATTESTATION_REGISTRY_ID` is unset; otherwise runs one cheap
+ * simulated `verifier_count` call within `CHECK_TIMEOUT_MS`.
+ */
+export async function checkAttestationRegistry(
+  options: AttestationRegistryHealthOptions = {},
+): Promise<CheckStatus> {
+  const contractId = options.contractId ?? process.env.ATTESTATION_REGISTRY_ID;
+  if (!contractId || !contractId.trim()) return 'skipped';
+
+  const timeoutMs = options.timeoutMs ?? CHECK_TIMEOUT_MS;
+  const controller = new AbortController();
+  const runProbe = options.probe
+    ? () => options.probe!(contractId.trim(), controller.signal)
+    : () => defaultAttestationRegistryProbe(contractId.trim());
+
+  try {
+    await withTimeout(runProbe(), timeoutMs);
+    return 'up';
+  } catch {
+    controller.abort();
+    return 'down';
+  }
+}
+
 /**
  * `degraded` when a dependency whose failure users can feel is down.
  *
@@ -233,7 +297,13 @@ export function overallStatus(
   checks: HealthChecks,
   indexer?: IndexerHealthReport,
 ): 'ok' | 'degraded' {
-  const degrading = [checks.db, checks.registry, checks.nonceStore, checks.pairing];
+  const degrading = [
+    checks.db,
+    checks.registry,
+    checks.nonceStore,
+    checks.pairing,
+    ...(checks.attestationRegistry !== undefined ? [checks.attestationRegistry] : []),
+  ];
   if (indexer?.status === 'down') return 'degraded';
   return degrading.includes('down') ? 'degraded' : 'ok';
 }
@@ -254,6 +324,7 @@ export function pairingStatus(db: CheckStatus, registry: CheckStatus): CheckStat
 export interface HealthProbes {
   db?: () => Promise<CheckStatus>;
   registry?: () => Promise<CheckStatus>;
+  attestationRegistry?: () => Promise<CheckStatus>;
   nonceStore?: () => Promise<StoreStatus>;
   rateLimitStore?: () => Promise<StoreStatus>;
   indexer?: () => Promise<IndexerHealthReport>;
@@ -267,17 +338,20 @@ export interface HealthProbes {
  * to give up on the request.
  */
 export async function collectHealth(probes: HealthProbes = {}): Promise<HealthReport> {
-  const [db, registry, nonceStore, rateLimitStore, indexer] = await Promise.all([
-    (probes.db ?? checkDb)(),
-    (probes.registry ?? checkRegistry)(),
-    (probes.nonceStore ?? getNonceStoreStatus)(),
-    (probes.rateLimitStore ?? getRateLimitStoreStatus)(),
-    (probes.indexer ?? checkIndexer)(),
-  ]);
+  const [db, registry, attestationRegistry, nonceStore, rateLimitStore, indexer] =
+    await Promise.all([
+      (probes.db ?? checkDb)(),
+      (probes.registry ?? checkRegistry)(),
+      (probes.attestationRegistry ?? checkAttestationRegistry)(),
+      (probes.nonceStore ?? getNonceStoreStatus)(),
+      (probes.rateLimitStore ?? getRateLimitStoreStatus)(),
+      (probes.indexer ?? checkIndexer)(),
+    ]);
 
   const checks: HealthChecks = {
     db,
     registry,
+    attestationRegistry,
     nonceStore,
     rateLimitStore,
     pairing: pairingStatus(db, registry),

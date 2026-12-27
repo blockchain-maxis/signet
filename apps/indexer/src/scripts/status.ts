@@ -173,7 +173,7 @@ function isTickWorker(worker: string): boolean {
 }
 
 function isEventCursorId(id: string): boolean {
-  return parseInstance(id).base === 'attestation';
+  return ['attestation', 'verification'].includes(parseInstance(id).base);
 }
 
 export function createHttpStatusRpc(rpcUrl: string): StatusRpc {
@@ -272,8 +272,8 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
     positiveIntEnv(process.env.INDEXER_EXECUTABLE_REFRESH_MS, DEFAULT_EXECUTABLE_REFRESH_MS);
   const overdueCutoff = new Date(nowMs - executableRefreshIntervalMs);
 
-  const [heartbeats, cursors, walletsWaitingScan, overdueWasmChecks, rpcHealth] =
-    await Promise.all([
+  const [heartbeats, cursors, walletsWaitingScan, overdueWasmChecks, rpcHealth] = await Promise.all(
+    [
       deps.store.indexerHeartbeat.findMany(),
       deps.store.indexerCursor.findMany(),
       deps.store.wallet.count({ where: { indexRequestedAt: { not: null } } }),
@@ -283,7 +283,8 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
         },
       }),
       deps.rpc.getHealth(),
-    ]);
+    ],
+  );
 
   const latestLedger = rpcHealth.latestLedger;
   let oldestLedger: number | null = rpcHealth.oldestLedger;
@@ -301,7 +302,9 @@ export async function collectStatus(deps: StatusDeps): Promise<StatusReport> {
       const failing = isWorkerFailing(row);
       const isTick = isTickWorker(row.worker);
       const ageMs = row.lastSuccessAt ? Math.max(0, nowMs - row.lastSuccessAt.getTime()) : null;
-      const stale = isTick ? !row.lastSuccessAt || (ageMs !== null && ageMs > staleAfterMs) : undefined;
+      const stale = isTick
+        ? !row.lastSuccessAt || (ageMs !== null && ageMs > staleAfterMs)
+        : undefined;
       return {
         worker: row.worker,
         instance,
@@ -402,9 +405,7 @@ export function formatStatusReport(report: StatusReport): string {
 
   for (const inst of report.instances) {
     lines.push('');
-    lines.push(
-      report.instances.length > 1 ? `=== Instance: ${inst.instance} ===` : 'Workers:',
-    );
+    lines.push(report.instances.length > 1 ? `=== Instance: ${inst.instance} ===` : 'Workers:');
     if (report.instances.length > 1) lines.push('Workers:');
     if (inst.workers.length === 0) {
       lines.push('  (none)');
@@ -457,10 +458,7 @@ export async function runStatusCli(argv: string[], deps: StatusDeps): Promise<nu
   return report.exitCode;
 }
 
-if (
-  process.argv[1]?.endsWith('status.ts') ||
-  process.argv[1]?.endsWith('status.js')
-) {
+if (process.argv[1]?.endsWith('status.ts') || process.argv[1]?.endsWith('status.js')) {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.includes('-h')) {
     console.log(USAGE_TEXT);

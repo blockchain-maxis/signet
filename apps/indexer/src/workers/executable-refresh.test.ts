@@ -21,6 +21,7 @@ const CONFIG: IndexerConfig = {
   tickIntervalMs: 30_000,
   logLevel: 'info',
   runOnce: false,
+  attestationRegistryId: '',
   registryContractId: '',
   eventWindowLedgers: 8_000,
   operationsRetentionDays: 90,

@@ -8,7 +8,8 @@ use soroban_sdk::{
     map,
     testutils::{
         storage::{Instance as _, Persistent as _},
-        Address as _, Events, Ledger, MockAuth, MockAuthInvoke,
+        Address as _, AuthorizedFunction, AuthorizedInvocation, Events, Ledger, MockAuth,
+        MockAuthInvoke,
     },
     vec, xdr, Address, Env, IntoVal, String, Symbol, TryFromVal, Val, Vec,
 };
@@ -1780,4 +1781,248 @@ fn untouched_record_archives_after_ttl() {
         f.client.get(&f.hash(1));
         assert_eq!(f.env.cost_estimate().resources().write_entries, 0);
     }
+}
+
+// ── auth matrix ─────────────────────────────────────────────────────────────
+//
+// One test per write, matching the README's "Auth matrix". `mock_all_auths`
+// accepts any signer, so it cannot catch a write that checks the wrong address;
+// here exactly one address signs each call.
+
+type Outcome =
+    Result<Result<(), soroban_sdk::ConversionError>, Result<Error, soroban_sdk::InvokeError>>;
+
+/// Everything the contract has in instance and persistent storage.
+fn stored(env: &Env, contract: &Address) -> (xdr::ScVal, xdr::ScVal) {
+    env.as_contract(contract, || {
+        let instance = env.storage().instance().all();
+        let persistent = env.storage().persistent().all();
+        (
+            xdr::ScVal::try_from_val(env, &instance.to_val()).unwrap(),
+            xdr::ScVal::try_from_val(env, &persistent.to_val()).unwrap(),
+        )
+    })
+}
+
+/// `call`, which invokes `fn_name` with `args`, needs the signature of `signer`.
+///
+/// Signed by nobody, or by any of `refused`, it fails and changes no storage.
+/// The same call then succeeds once `signer` signs it, so the signature was all
+/// that was wrong. That signature is also the only one the call uses: another
+/// signer, or a sub-invocation such as `resolve` on the identity registry,
+/// would show in `env.auths()`.
+fn assert_signed_by(
+    env: &Env,
+    contract: &Address,
+    (fn_name, args): (&str, Vec<Val>),
+    signer: &Address,
+    refused: &[&Address],
+    call: impl Fn() -> Outcome,
+) {
+    let before = stored(env, contract);
+    env.set_auths(&[]);
+    assert!(
+        matches!(call(), Err(Err(_))),
+        "{fn_name} passed with no signature"
+    );
+    assert_eq!(stored(env, contract), before);
+
+    for (i, wrong) in refused.iter().enumerate() {
+        sign_only(env, wrong, contract, fn_name, args.clone());
+        assert!(
+            matches!(call(), Err(Err(_))),
+            "{fn_name} passed when signed by refused[{i}]"
+        );
+        assert_eq!(stored(env, contract), before);
+    }
+
+    sign_only(env, signer, contract, fn_name, args.clone());
+    assert_eq!(call(), Ok(Ok(())), "{fn_name} failed for its signer");
+    assert_eq!(
+        env.auths(),
+        std::vec![(
+            signer.clone(),
+            AuthorizedInvocation {
+                function: AuthorizedFunction::Contract((
+                    contract.clone(),
+                    Symbol::new(env, fn_name),
+                    args,
+                )),
+                sub_invocations: std::vec![],
+            }
+        )]
+    );
+    assert_ne!(stored(env, contract), before);
+}
+
+#[test]
+fn auth_initialize_admin_only() {
+    let env = Env::default();
+    let client = AttestationRegistryClient::new(&env, &env.register(AttestationRegistry, ()));
+    let admin = Address::generate(&env);
+    let identity = Address::generate(&env);
+    assert_signed_by(
+        &env,
+        &client.address,
+        (
+            "initialize",
+            (admin.clone(), identity.clone()).into_val(&env),
+        ),
+        &admin,
+        &[&Address::generate(&env), &identity],
+        || client.try_initialize(&admin, &identity),
+    );
+}
+
+#[test]
+fn auth_register_verifier_verifier_only() {
+    let f = Fixture::new();
+    let handle = f.string("alice");
+    let previous_owner = f.holder("alice");
+    let verifier = Address::generate(&f.env);
+    f.identity.transfer_handle(&handle, &verifier);
+    assert_signed_by(
+        &f.env,
+        &f.client.address,
+        (
+            "register_verifier",
+            (verifier.clone(), handle.clone()).into_val(&f.env),
+        ),
+        &verifier,
+        &[&previous_owner, &f.admin],
+        || f.client.try_register_verifier(&verifier, &handle),
+    );
+}
+
+#[test]
+fn auth_attest_verifier_only() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let other = f.verifier("bob");
+    let att = f.att(Method::Sep58Rebuild);
+    assert_signed_by(
+        &f.env,
+        &f.client.address,
+        ("attest", (verifier.clone(), att.clone()).into_val(&f.env)),
+        &verifier,
+        &[&other, &f.admin],
+        || f.client.try_attest(&verifier, &att),
+    );
+}
+
+/// The signature covers the whole attestation: signed for one, it does not
+/// carry another that differs in any single part.
+#[test]
+fn auth_attest_signature_is_bound_to_the_attestation() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let signed = f.att(Method::Sep58Rebuild);
+    let args: Vec<Val> = (verifier.clone(), signed.clone()).into_val(&f.env);
+    let submit = |att: &Attestation| {
+        sign_only(&f.env, &verifier, &f.client.address, "attest", args.clone());
+        f.client.try_attest(&verifier, att)
+    };
+
+    // Each is valid on its own, so only the signature can refuse it.
+    let changed = [
+        Attestation {
+            wasm_hash: f.hash(9),
+            ..signed.clone()
+        },
+        Attestation {
+            method: Method::OutOfBand,
+            ..signed.clone()
+        },
+        Attestation {
+            result: Verdict::Mismatch,
+            reason: 205,
+            ..signed.clone()
+        },
+        Attestation {
+            source_uri: f.string("https://example.com/other.tar.gz"),
+            ..signed.clone()
+        },
+        Attestation {
+            source_sha256: None,
+            ..signed.clone()
+        },
+        Attestation {
+            build_image: f.string("other"),
+            ..signed.clone()
+        },
+        Attestation {
+            bundle_hash: Some(f.hash(9)),
+            ..signed.clone()
+        },
+    ];
+    let before = stored(&f.env, &f.client.address);
+    for att in &changed {
+        assert_eq!(validate_attestation(att), Ok(()));
+        assert!(matches!(submit(att), Err(Err(_))), "accepted {att:?}");
+        assert_eq!(stored(&f.env, &f.client.address), before);
+    }
+
+    assert_eq!(submit(&signed), Ok(Ok(())));
+}
+
+#[test]
+fn auth_revoke_verifier_only() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let other = f.verifier("bob");
+    f.attest(&verifier);
+    f.attest(&other);
+    let hash = f.hash(1);
+    let method = Method::Sep58Rebuild;
+    assert_signed_by(
+        &f.env,
+        &f.client.address,
+        (
+            "revoke",
+            (verifier.clone(), hash.clone(), method).into_val(&f.env),
+        ),
+        &verifier,
+        &[&other, &f.admin],
+        || f.client.try_revoke(&verifier, &hash, &method),
+    );
+    assert_eq!(f.shown(), [other]);
+}
+
+#[test]
+fn auth_suspend_and_unsuspend_admin_only() {
+    let f = Fixture::new();
+    let verifier = f.verifier("alice");
+    let other = f.verifier("bob");
+    let args: Vec<Val> = (verifier.clone(),).into_val(&f.env);
+    assert_signed_by(
+        &f.env,
+        &f.client.address,
+        ("suspend_verifier", args.clone()),
+        &f.admin,
+        &[&verifier, &other],
+        || f.client.try_suspend_verifier(&verifier),
+    );
+    assert_signed_by(
+        &f.env,
+        &f.client.address,
+        ("unsuspend_verifier", args),
+        &f.admin,
+        &[&verifier, &other],
+        || f.client.try_unsuspend_verifier(&verifier),
+    );
+}
+
+#[test]
+fn auth_set_admin_current_admin_only() {
+    let f = Fixture::new();
+    let new_admin = Address::generate(&f.env);
+    let verifier = f.verifier("alice");
+    assert_signed_by(
+        &f.env,
+        &f.client.address,
+        ("set_admin", (new_admin.clone(),).into_val(&f.env)),
+        &f.admin,
+        &[&new_admin, &verifier],
+        || f.client.try_set_admin(&new_admin),
+    );
 }

@@ -14,6 +14,7 @@ import {
 /** The name each worker goes by in `failedWorkers`, in the order a tick runs them. */
 const WORKER_KEYS = {
   attestation: 'attestation',
+  verification: 'verification',
   deployment: 'deployment',
   activity: 'activity',
   operations: 'operations',
@@ -39,6 +40,7 @@ function fakeWorkers(): { workers: TickWorkers; ran: string[]; cursorSaves: numb
     };
   const workers: TickWorkers = {
     attestation: ok('attestation', { eventsDecoded: 2 }),
+    verification: ok('verification', { verificationEventsDecoded: 14 }),
     deployment: ok('deployment', {
       highestLedger: 5_000,
       walletsScanned: 3,
@@ -68,6 +70,7 @@ function fakeWorkers(): { workers: TickWorkers; ran: string[]; cursorSaves: numb
 const CLEAN_TOTALS = {
   walletsScanned: 3,
   eventsDecoded: 2,
+  verificationEventsDecoded: 14,
   contractsFound: 1,
   walletsStopped: 0,
   opsUpserted: 7,
@@ -85,6 +88,7 @@ const CLEAN_TOTALS = {
 /** The totals a worker contributes, which fall back to zero when it fails. */
 const TOTALS_OF: Record<WorkerName, (keyof typeof CLEAN_TOTALS)[]> = {
   attestation: ['eventsDecoded'],
+  verification: ['verificationEventsDecoded'],
   deployment: ['walletsScanned', 'contractsFound', 'walletsStopped'],
   activity: ['snapshotsWritten'],
   operations: ['opsUpserted'],
@@ -155,6 +159,17 @@ test('runTick runs every worker in order and adds up what they return', async ()
     lines.filter((l) => l.level === 'error' || l.level === 'warn'),
     [],
   );
+});
+
+test('a verification worker that throws is named, and the workers after it still run', async () => {
+  const { workers, ran } = fakeWorkers();
+  workers.verification = throwing('ledgers 1 to 9 are out of event retention');
+
+  const { result: summary } = await captureLogs(() => runTick(workers));
+
+  assert.deepEqual(summary.failedWorkers, ['verification']);
+  assert.equal(summary.verificationEventsDecoded, 0);
+  assert.deepEqual(ran.slice(0, 2), ['attestation', 'deployment']);
 });
 
 test('an attestation worker that throws does not stop the deployment and operations workers', async () => {
@@ -260,6 +275,7 @@ test('runTick leaves out the invocations and prune workers when they are not pas
 
   assert.deepEqual(ran, [
     'attestation',
+    'verification',
     'deployment',
     'activity',
     'operations',

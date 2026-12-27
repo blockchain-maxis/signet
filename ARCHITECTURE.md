@@ -99,9 +99,9 @@ How a wallet becomes bound to a handle, self-sovereignly, with no trusted oracle
    - `released` → delete the `Wallet` binding.
 
 4. **Result.** The database now holds on-chain-verified bindings, which the
-   website reads first (see *Read path* below).
+   website reads first (see _Read path_ below).
 
-> The registry is deployed on testnet (see *Deployed vs operational-only*), so
+> The registry is deployed on testnet (see _Deployed vs operational-only_), so
 > this flow runs wherever its contract id is configured. Without an id,
 > `claimHandle` throws `RegistryNotConfiguredError` and the UI shows an honest
 > "Phase 2" state, and the attestation worker no-ops.
@@ -172,19 +172,21 @@ and skipped without advancing the relevant cursor, so the next tick retries.
   the web app's own data layer, not a public contract. Integrators, including
   the external [`@signet/sdk`](packages/sdk), read `/api/v1` (see
   [`docs/API_V1.md`](docs/API_V1.md) and [Public API v1](#public-api-v1)).
+
 ### Sign-in
 
 Sign-in uses **SEP-10** ([`apps/web/lib/wallet.ts`](apps/web/lib/wallet.ts),
-  [`apps/web/app/api/auth/sep10/route.ts`](apps/web/app/api/auth/sep10/route.ts)):
-  `GET /.well-known/stellar.toml` ([`apps/web/app/.well-known/stellar.toml/route.ts`](apps/web/app/.well-known/stellar.toml/route.ts))
-  advertises `WEB_AUTH_ENDPOINT`, `SIGNING_KEY`, and `NETWORK_PASSPHRASE`;
-  the UI (or any SEP-10 client) fetches a challenge transaction with
-  `GET /api/auth/sep10`, signs it with the wallet, and exchanges it at
-  `POST /api/auth/sep10` for a 5-minute bearer JWT ([`apps/web/lib/sep10.ts`](apps/web/lib/sep10.ts)) and a
-  7-day HMAC-signed `SameSite=Lax` `signet_session` cookie carrying a random
-  `sid` ([`apps/web/lib/auth.ts`](apps/web/lib/auth.ts)). Dashboard/account
-  mutations enforce a same-origin CSRF check (while `GET`/`POST /api/auth/sep10`
-  remain cross-origin per SEP-10).
+[`apps/web/app/api/auth/sep10/route.ts`](apps/web/app/api/auth/sep10/route.ts)):
+`GET /.well-known/stellar.toml` ([`apps/web/app/.well-known/stellar.toml/route.ts`](apps/web/app/.well-known/stellar.toml/route.ts))
+advertises `WEB_AUTH_ENDPOINT`, `SIGNING_KEY`, and `NETWORK_PASSPHRASE`;
+the UI (or any SEP-10 client) fetches a challenge transaction with
+`GET /api/auth/sep10`, signs it with the wallet, and exchanges it at
+`POST /api/auth/sep10` for a 5-minute bearer JWT ([`apps/web/lib/sep10.ts`](apps/web/lib/sep10.ts)) and a
+7-day HMAC-signed `SameSite=Lax` `signet_session` cookie carrying a random
+`sid` ([`apps/web/lib/auth.ts`](apps/web/lib/auth.ts)). Dashboard/account
+mutations enforce a same-origin CSRF check (while `GET`/`POST /api/auth/sep10`
+remain cross-origin per SEP-10).
+
 - Sessions are stateless HMACs, so **revocation** is a separate mechanism
   ([`apps/web/lib/session-revocation.ts`](apps/web/lib/session-revocation.ts)):
   a short list, keyed by address or session id, held in the same shared store
@@ -195,7 +197,7 @@ Sign-in uses **SEP-10** ([`apps/web/lib/wallet.ts`](apps/web/lib/wallet.ts),
   handle without either side seeing the other's credentials
   ([`apps/web/lib/server/pairing.ts`](apps/web/lib/server/pairing.ts)):
   `POST /api/cli/pair/start` mints a `PairingState`; `POST
-  /api/cli/pair/approve` (browser, session-authenticated) records which
+/api/cli/pair/approve` (browser, session-authenticated) records which
   profile is pairing; `POST /api/cli/pair/complete` (CLI, authenticated by a
   signed SEP-10 challenge for the deploy account) writes the `Wallet` row.
   Both proofs are required — neither side's bare assertion is trusted — and
@@ -211,18 +213,18 @@ live in [`apps/web/lib/routing.test.ts`](apps/web/lib/routing.test.ts)).
 Subdomain routing runs first; preview hosts (`*.vercel.app`) and bare
 `localhost` fall back to path-based routing.
 
-| Public URL shape | Internal target / behaviour | Notes |
-| --- | --- | --- |
-| `app.{domain}/…` | `/app/…` | Dashboard routes |
-| `docs.{domain}/…` | `/docs/…` | Docs & API reference |
-| `api.{domain}/api/trpc/…` | Pass-through | Public REST integrators use `/api/v1` |
-| `{handle}.{domain}/` (and `*.localhost/`) | `/p/{handle}` | Valid handle only |
-| `{handle}.{domain}/contract/{address}[/{tab}\|/functions/{name}\|/embed]` | `/p/{handle}/contract/{address}[/…]` | Valid handle, `C…` shape, and tab/symbol |
-| `/@{handle}`, `/@{handle}/contract/{address}[/…]` | `/p/{handle}` / `/p/{handle}/contract/…` | Lowercased; invalid handle passes through |
-| `/{handle}` (single non-reserved segment) | `/p/{handle}` | Single segment only (`/{handle}/contract/…` does not rewrite) |
-| `/link` | Pass-through (`app/link/page.tsx`) | Carve-out so `/link?code=…` works even though `link` can still be claimed on the deployed immutable registry |
-| `RESERVED_HANDLES` + infrastructure subdomains (`www`, `status`, `support`, `mail`, `blog`, `static`, `assets`, `cdn`) | Marketing root / pass-through | Reserved names mirror [`packages/contracts/identity-registry/src/lib.rs`](packages/contracts/identity-registry/src/lib.rs); these infrastructure subdomains are routing-only exclusions in `apps/web/lib/routing.ts` on the deployed contract |
-| `/profile/{handle}`, `/profile/{handle}/contract/{address}` | HTTP 308 redirect to `/p/{handle}` / `/p/{handle}/contract/{address}` | Handled by [`apps/web/app/(profile)/profile/[handle]/page.tsx`](apps/web/app/%28profile%29/profile/[handle]/page.tsx) and [`apps/web/app/(profile)/profile/[handle]/contract/[address]/page.tsx`](apps/web/app/%28profile%29/profile/[handle]/contract/[address]/page.tsx) |
+| Public URL shape                                                                                                       | Internal target / behaviour                                           | Notes                                                                                                                                                                                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app.{domain}/…`                                                                                                       | `/app/…`                                                              | Dashboard routes                                                                                                                                                                                                                                                           |
+| `docs.{domain}/…`                                                                                                      | `/docs/…`                                                             | Docs & API reference                                                                                                                                                                                                                                                       |
+| `api.{domain}/api/trpc/…`                                                                                              | Pass-through                                                          | Public REST integrators use `/api/v1`                                                                                                                                                                                                                                      |
+| `{handle}.{domain}/` (and `*.localhost/`)                                                                              | `/p/{handle}`                                                         | Valid handle only                                                                                                                                                                                                                                                          |
+| `{handle}.{domain}/contract/{address}[/{tab}\|/functions/{name}\|/embed]`                                              | `/p/{handle}/contract/{address}[/…]`                                  | Valid handle, `C…` shape, and tab/symbol                                                                                                                                                                                                                                   |
+| `/@{handle}`, `/@{handle}/contract/{address}[/…]`                                                                      | `/p/{handle}` / `/p/{handle}/contract/…`                              | Lowercased; invalid handle passes through                                                                                                                                                                                                                                  |
+| `/{handle}` (single non-reserved segment)                                                                              | `/p/{handle}`                                                         | Single segment only (`/{handle}/contract/…` does not rewrite)                                                                                                                                                                                                              |
+| `/link`                                                                                                                | Pass-through (`app/link/page.tsx`)                                    | Carve-out so `/link?code=…` works even though `link` can still be claimed on the deployed immutable registry                                                                                                                                                               |
+| `RESERVED_HANDLES` + infrastructure subdomains (`www`, `status`, `support`, `mail`, `blog`, `static`, `assets`, `cdn`) | Marketing root / pass-through                                         | Reserved names mirror [`packages/contracts/identity-registry/src/lib.rs`](packages/contracts/identity-registry/src/lib.rs); these infrastructure subdomains are routing-only exclusions in `apps/web/lib/routing.ts` on the deployed contract                              |
+| `/profile/{handle}`, `/profile/{handle}/contract/{address}`                                                            | HTTP 308 redirect to `/p/{handle}` / `/p/{handle}/contract/{address}` | Handled by [`apps/web/app/(profile)/profile/[handle]/page.tsx`](apps/web/app/%28profile%29/profile/[handle]/page.tsx) and [`apps/web/app/(profile)/profile/[handle]/contract/[address]/page.tsx`](apps/web/app/%28profile%29/profile/[handle]/contract/[address]/page.tsx) |
 
 ---
 
@@ -249,6 +251,7 @@ this is what the code does.
 
    `GET /api/v1/profiles/{handle}/contracts/{address}` serves the same verdict,
    with byte-identical 404s for "someone else's" and "no such contract".
+
 2. **The header's WASM hash** ([`apps/web/lib/contract-header.ts`](apps/web/lib/contract-header.ts)).
    The live instance read (`fetchWasmHash`) wins when it answers, because an
    upgrade changes the hash without changing the address; otherwise the
@@ -266,19 +269,73 @@ this is what the code does.
    request, React `cache()` shares the attribution verdict, the live instance
    read and the newest activity snapshot. Across requests:
 
-   | What | Key | Lifetime |
-   | --- | --- | --- |
-   | Interface (spec) | `wasmHash` | forever (a hash names its bytes) |
-   | Attribution, a match | `contract:{address}` + handle | 300 s, tag-revalidatable |
-   | Attribution, a miss | address + handle + network | 30 s, in process |
-   | Live instance WASM hash | address + network | 60 s |
-   | Horizon fallback fetches | the URL | 300 s |
+   | What                     | Key                           | Lifetime                         |
+   | ------------------------ | ----------------------------- | -------------------------------- |
+   | Interface (spec)         | `wasmHash`                    | forever (a hash names its bytes) |
+   | Attribution, a match     | `contract:{address}` + handle | 300 s, tag-revalidatable         |
+   | Attribution, a miss      | address + handle + network    | 30 s, in process                 |
+   | Live instance WASM hash  | address + network             | 60 s                             |
+   | Horizon fallback fetches | the URL                       | 300 s                            |
 
    An outage or a failed read is never cached.
 
 The diagram tab draws from the same spec through
 [`packages/visualiser`](packages/visualiser) (design:
 [`docs/CONTRACT_VISUALISER_DESIGN.md`](docs/CONTRACT_VISUALISER_DESIGN.md)).
+
+---
+
+## Flow 4 — Verification: `rebuild → attest → event → DB → verdict`
+
+How "this contract runs the code in that repository" becomes a statement a
+named verifier signed. The registry stores the statement; it does not check it.
+
+1. **Check (verifier).** [`apps/verifier`](apps/verifier) runs one tier per
+   method: `sep58` rebuilds the source, `sep55` checks a build attestation, and
+   `out_of_band` compares a submission
+   ([`apps/verifier/src/tiers`](apps/verifier/src/tiers)). Each method that
+   reached a conclusion gets its own attestation; one that did not signs
+   nothing ([`pipeline.ts`](apps/verifier/src/pipeline.ts)). The tiers, the job
+   queue and the submit step below exist; the loop that joins them is planned
+   (#1147).
+2. **Sign.** `submitAttestation`
+   ([`apps/verifier/src/chain/attest.ts`](apps/verifier/src/chain/attest.ts))
+   signs an `attest` transaction with the verifier's own key. It asks `get_by`
+   first, so a verdict the registry already holds is not signed again.
+3. **Event.** The attestation registry
+   ([`packages/contracts/attestation-registry`](packages/contracts/attestation-registry))
+   keeps the current record per `(wasm_hash, verifier, method)` and emits an
+   `attested` event.
+4. **Ingest (indexer).** The `verification` worker
+   ([`apps/indexer/src/workers/verification.ts`](apps/indexer/src/workers/verification.ts))
+   writes one `VerificationAttestation` row per event. A later verdict or a
+   `revoke` marks the row `supersededAt` or `revokedAt`; no row is deleted.
+5. **Read.** `GET /api/v1/verify/{wasmHash}`
+   ([`apps/web/lib/verification/verify.ts`](apps/web/lib/verification/verify.ts))
+   takes the records from the contract's `get`
+   ([`onchain-source.ts`](apps/web/lib/verification/onchain-source.ts)) and their
+   transactions from the rows
+   ([`db-source.ts`](apps/web/lib/verification/db-source.ts)).
+   `GET /api/v1/verifiers/{handle}/attestations` lists the rows themselves:
+   everything one verifier signed, with what it replaced or withdrew.
+6. **Show.** `/verify/{address}`
+   ([`apps/web/lib/verify/load-verdict.ts`](apps/web/lib/verify/load-verdict.ts))
+   joins that answer with who deployed the contract.
+
+Two hops answer two different questions:
+
+| Question                               | Answered by                 | Because                                                                                   |
+| -------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------- |
+| Which attestations stand now?          | Contract state (`get`)      | It is the authority: a row the contract no longer returns is not shown                    |
+| Which transaction signed it, and when? | The `attested` event (`tx`) | Contract state does not hold it, and a public RPC serves an event only for a limited time |
+
+While the indexer is behind, or with no database, the verdict is the same. A
+record with no row yet takes its `tx` from the RPC's own events, and `tx` is
+null once those have expired. When the contract itself cannot be read the API
+answers 503, never "unverified".
+
+> The indexer's older `attestation` worker is unrelated: it reads the
+> **identity** registry's handle claims (Flow 1).
 
 ---
 
@@ -357,24 +414,30 @@ lookup, specs, registry stats, health and the badge.
 
 ## Components
 
-| Path | Role | Runtime |
-| --- | --- | --- |
-| `apps/web` | Next.js App Router — marketing, profiles, contract pages, docs, dashboard, tRPC, `/api/v1`, SIWS auth | Vercel |
-| `apps/indexer` | Long-running worker: attestation, deployment, operations, activity, executable refresh, invocations | Container (GHCR image) |
-| `packages/contracts/identity-registry` | Soroban handle registry: `claim`/`release`/`transfer_handle`, admin `admin_revoke`/`set_admin`, reads `resolve`/`lookup`/`is_bound`/`count`/`resolve_batch`; emits the event stream. Immutable — a defect is recovered by migrating to a new contract, per [`docs/CONTRACT_MIGRATION.md`](docs/CONTRACT_MIGRATION.md) | Stellar network |
-| `packages/db` | Prisma schema + client (`Profile`, `Wallet`, `Contract`, `ContractSpec`, `ContractWasmVersion`, `ContractInvocation`, `Operation`, `ContractSnapshot`, `ApiKey`, …) | PostgreSQL |
-| `packages/spec` | The shared spec reader: WASM → `SpecJson` v1 | web, visualiser |
-| `packages/visualiser` | The contract diagram, from a spec | web, CLI (embedded bundle) |
-| `packages/sdk` | External SDK over `/api/v1` (ESM + browser bundle) | consumer apps |
-| `packages/types` | Shared TypeScript types, mirrored to Go for the CLI | — |
-| `cli` | The `signet` CLI (Go): link, status, whoami, contexts, `signet dev`, sandbox | developer machine |
-| `sandbox/simulator` | `signet-simulator` (Rust): the Soroban host over a forked ledger | developer machine |
-| `examples/grant-portal` | A runnable integration of the API through the SDK | example |
-| `infra` | Local Postgres (`docker/docker-compose.yml`) + `deploy-contract.sh` | dev / ops |
+| Path                                      | Role                                                                                                                                                                                                                                                                                                                  | Runtime                    |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `apps/web`                                | Next.js App Router — marketing, profiles, contract pages, docs, dashboard, tRPC, `/api/v1`, SIWS auth                                                                                                                                                                                                                 | Vercel                     |
+| `apps/indexer`                            | Long-running worker: attestation, verification, deployment, operations, activity, executable refresh, invocations                                                                                                                                                                                                     | Container (GHCR image)     |
+| `apps/verifier`                           | Checks contracts against their source and signs the verdicts (Flow 4). Its queue is the `VerificationJob` table, or memory without a database. The work loop is planned (#1147)                                                                                                                                       | Worker                     |
+| `packages/contracts/identity-registry`    | Soroban handle registry: `claim`/`release`/`transfer_handle`, admin `admin_revoke`/`set_admin`, reads `resolve`/`lookup`/`is_bound`/`count`/`resolve_batch`; emits the event stream. Immutable — a defect is recovered by migrating to a new contract, per [`docs/CONTRACT_MIGRATION.md`](docs/CONTRACT_MIGRATION.md) | Stellar network            |
+| `packages/contracts/attestation-registry` | Soroban registry of signed verdicts: `register_verifier`/`attest`/`revoke`, admin `suspend_verifier`/`unsuspend_verifier`/`set_admin`, reads `get`/`get_by`/`list`/`get_verifier`/`list_verifiers`. A verifier needs a handle bound in the identity registry (Flow 4)                                                 | Stellar network            |
+| `packages/attestation-registry-client`    | TypeScript client generated from that contract                                                                                                                                                                                                                                                                        | web, verifier              |
+| `packages/db`                             | Prisma schema + client (`Profile`, `Wallet`, `Contract`, `ContractSpec`, `ContractWasmVersion`, `ContractInvocation`, `Operation`, `ContractSnapshot`, `VerificationAttestation`, `Verifier`, `ApiKey`, …)                                                                                                            | PostgreSQL                 |
+| `packages/spec`                           | The shared spec reader: WASM → `SpecJson` v1                                                                                                                                                                                                                                                                          | web, visualiser            |
+| `packages/visualiser`                     | The contract diagram, from a spec                                                                                                                                                                                                                                                                                     | web, CLI (embedded bundle) |
+| `packages/sdk`                            | External SDK over `/api/v1` (ESM + browser bundle)                                                                                                                                                                                                                                                                    | consumer apps              |
+| `packages/mcp`                            | MCP server over the SDK: the `check_contract` and `check_upgrade` tools for AI agents                                                                                                                                                                                                                                 | agent's machine (stdio)    |
+| `packages/types`                          | Shared TypeScript types, mirrored to Go for the CLI                                                                                                                                                                                                                                                                   | —                          |
+| `cli`                                     | The `signet` CLI (Go): link, status, whoami, contexts, `signet dev`, sandbox                                                                                                                                                                                                                                          | developer machine          |
+| `sandbox/simulator`                       | `signet-simulator` (Rust): the Soroban host over a forked ledger                                                                                                                                                                                                                                                      | developer machine          |
+| `examples/grant-portal`                   | A runnable integration of the API through the SDK                                                                                                                                                                                                                                                                     | example                    |
+| `infra`                                   | Local Postgres (`docker/docker-compose.yml`) + `deploy-contract.sh`                                                                                                                                                                                                                                                   | dev / ops                  |
 
 ---
 
 ## Deployed vs operational-only
+
+<!-- maintainer: deployment state -->
 
 **Deployed & serving traffic today**
 
@@ -406,34 +469,36 @@ needs provisioning to go live; this is "Phase 2")
 
 **Config flags that flip operational-only → live**
 
-| Variable | Enables |
-| --- | --- |
-| `NEXT_PUBLIC_IDENTITY_REGISTRY_ID` / `INDEXER_REGISTRY_CONTRACT_ID` | On-chain claims + attestation ingest (Flow 1) |
-| `DATABASE_URL` | DB-backed reads and the indexer's write path (Flow 2) |
-| `DEPLOY_ENABLED` (repo var) + `DATABASE_URL` (secret) | Continuous delivery: prod migrations + indexer image publish |
+| Variable                                                            | Enables                                                      |
+| ------------------------------------------------------------------- | ------------------------------------------------------------ |
+| `NEXT_PUBLIC_IDENTITY_REGISTRY_ID` / `INDEXER_REGISTRY_CONTRACT_ID` | On-chain claims + attestation ingest (Flow 1)                |
+| `DATABASE_URL`                                                      | DB-backed reads and the indexer's write path (Flow 2)        |
+| `DEPLOY_ENABLED` (repo var) + `DATABASE_URL` (secret)               | Continuous delivery: prod migrations + indexer image publish |
 
 Full declarations and defaults live in [`.env.example`](.env.example). Every
 variable there is listed below so docs and the example file stay in lockstep
 (enforced by the `docs` CI job).
 
-| Variable | Consumed by | Notes |
-| --- | --- | --- |
-| `DATABASE_URL` | web, indexer, db | Optional for web (`/p` falls back to chain + Horizon); required for indexer |
-| `STELLAR_NETWORK` | server / tooling | `testnet` or `mainnet` |
-| `STELLAR_HORIZON_URL` | server / indexer | Horizon base URL |
-| `SOROBAN_RPC_URL` | server, `/handles` directory | Soroban RPC; directory also accepts a dedicated override |
-| `NEXT_PUBLIC_APP_URL` | web | Public site origin |
-| `NEXT_PUBLIC_ROOT_DOMAIN` | web | Root domain for routing |
-| `SIGNET_AUTH_SECRET` | web (SIWS) | ≥16 chars in production |
-| `SIGNET_SESSIONS_VALID_AFTER` | web (SIWS) | Unix ms; bump to revoke all sessions (per-address and per-session revocation is in `session-revocation.ts`) |
-| `NEXT_PUBLIC_STELLAR_NETWORK` | web (wallet kit) | Client network label |
-| `NEXT_PUBLIC_SOROBAN_RPC_URL` | web (claims) | Browser-side RPC |
-| `NEXT_PUBLIC_IDENTITY_REGISTRY_ID` | web, indexer fallback | Empty → claim UI shows Phase 2 |
-| `INDEXER_REGISTRY_CONTRACT_ID` | indexer attestation | Falls back to `NEXT_PUBLIC_IDENTITY_REGISTRY_ID` |
-| `INDEXER_EVENT_WINDOW_LEDGERS` | indexer attestation | First-run event lookback |
-| `INDEXER_TICK_INTERVAL_MS` | indexer loop | Default `30000` |
-| `REGISTRY_CONTRACT_ID` | web `/handles` | Falls back to `NEXT_PUBLIC_IDENTITY_REGISTRY_ID` |
-| `REGISTRY_EVENT_WINDOW_LEDGERS` | web `/handles` | Per-request event lookback, used only when no `DATABASE_URL` is configured |
+| Variable                           | Consumed by                     | Notes                                                                                                       |
+| ---------------------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                     | web, indexer, db                | Optional for web (`/p` falls back to chain + Horizon); required for indexer                                 |
+| `STELLAR_NETWORK`                  | server / tooling                | `testnet` or `mainnet`                                                                                      |
+| `STELLAR_HORIZON_URL`              | server / indexer                | Horizon base URL                                                                                            |
+| `SOROBAN_RPC_URL`                  | server, `/handles` directory    | Soroban RPC; directory also accepts a dedicated override                                                    |
+| `NEXT_PUBLIC_APP_URL`              | web                             | Public site origin                                                                                          |
+| `NEXT_PUBLIC_ROOT_DOMAIN`          | web                             | Root domain for routing                                                                                     |
+| `SIGNET_AUTH_SECRET`               | web (SIWS)                      | ≥16 chars in production                                                                                     |
+| `SIGNET_SESSIONS_VALID_AFTER`      | web (SIWS)                      | Unix ms; bump to revoke all sessions (per-address and per-session revocation is in `session-revocation.ts`) |
+| `NEXT_PUBLIC_STELLAR_NETWORK`      | web (wallet kit)                | Client network label                                                                                        |
+| `NEXT_PUBLIC_SOROBAN_RPC_URL`      | web (claims)                    | Browser-side RPC                                                                                            |
+| `NEXT_PUBLIC_IDENTITY_REGISTRY_ID` | web, indexer fallback           | Empty → claim UI shows Phase 2                                                                              |
+| `INDEXER_REGISTRY_CONTRACT_ID`     | indexer attestation             | Falls back to `NEXT_PUBLIC_IDENTITY_REGISTRY_ID`                                                            |
+| `ATTESTATION_REGISTRY_ID`          | web, verifier, indexer fallback | Attestation registry (Flow 4). Empty → the API answers `registry_not_configured` and the verifier runs dry  |
+| `INDEXER_ATTESTATION_REGISTRY_ID`  | indexer verification            | Falls back to `ATTESTATION_REGISTRY_ID`                                                                     |
+| `INDEXER_EVENT_WINDOW_LEDGERS`     | indexer attestation             | First-run event lookback                                                                                    |
+| `INDEXER_TICK_INTERVAL_MS`         | indexer loop                    | Default `30000`                                                                                             |
+| `REGISTRY_CONTRACT_ID`             | web `/handles`                  | Falls back to `NEXT_PUBLIC_IDENTITY_REGISTRY_ID`                                                            |
+| `REGISTRY_EVENT_WINDOW_LEDGERS`    | web `/handles`                  | Per-request event lookback, used only when no `DATABASE_URL` is configured                                  |
 
 ---
 

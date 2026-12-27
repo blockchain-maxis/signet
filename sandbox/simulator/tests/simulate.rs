@@ -677,6 +677,74 @@ fn a_wasm_for_a_newer_protocol_is_refused(lane: u32) {
     );
 }
 
+/// The same check with a contract really built for protocol 30, not a patched one.
+#[cfg(any(feature = "lane-p28", feature = "lane-p29"))]
+fn a_protocol_30_contract_is_refused(lane: u32) {
+    let mut sim = config_only(lane);
+    let r = sim.send(json!({
+        "type": "contract_install", "wasm_base64": BASE64.encode(fixture_wasm("p30_features")),
+    }));
+    assert_eq!(r["code"], "bad_request", "{r}");
+    assert_eq!(r["detail"]["contract_protocol"], 30, "{r}");
+    assert_eq!(r["detail"]["lane_protocol"], lane, "{r}");
+}
+
+#[cfg(feature = "lane-p28")]
+#[test]
+fn p28_refuses_a_protocol_30_contract() {
+    a_protocol_30_contract_is_refused(28);
+}
+
+#[cfg(feature = "lane-p29")]
+#[test]
+fn p29_refuses_a_protocol_30_contract() {
+    a_protocol_30_contract_is_refused(29);
+}
+
+/// CAP-87: the host verifies ML-DSA-44, and a bad signature fails the call.
+#[cfg(feature = "lane-p30")]
+#[test]
+fn p30_verifies_an_ml_dsa_signature() {
+    let mut sim = config_only(30);
+    let (contract, _) = install(&mut sim, &fixture_wasm("p30_features"));
+    let path = format!(
+        "{}/../fixtures/crates/p30_features/testdata/ml_dsa_44.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let vector: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let mut verify = |signature: &str| {
+        sim.call(
+            &contract,
+            "verify_ml_dsa_44",
+            json!({
+                "public_key": vector["public_key"],
+                "message": vector["message"],
+                "signature": vector[signature],
+            }),
+        )
+    };
+    let good = verify("good_signature");
+    assert_eq!(good["type"], "result", "{good}");
+    let bad = verify("bad_signature");
+    assert_eq!(bad["type"], "contract_error", "{bad}");
+    assert_eq!(bad["code"], "Error(Crypto, InvalidInput)", "{bad}");
+}
+
+#[cfg(feature = "lane-p30")]
+#[test]
+fn p30_passes_a_muxed_address_through() {
+    let mut sim = config_only(30);
+    let (contract, _) = install(&mut sim, &fixture_wasm("p30_features"));
+    // The account and its muxed form with id 0, from SEP-23's test vectors.
+    for address in [
+        "GA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJVSGZ",
+        "MA7QYNF7SOWQ3GLR2BGMZEHXAVIRZA4KVWLTJJFC7MGXUA74P7UJUAAAAAAAAAAAACJUQ",
+    ] {
+        let r = sim.call(&contract, "echo_muxed", json!({ "address": address }));
+        assert_eq!(r["return_value"], address, "{r}");
+    }
+}
+
 /// CAP-85 entries, built with the lane's own XDR (stellar-xdr 28, which
 /// both lanes share): an owner's ExecutableTag entry pointing at `hash`, and
 /// an instance of `contract` running through it.

@@ -60,6 +60,20 @@ export const ATTESTATION_REASONS: readonly AttestationReason[] = [
     text: 'The verifier hit an internal error while checking this contract.',
   },
   {
+    code: 104,
+    slug: 'wasm_not_found',
+    methods: ['Sep58Rebuild', 'Sep55Attestation', 'OutOfBand', 'UpgradeCheck'],
+    verdicts: ['Unreproducible', 'Error'],
+    text: 'The contract bytecode could not be found on the source network.',
+  },
+  {
+    code: 105,
+    slug: 'archive_unsafe_or_unsupported',
+    methods: ['Sep58Rebuild', 'Sep55Attestation', 'OutOfBand', 'UpgradeCheck'],
+    verdicts: ['Unreproducible'],
+    text: 'The source archive format is unsupported or failed safety checks.',
+  },
+  {
     code: 201,
     slug: 'sep58_metadata_missing',
     methods: ['Sep58Rebuild'],
@@ -100,6 +114,13 @@ export const ATTESTATION_REASONS: readonly AttestationReason[] = [
     methods: ['Sep58Rebuild'],
     verdicts: ['Unreproducible', 'Error'],
     text: 'The SEP-58 container build failed before producing a WASM binary.',
+  },
+  {
+    code: 207,
+    slug: 'sep58_source_hash_mismatch',
+    methods: ['Sep58Rebuild'],
+    verdicts: ['Mismatch', 'Unreproducible'],
+    text: 'The downloaded SEP-58 source archive did not match the declared source_sha256.',
   },
   {
     code: 301,

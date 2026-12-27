@@ -5,11 +5,13 @@ import { parseSubmission, type Submission } from './tiers/out-of-band';
 export type Command =
   | { command: 'verify'; target: string; network: 'testnet' | 'mainnet'; json: boolean }
   | { command: 'run' }
+  | { command: 'register' }
   | { command: 'seed'; file: string }
   | { command: 'submit'; submission: Submission; server: string };
 
 export const USAGE = `signet-verifier verify <C…|wasm-hash> [--network testnet|mainnet] [--json]
 signet-verifier run
+signet-verifier register
 signet-verifier seed <file>
 signet-verifier submit --wasm-hash <hex> (--archive-uri <https URL> --sha256 <hex> | --repo github:<owner>/<repo> --commit <40-hex>)
     --image <ref> [--bldopt=--optimize …] [--bldarg=<arg> …] [--server <url>]`;
@@ -35,6 +37,7 @@ export function parseCommand(argv: string[]): Command {
   const [command, argument, extra] = positionals;
   if (extra !== undefined) throw new Error(USAGE);
   if (command === 'run' && argument === undefined) return { command };
+  if (command === 'register' && argument === undefined) return { command };
   if (command === 'seed' && argument) return { command, file: argument };
   if (command === 'submit' && argument === undefined) return parseSubmit(values);
   if (command === 'verify' && argument) {

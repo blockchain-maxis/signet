@@ -4,6 +4,7 @@ import { nativeToScVal, type Transaction } from '@stellar/stellar-sdk';
 import type { SimulatingServer } from './server/registry-read.ts';
 import {
   CHECK_TIMEOUT_MS,
+  checkAttestationRegistry,
   checkIndexer,
   checkRegistry,
   collectHealth,
@@ -101,6 +102,7 @@ test('a down registry degrades the probe even with the database up', async () =>
   assert.deepEqual(report.checks, {
     db: 'up',
     registry: 'down',
+    attestationRegistry: 'skipped',
     nonceStore: 'up',
     rateLimitStore: 'up',
     // A binding is written on-chain and served from the database, so a down
@@ -318,4 +320,69 @@ test('checkIndexer returns down and degrades health for a 20 minutes old heartbe
   });
   assert.equal(report.status, 'degraded');
   assert.equal(report.indexer?.status, 'down');
+});
+
+// ── attestation registry & verification worker (#1221) ───────────────────
+
+test('checkAttestationRegistry is skipped when ATTESTATION_REGISTRY_ID is unset', async () => {
+  assert.equal(await checkAttestationRegistry({ contractId: '' }), 'skipped');
+});
+
+test('checkAttestationRegistry is up when verifier_count simulation answers', async () => {
+  const status = await checkAttestationRegistry({
+    contractId: CONTRACT_ID,
+    probe: async () => 3,
+  });
+  assert.equal(status, 'up');
+});
+
+test('checkAttestationRegistry timeout gives down and degrades health', async () => {
+  const status = await checkAttestationRegistry({
+    contractId: CONTRACT_ID,
+    timeoutMs: 30,
+    probe: () => new Promise<never>(() => {}),
+  });
+  assert.equal(status, 'down');
+
+  const report = await collectHealth({
+    db: probe('up'),
+    registry: probe('up'),
+    attestationRegistry: async () => status,
+    nonceStore: async () => 'up',
+    rateLimitStore: async () => 'up',
+    indexer: async () => ({ status: 'up', lastTickAt: new Date().toISOString(), lagSeconds: 0 }),
+  });
+  assert.equal(report.status, 'degraded');
+  assert.equal(report.checks.attestationRegistry, 'down');
+});
+
+test('checkIndexer reports down when verification worker heartbeat is stale', async () => {
+  const now = Date.now();
+  const fakePrisma = {
+    indexerHeartbeat: {
+      async findMany() {
+        return [
+          {
+            worker: 'tick',
+            lastSuccessAt: new Date(now - 30_000),
+            lastFailureAt: null,
+            lastError: null,
+          },
+          {
+            worker: 'verification',
+            lastSuccessAt: new Date(now - 20 * 60_000),
+            lastFailureAt: null,
+            lastError: null,
+          },
+        ];
+      },
+    },
+  };
+  const result = await checkIndexer({
+    databaseUrl: 'postgresql://test@localhost/db',
+    prisma: fakePrisma,
+    now: () => now,
+    staleAfterMs: 600_000,
+  });
+  assert.equal(result.status, 'down');
 });

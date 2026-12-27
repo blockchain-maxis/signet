@@ -17,7 +17,7 @@ const CONTROL_CHAR_RE = /[\x00-\x1f\x7f]/;
  * SEP-58 `bldimg`: must include a registry host (first path segment contains a
  * dot, a port, or is `localhost`) and be pinned by a lowercase sha256 digest.
  */
-const BLDIMG_RE =
+export const BLDIMG_RE =
   /^(?:localhost|(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9-]+|[A-Za-z0-9-]+:[0-9]{1,5})(?::[0-9]{1,5})?\/[a-z0-9._-]+(?:\/[a-z0-9._-]+)*@sha256:[0-9a-f]{64}$/;
 
 /** SEP-58 `bldopt`: long option flag with optional `=<value>`. */
@@ -94,12 +94,14 @@ export function readBuildMeta(bytes: Uint8Array): BuildMeta {
     return emptyBuildMeta([`invalid wasm: ${msg}`]);
   }
 
-  const metaSection = sections.get(CONTRACT_META_SECTION)?.[0];
-  if (metaSection === undefined) {
+  const metaSections = sections.get(CONTRACT_META_SECTION);
+  if (metaSections === undefined) {
     return emptyBuildMeta();
   }
 
-  const decoded = readMetaEntries(metaSection);
+  // The SDK writes one section and `stellar contract build` appends another
+  // with `cliver` and every `--meta`. SEP-46 reads them as one stream.
+  const decoded = readMetaEntries(Buffer.concat(metaSections));
   if ('warning' in decoded) {
     return emptyBuildMeta([decoded.warning]);
   }

@@ -17,6 +17,7 @@ import type { PruningResult } from './workers/prune.js';
 /** The workers of one tick, each already bound to its clients, store and config. */
 export interface TickWorkers {
   attestation: () => Promise<{ eventsDecoded: number }>;
+  verification: () => Promise<{ verificationEventsDecoded: number }>;
   deployment: () => Promise<DeploymentResult>;
   activity: () => Promise<{ snapshotsWritten: number }>;
   operations: () => Promise<Pick<OperationsResult, 'opsUpserted'>>;
@@ -42,7 +43,12 @@ export interface HeartbeatStore {
   upsert: (args: {
     where: { worker: string };
     update: { lastSuccessAt?: Date; lastFailureAt?: Date; lastError?: string | null };
-    create: { worker: string; lastSuccessAt?: Date; lastFailureAt?: Date; lastError?: string | null };
+    create: {
+      worker: string;
+      lastSuccessAt?: Date;
+      lastFailureAt?: Date;
+      lastError?: string | null;
+    };
   }) => Promise<unknown>;
 }
 
@@ -92,6 +98,8 @@ export async function recordHeartbeatFailure(
 export interface TickSummary {
   walletsScanned: number;
   eventsDecoded: number;
+  /** Attestation registry events stored by the verification worker. */
+  verificationEventsDecoded: number;
   contractsFound: number;
   walletsStopped: number;
   opsUpserted: number;
@@ -162,6 +170,11 @@ export async function runTick(workers: TickWorkers): Promise<TickSummary> {
   // Attestations: ingest on-chain claim/release events into the DB
   const { eventsDecoded } = await run('attestation', workers.attestation, { eventsDecoded: 0 });
 
+  // Verification: keep the attestation registry's signed verdicts (#1219)
+  const { verificationEventsDecoded } = await run('verification', workers.verification, {
+    verificationEventsDecoded: 0,
+  });
+
   // Deployments: find new contract creations for all tracked wallets. Wallets
   // are (re-)read fresh from the store on every call, so one linked mid-life
   // — after the indexer started — is scanned starting the very next tick.
@@ -211,6 +224,7 @@ export async function runTick(workers: TickWorkers): Promise<TickSummary> {
   const summary: TickSummary = {
     walletsScanned,
     eventsDecoded,
+    verificationEventsDecoded,
     contractsFound,
     walletsStopped,
     opsUpserted,

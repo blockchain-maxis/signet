@@ -1,6 +1,8 @@
 // Runs every enabled tier for one job and signs one attestation per method that actually ran.
 // The reader combines them, so one method's result can never replace another's.
 
+import { StopWorkerError } from './queue/errors';
+
 export type Method = 'sep58' | 'sep55' | 'out_of_band';
 
 export interface TierOutcome {
@@ -33,7 +35,8 @@ export async function verifyJob<W>(
       }
       await deps.sign(job.wasmHash, method, outcome);
       signed.push(method);
-    } catch {
+    } catch (error) {
+      if (error instanceof StopWorkerError) throw error;
       failed.push(method);
     }
   }

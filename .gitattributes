@@ -6,3 +6,7 @@ packages/visualiser/fixtures/__golden__/*.svg text eol=lf
 cli/internal/cmd/testdata/golden/*.golden text eol=lf
 # signet dev's terminal goldens (#637), the same.
 cli/internal/dev/testdata/render/*.golden text eol=lf
+# The verifier's rebuild fixture (#1157) is archived and compared byte for byte.
+apps/verifier/test/fixture-contract/** text eol=lf
+apps/verifier/test/fixture-contract/*.wasm binary
+apps/verifier/test/fixture-contract/*.tar.gz binary

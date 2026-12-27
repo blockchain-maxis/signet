@@ -440,18 +440,45 @@ model ApiKey {
 }
 
 
-// One row per `attested` event of the attestation registry. The contract forgets revoked and
-// evicted records and RPC keeps events only briefly, so this is where a verdict keeps its
-// signing transaction.
-model AttestationEvent {
-  id        String   @id // RPC event id
-  network   String
-  wasmHash  String
-  verifier  String
-  method    String
-  txHash    String
-  ledger    Int
-  createdAt DateTime @default(now())
+// One row per `attested` event of the attestation registry (#1219). The contract forgets
+// revoked and evicted records and RPC keeps events only briefly, so this is where a verdict
+// keeps its signing transaction. A row is current while `supersededAt` and `revokedAt` are null.
+model VerificationAttestation {
+  id                 String    @id // {txHash}:{eventIndex}; backfilled state rows use `state:…`
+  registryContractId String // so a redeployed registry never mixes with the old one
+  wasmHash           String // lowercase hex, like Contract.wasmHash
+  verifier           String
+  handle             String // the verifier's handle when it signed
+  method             String // packages/types/src/attestation-enums.ts, enforced by a CHECK
+  result             String // the same
+  reason             Int
+  sourceUri          String
+  sourceSha256       String?
+  buildImage         String
+  bundleHash         String?
+  ledger             Int
+  txHash             String? // null when read back from contract state
+  createdAt          DateTime // ledger close time
+  supersededAt       DateTime? // the same verifier attested again for this hash and method
+  revokedAt          DateTime?
+  revokeTxHash       String?
 
-  @@index([network, wasmHash])
+  @@index([wasmHash])
+  @@index([verifier, createdAt])
+  @@index([registryContractId, wasmHash, verifier, method])
+}
+
+// A verifier registered on the attestation registry. `attested` events do not carry the
+// handle, so the indexer takes it from here.
+model Verifier {
+  id                 String   @id @default(cuid())
+  registryContractId String
+  address            String
+  handle             String
+  registeredLedger   Int?
+  registeredTxHash   String?
+  suspended          Boolean  @default(false)
+  updatedAt          DateTime @updatedAt
+
+  @@unique([registryContractId, address])
 }
