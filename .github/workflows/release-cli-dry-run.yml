@@ -169,6 +169,10 @@ jobs:
     runs-on: ubuntu-latest
     container: node:22-bookworm-slim
     timeout-minutes: 10
+    defaults:
+      run:
+        # A container job runs `sh` by default, and Debian's has no `pipefail`.
+        shell: bash
     steps:
       - uses: actions/download-artifact@v8
         with:
