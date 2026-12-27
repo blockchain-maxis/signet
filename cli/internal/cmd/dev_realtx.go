@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/blockchain-maxis/signet/cli/internal/dev"
 	"github.com/blockchain-maxis/signet/cli/internal/devconfig"
@@ -23,9 +25,12 @@ func recentTransactions(f *devconfig.File) int {
 
 // collectReal finds the contract's newest limit real transactions (#635)
 // and keeps them as replays (#636) that every cycle runs after the saved
-// calls. Not finding them is a warning: the saved calls still run. It
-// returns what was found, nil when collection was off or failed.
+// calls, and prefetches what they read. Not finding them is a warning: the
+// saved calls still run. So is a failed prefetch: each replay then fetches
+// what it reads. It returns what was found, nil when collection was off or
+// failed.
 func (s *devSession) collectReal(ctx context.Context, client *rpc.Client, network, contract string, limit int, includeFailed bool, scan uint32, progress func(string)) *realtx.Report {
+	s.prefetchedKeys = 0
 	if limit == 0 {
 		return nil
 	}
@@ -57,7 +62,42 @@ func (s *devSession) collectReal(ctx context.Context, client *rpc.Client, networ
 	for i, t := range report.Transactions {
 		s.real[i] = dev.Replay{Name: t.Label(), Params: t.Params(), Real: &dev.RealTx{Tx: t, Link: realtx.Link(network, t.Hash)}}
 	}
+	if n, err := s.prefetchReal(ctx, report.Transactions); err != nil {
+		progress("warning: replays will fetch their own ledger entries: " + err.Error())
+	} else {
+		s.prefetchedKeys = n
+	}
 	return &report
+}
+
+// prefetchReal fetches the footprints of txs in one pass, so that every
+// replay reads the ledger as it was then, and returns how many keys that was.
+func (s *devSession) prefetchReal(ctx context.Context, txs []realtx.Tx) (int, error) {
+	keys := map[string]struct{}{}
+	for _, t := range txs {
+		if t.Decoded.TransactionDataXDR == "" {
+			return 0, fmt.Errorf("transaction %s has no SorobanTransactionData", shorten(t.Hash, 4, 4))
+		}
+		var resources simulator.TxResourcesResult
+		s.mu.Lock()
+		_, err := callSimulator(ctx, s.sim, simulator.TypeTxResources, simulator.TxResourcesParams{
+			TransactionDataXDR: t.Decoded.TransactionDataXDR,
+		}, &resources)
+		s.mu.Unlock()
+		if err != nil {
+			return 0, fmt.Errorf("reading the footprint of transaction %s: %w", shorten(t.Hash, 4, 4), err)
+		}
+		for _, key := range slices.Concat(resources.ReadOnly, resources.ReadWrite) {
+			keys[key] = struct{}{}
+		}
+	}
+	if len(keys) == 0 {
+		return 0, nil
+	}
+	if err := s.fetcher.Prefetch(slices.Sorted(maps.Keys(keys))); err != nil {
+		return 0, fmt.Errorf("prefetching footprints: %w", err)
+	}
+	return len(keys), nil
 }
 
 // replays are what a cycle runs: the saved calls, then the real

@@ -53,6 +53,7 @@ Flags:
       --report string         write a JSON report (ci-report.json) here
       --scan-ledgers uint32   also scan the newest N ledgers for the contract's transactions that emitted no event (slow: every transaction in them is decoded)
       --source-repo string    with -o: the repository the WASM was built from
+      --verbose               print every difference and real-transaction footprint prefetch statistics
       --wasm string           the built WASM to check as the upgrade (required)
 
 Global Flags:

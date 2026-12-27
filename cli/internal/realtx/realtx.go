@@ -50,8 +50,9 @@ type RPC interface {
 
 // Decoded is the part of tx_decode's answer (#532) a replay needs.
 type Decoded struct {
-	SourceAccount string `json:"source_account"`
-	HostFunction  struct {
+	SourceAccount      string `json:"source_account"`
+	TransactionDataXDR string `json:"transaction_data_xdr,omitempty"`
+	HostFunction       struct {
 		Kind       *string `json:"kind"`
 		Replayable bool    `json:"replayable"`
 		Reason     string  `json:"reason,omitempty"`
