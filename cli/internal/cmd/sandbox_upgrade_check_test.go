@@ -212,9 +212,8 @@ func TestSandboxUpgradeCheckPrefetchesTheThreeRealTransactionFootprints(t *testi
 	if run.code != exitcode.OK || run.result.Real != 3 {
 		t.Fatalf("three recorded real transactions should replay: exit %d, real %d\n%s", run.code, run.result.Real, run.stderr)
 	}
-	if !strings.Contains(run.stderr, "real-transaction footprint keys; ") ||
-		!strings.Contains(run.stderr, "real-transaction replays needed a fetch") {
-		t.Fatalf("verbose output does not report prefetched keys and replay fetches:\n%s", run.stderr)
+	if want := "prefetched 3 real-transaction footprint keys; 0 real-transaction replays needed a fetch"; !strings.Contains(run.stderr, want) {
+		t.Fatalf("verbose output does not say %q:\n%s", want, run.stderr)
 	}
 
 	e.rpc.mu.Lock()

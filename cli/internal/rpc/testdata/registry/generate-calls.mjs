@@ -11,7 +11,9 @@
 // counter_v1 (get, increment, get), as getTransactions would page them, for
 // signet sandbox upgrade-check's tests (#1195). Their metas carry what
 // counter_v1 returns on the fork (0, 1, 0) and no events, so each replays
-// at high fidelity.
+// at high fidelity. Their footprints name the contract's instance and code,
+// and callee's instance, which a session of counter_v1 has not read before
+// it prefetches them (#1206).
 //
 //   node cli/internal/rpc/testdata/registry/generate-calls.mjs
 //
@@ -34,6 +36,7 @@ const sha = (b) => createHash('sha256').update(b).digest();
 
 const entries = [];
 const ids = {};
+const keys = {};
 for (const name of ['caller', 'callee', 'counter_v1']) {
   const wasm = readFileSync(join(root, 'sandbox', 'fixtures', 'wasm', `${name}.wasm`));
   const hash = sha(wasm);
@@ -62,6 +65,7 @@ for (const name of ['caller', 'callee', 'counter_v1']) {
     }),
   );
   const codeKey = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }));
+  keys[name] = { instance: instanceKey, code: codeKey };
   const code = xdr.LedgerEntryData.contractCode(
     new xdr.ContractCodeEntry({ ext: new xdr.ContractCodeEntryExt(0), hash, code: wasm }),
   );
@@ -90,6 +94,10 @@ const calls = [
   ['increment', 4886995, xdr.ScVal.scvU32(1)],
   ['get', 4887000, xdr.ScVal.scvU32(0)],
 ];
+const { instance, code } = keys.counter_v1;
+const other = keys.callee.instance;
+const footprint = (fn) =>
+  fn === 'get' ? [[instance, code, other], []] : [[code, other], [instance]];
 const transactions = calls.map(([fn, ledger, returnValue], i) => {
   const tx = new TransactionBuilder(new Account(user.publicKey(), String(100 + i)), {
     fee: '100000',
@@ -98,7 +106,7 @@ const transactions = calls.map(([fn, ledger, returnValue], i) => {
     .addOperation(
       Operation.invokeContractFunction({ contract: ids.counter_v1, function: fn, args: [] }),
     )
-    .setSorobanData(new SorobanDataBuilder().build())
+    .setSorobanData(new SorobanDataBuilder().setFootprint(...footprint(fn)).build())
     .setTimeout(0)
     .build();
   tx.sign(user);
