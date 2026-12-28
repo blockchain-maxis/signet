@@ -1,13 +1,16 @@
 // Command fakebin stands in for both `stellar` and `docker` in the localnet
 // tests, by the name it is run as. Every invocation is appended to
 // $FAKEBIN_LOG as one line, "<name> <args…>"; its state (identities, deploy
-// count, the started container) lives in files under $FAKEBIN_DIR.
+// count, the started container) lives in files under $FAKEBIN_DIR. A
+// `contract invoke … -- attest` also writes its exact arguments, as a JSON
+// array, to $FAKEBIN_DIR/attest.json (#1203).
 package main
 
 import (
 	"crypto/sha256"
 	"encoding/base32"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -79,6 +82,8 @@ func flag(args []string, name string) string {
 
 func stellar(args []string) {
 	switch {
+	case len(args) == 1 && args[0] == "--version":
+		fmt.Println("stellar 25.2.0")
 	case len(args) >= 3 && args[0] == "keys" && args[1] == "address":
 		if !has("identities", args[2]) {
 			fail("error: Failed to find config identity for " + args[2])
@@ -107,6 +112,11 @@ func stellar(args []string) {
 	case len(args) >= 2 && args[0] == "contract" && args[1] == "invoke":
 		if fn := os.Getenv("FAKEBIN_INVOKE_FAIL"); fn != "" && strings.Contains(strings.Join(args, " "), "-- "+fn) {
 			fail("error: transaction simulation failed")
+		}
+		if strings.Contains(strings.Join(args, " "), " -- attest ") {
+			raw, _ := json.Marshal(args)
+			_ = os.WriteFile(state("attest.json"), raw, 0o644)
+			fmt.Fprintln(os.Stderr, "ℹ️  Signing transaction: "+strings.Repeat("7e", 32))
 		}
 	case len(args) >= 3 && args[0] == "contract" && args[1] == "bindings":
 		dir := flag(args, "--output-dir")

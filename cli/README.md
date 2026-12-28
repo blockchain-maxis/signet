@@ -332,6 +332,18 @@ no `cargo` and no `signet.dev.toml` (#1195). The output and exit codes are
 `signet dev --ci`'s; `-o` writes a version 2 repro bundle and prints its
 `bundleHash`. See [`docs/SANDBOX.md`](../docs/SANDBOX.md#signet-sandbox-upgrade-check).
 
+### `signet sandbox attest`
+
+```sh
+signet sandbox attest upgrade.json --source <identity> [--registry C…] [--network mainnet] [--dry-run] [--yes]
+```
+
+Records an upgrade check's bundle on-chain as an `UpgradeCheck` attestation
+(#1203), signed by the `stellar` CLI identity `--source` names. It sends a real
+transaction: it shows the attestation and asks first, and refuses a check whose
+contract was upgraded since. See
+[`docs/SANDBOX.md`](../docs/SANDBOX.md#signet-sandbox-attest).
+
 ### `signet visualise`
 
 ```sh
