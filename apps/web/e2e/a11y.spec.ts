@@ -28,7 +28,7 @@ const HAS_DB = Boolean(process.env.DATABASE_URL);
 
 const apiOperations = listOperations(loadApiDocument());
 
-/** A real contract ID that no database knows: the verdict page's no-data state. */
+/** A real contract ID that no database knows: the verdict page's unavailable state. */
 const UNKNOWN_CONTRACT = 'CA3D5KRYM6CB7OWQ6TWYRR3Z4T7GNZLKERYNZGGA5SOAOPIFY6YQGAXE';
 
 /** The report in `e2e/fixtures/upgrade`. */
@@ -51,7 +51,9 @@ const PUBLIC_ROUTES = [
   { label: 'dashboard (signed out)', path: '/app' },
   { label: 'verify', path: '/verify' },
   { label: 'verify: error', path: '/verify?q=hello' },
-  { label: 'verify: no data', path: `/verify/${UNKNOWN_CONTRACT}` },
+  { label: 'verify: unavailable', path: `/verify/${UNKNOWN_CONTRACT}` },
+  { label: 'verify: not found', path: '/verify/nope' },
+  { label: 'verify: no data', path: `/verify/${'ab'.repeat(32)}` },
   { label: 'evidence', path: '/evidence' },
   { label: 'evidence: error', path: '/evidence?handle=x&contracts=bad' },
 ];

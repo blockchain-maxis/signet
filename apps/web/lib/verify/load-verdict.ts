@@ -10,6 +10,7 @@ import type { Network } from '@signet/types';
 import { STELLAR_NETWORK } from '../network.ts';
 import { contractProvenance, type ProvenanceDeps } from '../api/v1/provenance.ts';
 import { getVerification, type VerifyResult } from '../verification/verify.ts';
+import { selectPresence, type ContractPresence } from './page-state.ts';
 import {
   buildUnavailableModel,
   buildVerdictModel,
@@ -34,6 +35,8 @@ export interface LoadedVerdictData {
 export type VerdictLookupResult = { kind: 'invalid' } | LoadedVerdictData;
 
 export interface VerdictLoaderDeps {
+  /** Provenance the caller already has, so it is not read twice. */
+  provenance?: ContractProvenanceData;
   provenanceDeps?: ProvenanceDeps;
   getVerification?: (wasmHash: string) => Promise<VerifyResult>;
   defaultNetwork?: Network;
@@ -88,6 +91,25 @@ function defaultProvenanceDeps(network: Network): ProvenanceDeps {
   };
 }
 
+/**
+ * The cheap part of a contract lookup: what is recorded about it, and whether
+ * the network has it. The page needs this before it sends a byte, because a 404
+ * status cannot be set afterwards.
+ */
+export async function lookupContract(address: string): Promise<{
+  presence: ContractPresence;
+  provenance: ContractProvenanceData;
+}> {
+  const network = STELLAR_NETWORK as Network;
+  const { loadLiveInstance } = await import('../server/contract-header-source.ts');
+  // `loadLiveInstance` is one read per render, so provenance shares this one.
+  const [live, provenance] = await Promise.all([
+    loadLiveInstance(address, network),
+    contractProvenance(address, defaultProvenanceDeps(network)),
+  ]);
+  return { presence: selectPresence(live.failure, provenance !== null), provenance };
+}
+
 export async function loadVerdictData(
   address: string,
   deps: VerdictLoaderDeps = {},
@@ -121,10 +143,13 @@ export async function loadVerdictData(
     };
   }
 
-  const provenance = await contractProvenance(
-    address,
-    deps.provenanceDeps ?? defaultProvenanceDeps(defaultNetwork),
-  );
+  const provenance =
+    deps.provenance !== undefined
+      ? deps.provenance
+      : await contractProvenance(
+          address,
+          deps.provenanceDeps ?? defaultProvenanceDeps(defaultNetwork),
+        );
   const wasmHash = provenance?.wasmHash ? provenance.wasmHash.toLowerCase() : null;
   const verification = wasmHash ? await verify(wasmHash) : null;
   const network = provenance?.network ?? verification?.data.registry?.network ?? defaultNetwork;
