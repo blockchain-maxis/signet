@@ -25,7 +25,7 @@
   "devDependencies": {
     "@signet/fixtures": "workspace:*",
     "ajv": "^8.20.0",
-    "fast-check": "^4.10.2",
-    "typescript": "^5.6.3"
+    "fast-check": "^5.0.1",
+    "typescript": "^7.1.2"
   }
 }
