@@ -150,7 +150,7 @@ jobs:
       # The tRPC reference is generated from the router tree, which imports the
       # web app's dependencies — unlike the checks above, this one needs them
       # installed.
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@v6
 
       - name: Install dependencies (tRPC docs freshness)
         run: pnpm install --frozen-lockfile
@@ -175,7 +175,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v7
         with:
@@ -299,7 +299,7 @@ jobs:
       # SDK: generate it for the registry and types_zoo fixtures and `go vet` it
       # in a throwaway module. Ubuntu only, because the generator is TypeScript
       # and its output does not depend on the OS.
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@v6
         if: matrix.os == 'ubuntu-latest'
 
       - uses: actions/setup-node@v7
@@ -586,7 +586,7 @@ jobs:
       - name: Verify the fixture matches a fresh build
         run: bash apps/verifier/test/fixture-contract/build.sh --check
 
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v7
         with:
@@ -652,7 +652,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@v6
 
       # The local UI's security tests (#587) run its real server, in Go.
       - uses: actions/setup-go@v7
@@ -737,7 +737,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v7
         with:
@@ -877,7 +877,7 @@ jobs:
       # sandbox/protocol/schema/v1/, and every schema must be documented in
       # docs/CLI_RUST_BRIDGE.md. It needs `ajv`, which apps/web already pins in
       # the lockfile, so install just that workspace's dependencies.
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v7
         with:
@@ -1296,7 +1296,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v7
         with:
