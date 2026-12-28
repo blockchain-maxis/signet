@@ -1,0 +1,46 @@
+$ signet sandbox attest --help
+-- stdout --
+Record an upgrade check on the attestation registry, signed by a registered
+verifier. <upgrade.json> is the version 2 repro bundle signet sandbox
+upgrade-check -o writes. Unlike the other sandbox commands, this one sends a
+real transaction.
+
+The bundle must be unedited (its bundleHash matches), and the contract must
+still run the code the check replayed as deployed: if it was upgraded since,
+the check is stale and is refused. Run it again.
+
+The attestation is on the new WASM's hash, with the result Passed or Failed,
+the reason code of a failure, the source the bundle names and the bundleHash.
+It is shown in full and asked about before it is sent; --yes skips the
+question, and --dry-run prints the stellar command and sends nothing.
+
+--source is the name of a stellar CLI identity (stellar keys ls). The stellar
+CLI signs; signet never reads the secret key, and refuses one given here.
+
+Usage:
+  signet sandbox attest <upgrade.json> --source <identity> [flags]
+
+Examples:
+  signet sandbox attest upgrade.json --source alice --registry CC… --dry-run
+  signet sandbox attest upgrade.json --source alice --network mainnet --rpc-url https://my-rpc.example
+
+Flags:
+      --dry-run           print the stellar command without sending anything
+  -h, --help              help for attest
+      --registry string   the attestation registry's C… address (default the network's, once one is deployed)
+      --source string     the stellar identity that signs, a registered verifier (required)
+      --yes               skip the confirmation prompt
+
+Global Flags:
+      --context string              deployment context to use (overrides SIGNET_CONTEXT and the config file's current context)
+      --drift string                when an entry fetched for the fork changed on-chain after the fork ledger: warn, fail (exit 6), or refork (pin the latest ledger and run once more) (default "warn")
+      --insecure                    allow a plain-http deployment URL on a non-local host (signed challenges travel in cleartext; use only against a deployment you control)
+      --json                        write a single JSON result to stdout instead of human-readable output (diagnostics go to stderr)
+      --network string              Stellar network to talk to (overrides SIGNET_NETWORK, the context, and default "testnet")
+      --network-passphrase string   passphrase of a custom --network (checked against the RPC's getNetwork)
+      --rpc-url string              Stellar RPC to fork from (overrides the context's rpc-url; testnet defaults to https://soroban-testnet.stellar.org)
+      --sign-with-key string        identity to sign with, for non-interactive use (same value as STELLAR_SIGN_WITH_KEY; not remembered)
+      --url string                  Signet deployment URL (overrides SIGNET_URL, the config file, and the default)
+-- stderr --
+(empty)
+-- exit 0 --

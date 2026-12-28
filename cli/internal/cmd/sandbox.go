@@ -23,7 +23,8 @@ func newSandboxCmd() *cobra.Command {
 		Long: `Run a deployed contract's functions locally, against a fork of the real
 ledger pinned at one ledger sequence. Nothing is submitted to the network:
 calls execute in the contract simulator (signet-simulator) that ships with
-signet, and every result says which ledger it ran against.
+signet, and every result says which ledger it ran against. The exception is
+signet sandbox attest, which records an upgrade check on-chain and asks first.
 
 The network comes from --network (testnet by default). Its RPC is --rpc-url,
 then the context's rpc-url (signet config set rpc-url <url>), then, for
@@ -39,7 +40,7 @@ binary, then on PATH.`,
 		},
 	}
 	addRPCFlags(cmd)
-	cmd.AddCommand(newSandboxForkCmd(), newSandboxForksCmd(), newSandboxCallCmd(), newSandboxSessionCmd(), newSandboxStateCmd(), newSandboxExportCmd(), newSandboxReplayCmd(), newSandboxFidelityCmd(), newSandboxDoctorCmd(), newSandboxUpgradeCheckCmd())
+	cmd.AddCommand(newSandboxForkCmd(), newSandboxForksCmd(), newSandboxCallCmd(), newSandboxSessionCmd(), newSandboxStateCmd(), newSandboxExportCmd(), newSandboxReplayCmd(), newSandboxFidelityCmd(), newSandboxDoctorCmd(), newSandboxUpgradeCheckCmd(), newSandboxAttestCmd())
 	return cmd
 }
 

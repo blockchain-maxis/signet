@@ -3,7 +3,8 @@ $ signet sandbox --help
 Run a deployed contract's functions locally, against a fork of the real
 ledger pinned at one ledger sequence. Nothing is submitted to the network:
 calls execute in the contract simulator (signet-simulator) that ships with
-signet, and every result says which ledger it ran against.
+signet, and every result says which ledger it ran against. The exception is
+signet sandbox attest, which records an upgrade check on-chain and asks first.
 
 The network comes from --network (testnet by default). Its RPC is --rpc-url,
 then the context's rpc-url (signet config set rpc-url <url>), then, for
@@ -19,6 +20,7 @@ Usage:
   signet sandbox [command]
 
 Available Commands:
+  attest        Record an upgrade check on-chain as an UpgradeCheck attestation
   call          Call a contract function on a fork, locally
   doctor        Check the simulator's protocol lanes against the networks, and the tools signet dev uses
   export        Write a signet dev session as a repro bundle

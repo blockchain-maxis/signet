@@ -609,6 +609,40 @@ check: the fork's state the replays read, the calls, both WASMs, the report
 and, from `--source-repo` and `--commit`, where the WASM was built. It prints
 the `bundleHash`, and `signet sandbox replay upgrade.json` replays it offline.
 
+## `signet sandbox attest`
+
+`signet sandbox attest` (#1203) records an upgrade check on the
+[attestation registry](../packages/contracts/attestation-registry/README.md),
+signed by a registered verifier. It is the one sandbox command that sends a
+real transaction:
+
+```bash
+signet sandbox attest upgrade.json --source alice --registry CC… --dry-run
+signet sandbox attest upgrade.json --source alice --registry CC…
+```
+
+1. It takes a version 2 bundle whose `bundleHash` matches, checked on the
+   selected `--network`.
+2. It reads the contract's live executable hash. If that is no longer
+   `wasm.deployed.sha256`, the check is stale and is refused (exit `2`) before
+   the `stellar` CLI runs.
+3. It builds the `UpgradeCheck` attestation on `wasm.local.sha256`: `Passed`
+   with reason `0`, or `Failed` with `501` when a replayed call failed, else
+   `502` when the interface did
+   ([reason codes](../packages/contracts/attestation-registry/REASONS.md)). A
+   check that failed only on storage layout has no reason code and is refused.
+   `source_uri` is GitHub's archive of the bundle's commit, or its `source.repo`
+   when that is not GitHub or the commit is not a full id.
+4. It shows the attestation and asks. `--yes` skips the question and is needed
+   when stdin is not a terminal; `--dry-run` prints the `stellar contract
+   invoke` command and sends nothing.
+5. It prints the transaction hash and the check's page, `/upgrade/<bundleHash>`.
+
+`--source` is the name of a `stellar` CLI identity, which signs. signet never
+reads the secret key, and refuses a key or seed phrase given as `--source`.
+`--registry` is required until a registry is deployed and its address is added
+to `cli/internal/attest/registries.go`.
+
 ## Repro bundles
 
 Every `signet dev` session is logged (#572): a session record, each distinct
