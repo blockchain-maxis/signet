@@ -670,6 +670,16 @@ impl AttestationRegistry {
         Self::read_verifier_count(&env)
     }
 
+    /// Number of `(verifier, method)` entries in a wasm hash's index, the
+    /// positions `list` pages over. Suspended verifiers' entries are counted,
+    /// exactly as `list`'s positions count them, so the number is the bound
+    /// for paging it; `get` may return fewer while they are suspended. An
+    /// unknown hash has no index entry to extend, and its count is zero.
+    pub fn attestation_count(env: Env, wasm_hash: BytesN<32>) -> u32 {
+        Self::bump_instance(&env);
+        Self::read_and_bump_index(&env, &wasm_hash).len()
+    }
+
     /// Verifiers in registration order, positions `start..start + limit`.
     /// `limit` is at most `MAX_PAGE` (`PageTooLarge`).
     pub fn list_verifiers(env: Env, start: u32, limit: u32) -> Result<Vec<VerifierInfo>, Error> {
