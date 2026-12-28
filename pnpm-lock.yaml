@@ -204,13 +204,13 @@ importers:
         version: 5.108.1(@types/react@19.3.0)(react@19.3.1)
       '@trpc/client':
         specifier: ^11.37.1
-        version: 11.37.1(@trpc/server@11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3)
+        version: 11.37.1(@trpc/server@11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3)
       '@trpc/react-query':
         specifier: ^11.28.5
-        version: 11.28.5(@tanstack/react-query@5.108.1(@types/react@19.3.0)(react@19.3.1))(@trpc/client@11.37.1(@trpc/server@11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3))(@trpc/server@11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(react@19.3.1)(typescript@5.9.3)
+        version: 11.28.5(@tanstack/react-query@5.108.1(@types/react@19.3.0)(react@19.3.1))(@trpc/client@11.37.1(@trpc/server@11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3))(@trpc/server@11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(react@19.3.1)(typescript@5.9.3)
       '@trpc/server':
-        specifier: ^11.31.8
-        version: 11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)
+        specifier: ^11.37.2
+        version: 11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -1970,8 +1970,8 @@ packages:
       react: '>=18.2.0'
       typescript: '>=5.7.2'
 
-  '@trpc/server@11.31.8':
-    resolution: {integrity: sha512-VHZTiGjRv5p5RcNqxgyrdz/eevYg6Pqf4obPZ4rqNEYZM6ziJWju8+DTJP0MvXp7PNQlzyJOMdsgm+1fYExpQA==}
+  '@trpc/server@11.37.2':
+    resolution: {integrity: sha512-JiDQhI5lFWBf2x0uBEVFrKCLaaBGMSCBgM92SCOWH11SHcfw57Uh8GUpV9veYQ7r7y17lrIxOachtxE3kPZt5A==}
     peerDependencies:
       '@types/aws-lambda': '*'
       '@types/express': '*'
@@ -6712,20 +6712,20 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@trpc/client@11.37.1(@trpc/server@11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3)':
+  '@trpc/client@11.37.1(@trpc/server@11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3)':
     dependencies:
-      '@trpc/server': 11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)
+      '@trpc/server': 11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)
       typescript: 5.9.3
 
-  '@trpc/react-query@11.28.5(@tanstack/react-query@5.108.1(@types/react@19.3.0)(react@19.3.1))(@trpc/client@11.37.1(@trpc/server@11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3))(@trpc/server@11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(react@19.3.1)(typescript@5.9.3)':
+  '@trpc/react-query@11.28.5(@tanstack/react-query@5.108.1(@types/react@19.3.0)(react@19.3.1))(@trpc/client@11.37.1(@trpc/server@11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3))(@trpc/server@11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(react@19.3.1)(typescript@5.9.3)':
     dependencies:
       '@tanstack/react-query': 5.108.1(@types/react@19.3.0)(react@19.3.1)
-      '@trpc/client': 11.37.1(@trpc/server@11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3)
-      '@trpc/server': 11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)
+      '@trpc/client': 11.37.1(@trpc/server@11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3))(typescript@5.9.3)
+      '@trpc/server': 11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)
       react: 19.3.1
       typescript: 5.9.3
 
-  '@trpc/server@11.31.8(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)':
+  '@trpc/server@11.37.2(@types/ws@8.18.2)(next@16.4.3(@playwright/test@1.64.1)(@types/node@20.19.41)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(typescript@5.9.3)':
     dependencies:
       typescript: 5.9.3
     optionalDependencies:
