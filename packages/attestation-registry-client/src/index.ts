@@ -262,6 +262,16 @@ export interface Client {
   suspend_verifier: ({verifier}: {verifier: string}, options?: MethodOptions) => Promise<AssembledTransaction<Result<void>>>
 
   /**
+   * Construct and simulate a attestation_count transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
+   * Number of `(verifier, method)` entries in a wasm hash's index, the
+   * positions `list` pages over. Suspended verifiers' entries are counted,
+   * exactly as `list`'s positions count them, so the number is the bound
+   * for paging it; `get` may return fewer while they are suspended. An
+   * unknown hash has no index entry to extend, and its count is zero.
+   */
+  attestation_count: ({wasm_hash}: {wasm_hash: Buffer}, options?: MethodOptions) => Promise<AssembledTransaction<u32>>
+
+  /**
    * Construct and simulate a identity_registry transaction. Returns an `AssembledTransaction` object which will have a `result` field containing the result of the simulation. If this transaction changes contract state, you will need to call `signAndSend()` on the returned object.
    * The Identity Registry this contract resolves handles on.
    */
@@ -332,6 +342,7 @@ export class Client extends ContractClient {
         "AAAAAAAAAHJWZXJpZmllcnMgaW4gcmVnaXN0cmF0aW9uIG9yZGVyLCBwb3NpdGlvbnMgYHN0YXJ0Li5zdGFydCArIGxpbWl0YC4KYGxpbWl0YCBpcyBhdCBtb3N0IGBNQVhfUEFHRWAgKGBQYWdlVG9vTGFyZ2VgKS4AAAAAAA5saXN0X3ZlcmlmaWVycwAAAAAAAgAAAAAAAAAFc3RhcnQAAAAAAAAEAAAAAAAAAAVsaW1pdAAAAAAAAAQAAAABAAAD6QAAA+oAAAfQAAAADFZlcmlmaWVySW5mbwAAAAM=",
         "AAAAAAAAACROdW1iZXIgb2YgdmVyaWZpZXJzIGV2ZXIgcmVnaXN0ZXJlZC4AAAAOdmVyaWZpZXJfY291bnQAAAAAAAAAAAABAAAABA==",
         "AAAAAAAAAYZTdXNwZW5kIGEgcmVnaXN0ZXJlZCB2ZXJpZmllci4gUmVxdWlyZXMgdGhlIGFkbWluLgoKVW50aWwgaXQgaXMgdW5zdXNwZW5kZWQgdGhlIHZlcmlmaWVyIGNhbm5vdCBgYXR0ZXN0YCBvciByZS1yZWdpc3RlciwgYW5kCmBnZXRgIGFuZCBgbGlzdGAgbGVhdmUgaXRzIHJlY29yZHMgb3V0LiBJdCBjYW4gc3RpbGwgYHJldm9rZWAuIEl0cwpyZWNvcmRzIHN0YXkgaW4gc3RvcmFnZSwgc28gYHVuc3VzcGVuZF92ZXJpZmllcmAgYnJpbmdzIHRoZW0gYmFjaywgZXhjZXB0CndoZXJlIGEgZnVsbCBpbmRleCBldmljdGVkIHRoZW0gaW4gdGhlIG1lYW50aW1lIChzZWUgYGF0dGVzdGApLgoKQXQgbW9zdCBgTUFYX1NVU1BFTkRFRGAgdmVyaWZpZXJzIGNhbiBiZSBzdXNwZW5kZWQgYXQgb25jZS4AAAAAABBzdXNwZW5kX3ZlcmlmaWVyAAAAAQAAAAAAAAAIdmVyaWZpZXIAAAATAAAAAQAAA+kAAAACAAAAAw==",
+        "AAAAAAAAAVNOdW1iZXIgb2YgYCh2ZXJpZmllciwgbWV0aG9kKWAgZW50cmllcyBpbiBhIHdhc20gaGFzaCdzIGluZGV4LCB0aGUKcG9zaXRpb25zIGBsaXN0YCBwYWdlcyBvdmVyLiBTdXNwZW5kZWQgdmVyaWZpZXJzJyBlbnRyaWVzIGFyZSBjb3VudGVkLApleGFjdGx5IGFzIGBsaXN0YCdzIHBvc2l0aW9ucyBjb3VudCB0aGVtLCBzbyB0aGUgbnVtYmVyIGlzIHRoZSBib3VuZApmb3IgcGFnaW5nIGl0OyBgZ2V0YCBtYXkgcmV0dXJuIGZld2VyIHdoaWxlIHRoZXkgYXJlIHN1c3BlbmRlZC4gQW4KdW5rbm93biBoYXNoIGhhcyBubyBpbmRleCBlbnRyeSB0byBleHRlbmQsIGFuZCBpdHMgY291bnQgaXMgemVyby4AAAAAEWF0dGVzdGF0aW9uX2NvdW50AAAAAAAAAQAAAAAAAAAJd2FzbV9oYXNoAAAAAAAD7gAAACAAAAABAAAABA==",
         "AAAAAAAAADhUaGUgSWRlbnRpdHkgUmVnaXN0cnkgdGhpcyBjb250cmFjdCByZXNvbHZlcyBoYW5kbGVzIG9uLgAAABFpZGVudGl0eV9yZWdpc3RyeQAAAAAAAAAAAAABAAAD6QAAABMAAAAD",
         "AAAAAAAAAbJSZWdpc3RlciBgdmVyaWZpZXJgIHVuZGVyIHRoZSBTaWduZXQgaGFuZGxlIGl0IGhvbGRzLgoKUmVxdWlyZXMgdGhlIHZlcmlmaWVyJ3MgYXV0aG9yaXphdGlvbiwgYW5kIGBoYW5kbGVgIG11c3QgcmVzb2x2ZSB0byB0aGF0CnNhbWUgYWRkcmVzcyBvbiB0aGUgSWRlbnRpdHkgUmVnaXN0cnkgKGBIYW5kbGVOb3RCb3VuZGAgb3RoZXJ3aXNlKS4KUmVnaXN0ZXJpbmcgYWdhaW4gbW92ZXMgdGhlIHZlcmlmaWVyIHRvIGFub3RoZXIgaGFuZGxlIGFuZCBrZWVwcyBpdHMKcG9zaXRpb24gYW5kIGByZWdpc3RlcmVkX2xlZGdlcmAuIEVpdGhlciB3YXkgdGhlIHJlZ2lzdHJhdGlvbidzIGVudHJpZXMKYXJlIGV4dGVuZGVkIHRvIGBWRVJJRklFUl9UVExgLgpBIHN1c3BlbmRlZCB2ZXJpZmllciBjYW5ub3QgcmVnaXN0ZXIgYWdhaW4gKGBWZXJpZmllclN1c3BlbmRlZGApLgAAAAAAEXJlZ2lzdGVyX3ZlcmlmaWVyAAAAAAAAAgAAAAAAAAAIdmVyaWZpZXIAAAATAAAAAAAAAAZoYW5kbGUAAAAAABAAAAABAAAD6QAAAAIAAAAD",
         "AAAAAAAAAN9MaWZ0IGEgdmVyaWZpZXIncyBzdXNwZW5zaW9uLiBSZXF1aXJlcyB0aGUgYWRtaW4uCgpUaGUgdmVyaWZpZXIncyByZWNvcmRzIHNob3cgaW4gYGdldGAgYW5kIGBsaXN0YCBhZ2FpbiBhdCB0aGVpciBvbGQKcG9zaXRpb25zLiBPbmUgdGhhdCB3YXMgZXZpY3RlZCBmcm9tIGEgZnVsbCBpbmRleCBkb2VzIG5vdCBjb21lIGJhY2s7IHRoZQp2ZXJpZmllciBoYXMgdG8gYGF0dGVzdGAgYWdhaW4uAAAAABJ1bnN1c3BlbmRfdmVyaWZpZXIAAAAAAAEAAAAAAAAACHZlcmlmaWVyAAAAEwAAAAEAAAPpAAAAAgAAAAM=",
@@ -352,6 +363,7 @@ export class Client extends ContractClient {
         list_verifiers: this.txFromJSON<Result<Array<VerifierInfo>>>,
         verifier_count: this.txFromJSON<u32>,
         suspend_verifier: this.txFromJSON<Result<void>>,
+        attestation_count: this.txFromJSON<u32>,
         identity_registry: this.txFromJSON<Result<string>>,
         register_verifier: this.txFromJSON<Result<void>>,
         unsuspend_verifier: this.txFromJSON<Result<void>>
