@@ -28,9 +28,12 @@ export interface LiveInstance {
   wasmHash: string | null;
   /** The instance entry's TTL has passed: it must be restored before the contract can be invoked. */
   archived: boolean;
+  /** Why there is no answer: the RPC has no such contract, or it could not be asked. */
+  failure?: 'not-found' | 'unread';
 }
 
-const UNREAD: LiveInstance = { wasmHash: null, archived: false };
+const UNREAD: LiveInstance = { wasmHash: null, archived: false, failure: 'unread' };
+const NOT_FOUND: LiveInstance = { wasmHash: null, archived: false, failure: 'not-found' };
 
 /** The slice of `fetchWasmHash` the loader needs; tests inject a stub. */
 type FetchWasmHash = (
@@ -82,6 +85,10 @@ export function createLiveInstanceLoader(
             cache: true,
           };
         } catch (error) {
+          // Not remembered either: a contract deployed a moment ago must appear.
+          if ((error as { kind?: unknown } | null)?.kind === 'contract_not_found') {
+            return { value: NOT_FOUND, cache: false };
+          }
           logger.warn({ address, error: String(error) }, 'live wasm hash read failed');
           return { value: UNREAD, cache: false };
         }

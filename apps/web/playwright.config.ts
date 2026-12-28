@@ -70,6 +70,8 @@ export default defineConfig({
             // per-IP contract page budget (#462) would throttle the contract-page specs.
             // The limit itself is covered by rate-limit.spec.ts and its unit test.
             SIGNET_CONTRACT_PAGE_RATE_LIMIT_PER_MIN: '100000',
+            // The verdict page's budget (#1167) likewise.
+            SIGNET_VERIFY_PAGE_RATE_LIMIT_PER_MIN: '100000',
             // `/upgrade/{hash}` reads its reports from here.
             SIGNET_UPGRADE_REPORTS_DIR: join(process.cwd(), 'e2e/fixtures/upgrade'),
             ...(process.env.DATABASE_URL ? { DATABASE_URL: process.env.DATABASE_URL } : {}),
@@ -85,6 +87,12 @@ export default defineConfig({
                   REGISTRY_CONTRACT_ID: MOCK_REGISTRY_ID,
                   ATTESTATION_REGISTRY_ID: MOCK_ATTESTATION_REGISTRY_ID,
                 }
+              : {}),
+            // Without a database there is no mock, and `/verify/{address}` reads the
+            // contract from the RPC. A closed port keeps the hermetic run off the real
+            // testnet, and makes "the network could not be reached" the state it is in.
+            ...(!process.env.DATABASE_URL && !process.env.SIGNET_TESTNET_E2E
+              ? { SOROBAN_RPC_URL: 'http://127.0.0.1:9' }
               : {}),
             // The opt-in testnet spec (e2e/testnet-claim.spec.ts) needs the server's
             // chain fallback pointed at the registry it claims on. These are

@@ -92,3 +92,15 @@ test('contract rate limit keys exist, are positive integers, and contract:page i
   assert.equal(opsAllowed, null, 'profile:operations must have its own namespace');
 });
 
+test('verify:page has its own budget, spent without touching contract:page (#1167)', async () => {
+  assert.equal(LIMITS.verifyPage, 30);
+
+  __resetRateLimit();
+  const headers = headersFrom('192.0.2.11');
+  for (let i = 0; i < LIMITS.verifyPage; i++) {
+    assert.equal(await rateLimitDecision(headers, 'verify:page', LIMITS.verifyPage), null);
+  }
+  const refused = await rateLimitDecision(headers, 'verify:page', LIMITS.verifyPage);
+  assert.ok(refused && refused.retryAfter >= 1, 'verify:page should be spent');
+  assert.equal(await rateLimitDecision(headers, 'contract:page', LIMITS.contractPage), null);
+});

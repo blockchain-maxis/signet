@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { ContractNotFound } from '@signet/spec';
 import { createLiveInstanceLoader } from './contract-header-source.ts';
 import { contractTag, createMemoryDataCache } from './contract-cache.ts';
 
@@ -130,5 +131,18 @@ test('an expired instance reads as archived, and is remembered like any answer',
 
 test('a failed read is unread, not archived', async () => {
   const { load } = setup(new Error('ECONNREFUSED'));
-  assert.deepEqual(await load(ADDRESS, 'testnet'), { wasmHash: null, archived: false });
+  assert.deepEqual(await load(ADDRESS, 'testnet'), {
+    wasmHash: null,
+    archived: false,
+    failure: 'unread',
+  });
+});
+
+test('a contract the network does not have is told apart from a failed read, and asked again', async () => {
+  const missing = new ContractNotFound(ADDRESS, 'testnet');
+  const { stub, load } = setup(missing);
+
+  assert.equal((await load(ADDRESS, 'testnet')).failure, 'not-found');
+  stub.answer = { type: 'wasm', wasmHash: HASH_A }; // deployed since
+  assert.equal((await load(ADDRESS, 'testnet')).wasmHash, HASH_A);
 });

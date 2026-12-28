@@ -101,6 +101,11 @@ export const LIMITS = {
    */
   contractPage: positiveIntFromEnv('SIGNET_CONTRACT_PAGE_RATE_LIMIT_PER_MIN', 30),
   /**
+   * Renders the verdict page. Each render can cost an instance read and the
+   * attestation registry's contract reads, like `v1Verify`.
+   */
+  verifyPage: positiveIntFromEnv('SIGNET_VERIFY_PAGE_RATE_LIMIT_PER_MIN', 30),
+  /**
    * Browser-posted CSP violation reports. A genuinely broken directive can fire
    * once per blocked subresource, so the ceiling is high enough that a real
    * page's first load reports in full, and still bounded — the endpoint is
