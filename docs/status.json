@@ -33,7 +33,7 @@
       "component": "**Attestation Registry** contract",
       "where": "Stellar **testnet**",
       "probe": "contract",
-      "claims": [],
+      "claims": ["attestation-registry-testnet"],
       "states": {
         "deployed": "Deployed — `{contractId}`, instance live, wasm matches the docs",
         "wasm-drift": "Deployed — `{contractId}`, but its wasm is `{wasmHash}`, not the one the docs give",

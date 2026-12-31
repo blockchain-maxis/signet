@@ -46,5 +46,48 @@
     "kind": "url",
     "url": "https://signet-web-pearl.vercel.app/verify",
     "status": 200
+  },
+  {
+    "id": "attestation-registry-testnet",
+    "doc": "README.md",
+    "text": "CBF7RWSX5XVITJBT4LBUH6JD5DNLLOPI77CEXMMDNTYNGHMBM22IXH4U",
+    "kind": "contract",
+    "network": "testnet",
+    "contractId": "CBF7RWSX5XVITJBT4LBUH6JD5DNLLOPI77CEXMMDNTYNGHMBM22IXH4U",
+    "wasmHash": "5f02b86fe5c8c412ac4709f2d3c8183e93b5a82bfced37f0895da15499fe167b"
+  },
+  {
+    "id": "demo-blend-pool",
+    "doc": "README.md",
+    "text": "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+    "kind": "contract",
+    "network": "mainnet",
+    "contractId": "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+    "wasmHash": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e"
+  },
+  {
+    "id": "demo-reflector",
+    "doc": "README.md",
+    "text": "CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN",
+    "kind": "contract",
+    "network": "mainnet",
+    "contractId": "CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN",
+    "wasmHash": "25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439"
+  },
+  {
+    "id": "attestation-tx-blend",
+    "doc": "docs/JUDGE_QUICKSTART.md",
+    "text": "06cf6a892cd95665cb19c931e75772e772c3414c542a2a68e3a4fdc30d1ef28f",
+    "kind": "tx",
+    "network": "testnet",
+    "hash": "06cf6a892cd95665cb19c931e75772e772c3414c542a2a68e3a4fdc30d1ef28f"
+  },
+  {
+    "id": "attestation-tx-reflector",
+    "doc": "docs/JUDGE_QUICKSTART.md",
+    "text": "b4f7c976a6984a891a176229018758155e1ef495a03697d5fe532e91711f81d7",
+    "kind": "tx",
+    "network": "testnet",
+    "hash": "b4f7c976a6984a891a176229018758155e1ef495a03697d5fe532e91711f81d7"
   }
 ]

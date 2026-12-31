@@ -1,12 +1,16 @@
 # @signet/verifier
 
-Rebuilds a deployed contract from its source and attests whether the build
-reproduces the on-chain wasm. This package is the scaffold: configuration,
-logging and tests. `src/index.ts` loads the configuration, logs one
-`verifier.starting` line and exits; #1147 adds the work loop.
+Checks where a deployed contract's code came from and signs the result on the
+attestation registry. It checks GitHub build attestations (SEP-55). The SEP-58
+rebuild in `src/tiers/sep58.ts` is not connected yet, so a contract with SEP-58
+metadata is reported as not checked by that method. To run your own, see
+[`docs/VERIFIER.md`](../../docs/VERIFIER.md).
 
 ```bash
-pnpm --filter @signet/verifier start        # load the config and log it
+pnpm --filter @signet/verifier start verify <C… or wasm hash>   # check one and sign it
+pnpm --filter @signet/verifier start seed <file.json>           # check a list
+pnpm --filter @signet/verifier start register                   # register this verifier
+pnpm --filter @signet/verifier start        # work through queued jobs (needs DATABASE_URL)
 pnpm --filter @signet/verifier test         # unit tests
 pnpm --filter @signet/verifier typecheck
 ```
@@ -60,6 +64,7 @@ empty value counts as unset.
 | `VERIFIER_WORK_DIR`           | `<os tmpdir>/signet-verifier`         | Where sources are checked out and built.                                                          |
 | `VERIFIER_ARCHIVE_DIR`        | `<VERIFIER_WORK_DIR>/archives`        | Source archives by hash. Looked in first; downloads are kept here.                                |
 | `VERIFIER_MAX_ARCHIVE_BYTES`  | `52428800`                            | Largest source archive downloaded, in bytes.                                                      |
+| `VERIFIER_GITHUB_TOKEN`       | empty                                 | Token for GitHub's attestation API. Without it GitHub's anonymous rate limit applies.             |
 | `VERIFIER_LOG_LEVEL`          | `info`                                | `debug`, `info`, `warn` or `error`.                                                               |
 | `VERIFIER_DRY_RUN`            | `false`                               | `true` runs dry even with a secret and a registry id.                                             |
 | `VERIFIER_SUBMIT_TOKEN`       | empty                                 | Turns on `POST /submissions` (out-of-band intake) with this bearer token, at least 32 characters. |

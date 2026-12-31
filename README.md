@@ -1,6 +1,33 @@
 # Signet
 
-Signet is a verifiable developer career record built on Stellar/Soroban. Developers link their deployment wallets to a profile; on-chain attestations bind wallet → identity; an indexer pulls every contract they've deployed along with its activity. Public profiles become the canonical record of a developer's smart-contract career.
+**Paste a Stellar contract. See which code it was built from, and who signed that check.**
+
+A contract on Stellar is a string of letters. Before you put money in one, you want to know what code it runs. Signet finds the public source and commit it was built from, checks GitHub's signature on that build, and signs the result on Stellar where anyone can read it. If nobody has checked a contract, or it carries no build information, Signet says that.
+
+**[Check a contract](https://signet-web-pearl.vercel.app/verify)** · [Ten-minute walkthrough for judges](docs/JUDGE_QUICKSTART.md) · [Run your own verifier](docs/VERIFIER.md)
+
+| Try | What it shows |
+|-----|---------------|
+| Blend v2 lending pool `CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD` | Built from `blend-capital/blend-contracts-v2`, with the commit |
+| Reflector price oracle `CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN` | Built from `reflector-network/reflector-contract`, with the commit |
+
+What it does not do: a matching source shows where code came from, not that it is safe. There is one verifier today and the Signet team runs it. It checks GitHub's build signature and does not rebuild the code itself. Results are signed on testnet, for code that runs on mainnet.
+
+### How it works
+
+```
+contract C…  ──►  code hash  ──►  source repo named in the code
+                                          │
+                     GitHub build attestation (SEP-55), signature checked offline
+                                          │
+           signed result on the attestation registry  ──►  /verify page and API
+```
+
+### Built during Stellar Hacks: Full Orbit
+
+New since the hackathon opened: the attestation registry contract, the verifier, the verify and upgrade pages, and the verify API. The identity registry, developer profiles, indexer and contract sandbox existed before it. `git log --oneline full-orbit-baseline..HEAD` lists every commit since, including those by outside contributors.
+
+Signet also keeps a public record for the people behind contracts: a developer links their deployment wallets to a handle, and the profile lists what those wallets deployed.
 
 ## Status
 
@@ -8,9 +35,11 @@ Signet is a verifiable developer career record built on Stellar/Soroban. Develop
 |-----------|----------------|-------|
 | **Identity Registry** contract | Stellar **testnet** | **Deployed 2026-07-09** — `CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN`, wasm executable, `initialize`d |
 | **Identity Registry** contract | Stellar **mainnet** | Not deployed |
-| **Web app** (`apps/web`) | Vercel | Deployed — landing, `/how-it-works`, `/handles`, `/p/{handle}` profiles and contract pages, `/docs` and `/docs/api`, the public `/api/v1`, SIWS auth |
-| **Indexer** (`apps/indexer`) | GHCR image, opt-in [`deploy.yml`](.github/workflows/deploy.yml) | Code-complete, not provisioned — needs a Postgres to point at |
-| **PostgreSQL** (`packages/db`) | — | Prisma schema + migrations committed; no hosted instance |
+| **Attestation Registry** contract | Stellar **testnet** | **Deployed 2027-01-01** — `CBF7RWSX5XVITJBT4LBUH6JD5DNLLOPI77CEXMMDNTYNGHMBM22IXH4U` |
+| **Verifier** (`apps/verifier`) | Run by hand | One verifier, `signet-verifier`, run by the Signet team. No hosted worker yet |
+| **Web app** (`apps/web`) | Vercel | Deployed — landing, `/verify`, `/how-it-works`, `/handles`, `/p/{handle}` profiles and contract pages, `/docs` and `/docs/api`, the public `/api/v1`, SIWS auth |
+| **Indexer** (`apps/indexer`) | GHCR image, opt-in [`deploy.yml`](.github/workflows/deploy.yml) | Code-complete, not running yet |
+| **PostgreSQL** (`packages/db`) | — | Hosted, schema and migrations applied; filled once the indexer runs |
 | **CLI** (`signet`, `cli/`) | npm (not yet) | Built: `link`, `unlink`, `status`, `whoami`, `dev` (the local contract sandbox, [`docs/SANDBOX.md`](docs/SANDBOX.md)), `sandbox` (call, fork, forks, replay, state, export, fidelity, doctor), `visualise`, `doctor`, `context`, `config`, `identity`, `bug-report`, `completion`, and `version`. Not published to npm yet; build it from source per [`docs/CLI.md`](docs/CLI.md) |
 
 Point the app at the deployed registry with:
@@ -34,6 +63,7 @@ call before listing it, and takes its headline number from the contract's own
 | URL | Description |
 |-----|-------------|
 | `/` | Landing page |
+| `/verify` | Check a contract: where its code came from and who signed that |
 | `/handles` | Handle directory — bindings confirmed against the registry via `resolve`, counted by its own `count()` |
 | `/p/{handle}` | Profile for any handle bound on the registry (404 otherwise) |
 | `/p/{handle}/contract/{address}` | A contract one of the handle's wallets deployed (404 otherwise): interface, generated docs, diagram, activity |
@@ -106,7 +136,7 @@ Visit `http://localhost:3000` for the landing page. Set
 `NEXT_PUBLIC_IDENTITY_REGISTRY_ID` (see [Status](#status)) and visit
 `http://localhost:3000/handles` to browse the handles bound on the registry.
 
-> **Requires Node 22+.** Fonts (`IBM Plex Sans`/`Mono`) load via a browser-side `@import` in `globals.css` (not `next/font`), so the build never blocks on font downloads.
+> **Requires Node 22+.** Fonts (`IBM Plex Sans`/`Mono`) are self-hosted by `next/font`, which downloads them at build time.
 
 First-run failures (stellar CLI passphrase bug, Friendbot funding, missing
 `wasm32v1-none`, no `DATABASE_URL`, the not-configured claim message, indexer without a

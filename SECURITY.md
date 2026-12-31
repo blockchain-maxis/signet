@@ -29,7 +29,7 @@ mitigation for confirmed high-severity issues within 30 days.
 ### Running a verifier
 
 Operators running an independent verifier should follow the sandbox and key
-isolation guidance in `docs/VERIFIER.md` (added by #1160) — keep the signing
+isolation guidance in [`docs/VERIFIER.md`](docs/VERIFIER.md) — keep the signing
 key out of build containers and restrict build images to pinned, allowlisted
 digests.
 
