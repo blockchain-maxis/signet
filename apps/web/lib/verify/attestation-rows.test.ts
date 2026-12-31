@@ -45,7 +45,7 @@ test('every method is named in words', () => {
     payload([item({ method: 'Sep55Attestation', result: 'Mismatch' })]),
   );
   assert.equal(row?.method, 'GitHub build attestation (SEP-55)');
-  assert.equal(row?.result, 'Rebuilt code does not match');
+  assert.equal(row?.result, 'GitHub build signature does not match');
 });
 
 test('one row per signed attestation: a verifier that signed two methods has two rows', () => {
@@ -90,6 +90,25 @@ test('a github: URI links the repo only', () => {
   });
 });
 
+test('a github: URI that pins a commit links the repo and the commit', () => {
+  const [row] = buildSignatureRows(payload([item({ sourceUri: `github:o/r@${COMMIT}` })]));
+  assert.deepEqual(row?.source, {
+    kind: 'github',
+    repo: 'o/r',
+    repoUrl: 'https://github.com/o/r',
+    commit: { display: '0123456', full: COMMIT },
+    commitUrl: `https://github.com/o/r/commit/${COMMIT}`,
+  });
+});
+
+test('a SEP-55 result never claims the code was rebuilt', () => {
+  for (const result of ['Verified', 'Mismatch']) {
+    const [row] = buildSignatureRows(payload([item({ method: 'Sep55Attestation', result })]));
+    assert.match(row!.result, /^GitHub build signature/);
+    assert.doesNotMatch(row!.result, /rebuilt/i);
+  }
+});
+
 test('a codeload URL links the repo and its commit', () => {
   const [row] = buildSignatureRows(payload([item()]));
   assert.deepEqual(row?.source, {
@@ -110,6 +129,7 @@ test('any other source is text, never a link, and an empty one shows nothing', (
     'github:o/r/extra',
     'github:-o/r',
     'github:o/..',
+    'github:o/r@main',
     `https://codeload.github.com/o/r/tar.gz/${COMMIT}?x=1`,
     `https://codeload.github.com.evil.example/o/r/tar.gz/${COMMIT}`,
     `http://codeload.github.com/o/r/tar.gz/${COMMIT}`,

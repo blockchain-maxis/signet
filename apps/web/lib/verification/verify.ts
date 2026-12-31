@@ -66,11 +66,11 @@ export function deriveSourceRepoAndRev(sourceUri: string): {
   sourceRepo: string | null;
   sourceRev: string | null;
 } {
-  const ghMatch = /^github:([^/\s]+)\/([^/\s#]+)$/.exec(sourceUri);
+  const ghMatch = /^github:([^/\s]+)\/([^/\s#@]+)(?:@([0-9a-f]{40}))?$/.exec(sourceUri);
   if (ghMatch) {
     return {
       sourceRepo: `https://github.com/${ghMatch[1]}/${ghMatch[2]}`,
-      sourceRev: null,
+      sourceRev: ghMatch[3] ?? null,
     };
   }
   const codeloadMatch =

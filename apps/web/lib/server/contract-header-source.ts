@@ -37,8 +37,7 @@ type FetchWasmHash = (
   address: string,
   opts: { network: Network; rpcUrl: string; allowHttp?: boolean; signal?: AbortSignal },
 ) => Promise<
-  | { type: 'wasm'; wasmHash: string; archived?: true }
-  | { type: 'stellar_asset'; archived?: true }
+  { type: 'wasm'; wasmHash: string; archived?: true } | { type: 'stellar_asset'; archived?: true }
 >;
 
 export interface LiveInstanceDeps {
@@ -94,6 +93,18 @@ const liveInstanceLoader = createLiveInstanceLoader();
 export const loadLiveInstance = cache((...args: Parameters<typeof liveInstanceLoader>) =>
   timed('contract.instance', () => liveInstanceLoader(...args)),
 );
+
+/** The same read against another network's RPC, for a contract this site's own network lacks. */
+export function loadLiveInstanceFrom(rpcUrl: string): ReturnType<typeof createLiveInstanceLoader> {
+  return createLiveInstanceLoader({
+    fetchWasmHash: async (address, opts) =>
+      (await import('@signet/spec/fetch')).fetchWasmHash(address, {
+        ...opts,
+        rpcUrl,
+        allowHttp: rpcUrl.startsWith('http://'),
+      }),
+  });
+}
 
 /** When the indexer last checked the indexed hash, or `null` without a database or row. */
 export const loadIndexedAsOf = cache(async (address: string): Promise<string | null> => {

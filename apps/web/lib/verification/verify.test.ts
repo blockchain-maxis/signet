@@ -2,11 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ATTESTATION_REASONS } from '@signet/types';
 import { GET, HEAD, OPTIONS } from '../../app/api/v1/verify/[wasmHash]/route.ts';
-import {
-  CLOSED_UNVERIFIED_REASONS,
-  deriveSourceRepoAndRev,
-  getVerification,
-} from './verify.ts';
+import { CLOSED_UNVERIFIED_REASONS, deriveSourceRepoAndRev, getVerification } from './verify.ts';
 import type { AttestationSource, SourceRecord } from './source.ts';
 
 const HASH = 'a'.repeat(64);
@@ -75,6 +71,15 @@ test('one verifier with Sep58Rebuild and Sep55Attestation gives two attestation 
 test('deriveSourceRepoAndRev handles github:, codeload, and generic https URLs', () => {
   assert.deepEqual(deriveSourceRepoAndRev('github:acme/token'), {
     sourceRepo: 'https://github.com/acme/token',
+    sourceRev: null,
+  });
+  const commit = 'c19abee5b9be4f49e0cda9057e87d343e5dcc095';
+  assert.deepEqual(deriveSourceRepoAndRev(`github:acme/token@${commit}`), {
+    sourceRepo: 'https://github.com/acme/token',
+    sourceRev: commit,
+  });
+  assert.deepEqual(deriveSourceRepoAndRev('github:acme/token@main'), {
+    sourceRepo: null,
     sourceRev: null,
   });
   assert.deepEqual(
@@ -151,9 +156,7 @@ test('Unreproducible with reason code 2xx carries the #1129 slug and every unver
 
   const res = await getVerification(HASH, {
     sources: [
-      source('onchain', 'onchain', [
-        baseRec({ result: 'Unreproducible', reasonCode: 201 }),
-      ]),
+      source('onchain', 'onchain', [baseRec({ result: 'Unreproducible', reasonCode: 201 })]),
     ],
   });
   assert.equal(res.ok, true);
@@ -177,7 +180,9 @@ test('route /api/v1/verify/[wasmHash] handles 400, HEAD, and OPTIONS through wit
   assert.equal(badBody.error.code, 'bad_request');
   assert.equal(badBody.error.details?.parameter, 'wasmHash');
 
-  const headRes = await HEAD(new Request(`http://localhost/api/v1/verify/${HASH}`, { method: 'HEAD' }));
+  const headRes = await HEAD(
+    new Request(`http://localhost/api/v1/verify/${HASH}`, { method: 'HEAD' }),
+  );
   assert.equal(headRes.status, 200);
   assert.equal(headRes.headers.get('cache-control'), 'no-store');
   assert.equal(await headRes.text(), '');

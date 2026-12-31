@@ -71,6 +71,25 @@ test('Unreproducible uses could not be rebuilt', () => {
   assertNoForbiddenCopy(m);
 });
 
+test('code with no build metadata says so, and is not called a failed rebuild', () => {
+  const missing = {
+    signed: true,
+    method: 'Sep58Rebuild',
+    result: 'Unreproducible',
+    sourceRepo: null,
+    reason: { slug: 'sep58_metadata_missing' },
+  } as const;
+  const m = buildVerdictModel({ wasmHash: HASH, attestations: [missing] });
+  assert.equal(m.headline, 'This code does not say where it came from');
+  assertNoForbiddenCopy(m);
+
+  const mixed = buildVerdictModel({
+    wasmHash: HASH,
+    attestations: [missing, { ...missing, reason: { slug: 'build_failed' } }],
+  });
+  assert.equal(mixed.headline, 'Could not be rebuilt');
+});
+
 test('signed Verified and Mismatch disagree (two verifiers or one verifier two methods)', () => {
   const m = buildVerdictModel({
     wasmHash: HASH,
@@ -201,4 +220,32 @@ test('loadVerdictData rejects invalid inputs and joins #1162 provenance with #11
     assert.equal(byContract.wasmHash, HASH);
     assert.equal(byContract.model.headline, 'Rebuilt from source and matched the live code');
   }
+});
+
+test('a contract missing here is looked for on the other networks this site can read', async () => {
+  const absent = {
+    findContract: async () => null,
+    lookupHandle: async () => null,
+    liveWasmHash: async () => null,
+  };
+  const deps = {
+    provenanceDeps: absent,
+    getVerification: async (h: string) => stubVerifyResult(h),
+    defaultNetwork: 'testnet' as const,
+  };
+  const found = await loadVerdictData(CONTRACT, {
+    ...deps,
+    otherNetworks: async () => [
+      { network: 'mainnet', deps: { ...absent, liveWasmHash: async () => HASH } },
+    ],
+  });
+  assert.ok(found.kind === 'contract');
+  assert.equal(found.network, 'mainnet');
+  assert.equal(found.wasmHash, HASH);
+  assert.equal(found.model.network, 'mainnet');
+
+  const nowhere = await loadVerdictData(CONTRACT, { ...deps, otherNetworks: async () => [] });
+  assert.ok(nowhere.kind === 'contract');
+  assert.equal(nowhere.wasmHash, null);
+  assert.equal(nowhere.network, 'testnet');
 });

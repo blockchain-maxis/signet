@@ -69,6 +69,18 @@ export const RESULT_LABELS: Record<string, string> = {
   Failed: 'Failed',
 };
 
+/**
+ * What a result means for its method. A SEP-55 check verifies GitHub's signature
+ * over the build; nothing is rebuilt, so it must never say that something was.
+ */
+function resultLabel(method: string, result: string): string {
+  if (method === 'Sep55Attestation') {
+    if (result === 'Verified') return 'GitHub build signature is valid';
+    if (result === 'Mismatch') return 'GitHub build signature does not match';
+  }
+  return RESULT_LABELS[result] ?? `Unknown result (${result})`;
+}
+
 export interface GithubSource {
   /** `https://github.com/<owner>/<repo>`. */
   repoUrl: string;
@@ -80,23 +92,21 @@ export interface GithubSource {
 
 const OWNER = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})';
 const REPO = '[A-Za-z0-9._-]{1,100}';
-const GITHUB_URI = new RegExp(`^github:(${OWNER})/(${REPO})$`);
+const GITHUB_URI = new RegExp(`^github:(${OWNER})/(${REPO})(?:@([0-9a-f]{40}))?$`);
 const CODELOAD_URI = new RegExp(
   `^https://codeload\\.github\\.com/(${OWNER})/(${REPO})/tar\\.gz/([0-9a-f]{40})$`,
 );
 
 /**
  * The GitHub repo (and commit) a `source_uri` names, or null when it is not a
- * GitHub repo. `github:<owner>/<repo>` gives the repo only; a codeload tarball
- * URL gives the repo and its commit.
+ * GitHub repo. `github:<owner>/<repo>` gives the repo only; the same with
+ * `@<commit>`, or a codeload tarball URL, gives the repo and its commit.
  */
 export function githubSourceFromUri(sourceUri: string): GithubSource | null {
-  const repoOnly = GITHUB_URI.exec(sourceUri);
-  const archive = repoOnly ? null : CODELOAD_URI.exec(sourceUri);
-  const match = repoOnly ?? archive;
+  const match = GITHUB_URI.exec(sourceUri) ?? CODELOAD_URI.exec(sourceUri);
   if (!match || match[2] === '.' || match[2] === '..') return null;
   const repo = `${match[1]}/${match[2]}`;
-  return { repoUrl: `https://github.com/${repo}`, repo, commit: archive?.[3] ?? null };
+  return { repoUrl: `https://github.com/${repo}`, repo, commit: match[3] ?? null };
 }
 
 export interface TruncatedValue {
@@ -168,7 +178,7 @@ export function buildSignatureRows(payload: VerifySignaturePayload): SignatureRo
         display: truncateMiddle(item.verifier.address, 6, 4),
       },
       method: METHOD_LABELS[item.method as AttestationMethod] ?? `Unknown method (${item.method})`,
-      result: RESULT_LABELS[item.result] ?? `Unknown result (${item.result})`,
+      result: resultLabel(item.method, item.result),
       reason: item.reason?.text ?? null,
       source: sourceOf(item.sourceUri),
       sourceSha256: truncated(item.sourceSha256, 8, 8),
