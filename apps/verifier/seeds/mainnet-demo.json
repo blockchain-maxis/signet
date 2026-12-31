@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "network": "mainnet",
+  "source": "Blend: github.com/blend-capital/blend-utils mainnet.contracts.json. Reflector: the repository its own wasm names.",
+  "entries": [
+    {
+      "contractId": "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
+      "label": "Blend v2 lending pool (Fixed)",
+      "expect": "sep55"
+    },
+    {
+      "contractId": "CDSYOAVXFY7SM5S64IZPPPYB4GVGGLMQVFREPSQQEZVIWXX5R23G4QSU",
+      "label": "Blend v2 pool factory",
+      "expect": "sep55"
+    },
+    {
+      "contractId": "CAQQR5SWBXKIGZKPBZDH3KM5GQ5GUTPKB7JAFCINLZBC5WXPJKRG3IM7",
+      "label": "Blend v2 backstop",
+      "expect": "sep55"
+    },
+    {
+      "contractId": "CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN",
+      "label": "Reflector price oracle",
+      "expect": "sep55"
+    }
+  ]
+}

@@ -2,7 +2,7 @@
 // bytes. It proves only that (SEP-55, Security Concerns), and the verdict must say so.
 
 export type Sep55Result =
-  | { verdict: 'attested'; repo: string; attestations: number }
+  | { verdict: 'attested'; repo: string; attestations: number; bundles: unknown[] }
   | { verdict: 'unreproducible'; reason: 'no_sep55_meta' | 'no_attestation' }
   | { verdict: 'unknown'; reason: string };
 
@@ -40,9 +40,14 @@ export async function checkSep55(
   if (response.status === 404) return { verdict: 'unreproducible', reason: 'no_attestation' };
   // A rate limit or outage says nothing about the contract.
   if (!response.ok) return { verdict: 'unknown', reason: `GitHub answered ${response.status}` };
-  const body = (await response.json()) as { attestations?: unknown[] };
-  const count = body.attestations?.length ?? 0;
-  return count > 0
-    ? { verdict: 'attested', repo, attestations: count }
+  const body = (await response.json()) as { attestations?: { bundle?: unknown }[] };
+  const found = body.attestations ?? [];
+  return found.length > 0
+    ? {
+        verdict: 'attested',
+        repo,
+        attestations: found.length,
+        bundles: found.map((a) => a.bundle),
+      }
     : { verdict: 'unreproducible', reason: 'no_attestation' };
 }

@@ -10,15 +10,16 @@ export interface TierOutcome {
   verdict: string;
 }
 
-export interface PipelineDeps<W> {
+export interface PipelineDeps<W, O extends TierOutcome = TierOutcome> {
   resolveWasm(wasmHash: string): Promise<W>;
-  tiers: Partial<Record<Method, (wasm: W) => Promise<TierOutcome>>>;
-  sign(wasmHash: string, method: Method, outcome: TierOutcome): Promise<void>;
+  /** A tier answers null when the wasm carries nothing for it to check. */
+  tiers: Partial<Record<Method, (wasm: W) => Promise<O | null>>>;
+  sign(wasmHash: string, method: Method, outcome: O): Promise<void>;
 }
 
-export async function verifyJob<W>(
+export async function verifyJob<W, O extends TierOutcome = TierOutcome>(
   job: { wasmHash: string; kind: 'auto' | 'out_of_band' },
-  deps: PipelineDeps<W>,
+  deps: PipelineDeps<W, O>,
 ): Promise<{ signed: Method[]; failed: Method[] }> {
   const wasm = await deps.resolveWasm(job.wasmHash);
   const methods: Method[] = job.kind === 'auto' ? ['sep58', 'sep55'] : ['out_of_band'];
@@ -29,6 +30,7 @@ export async function verifyJob<W>(
     if (!tier) continue;
     try {
       const outcome = await tier(wasm);
+      if (outcome === null) continue;
       if (outcome.verdict === 'unknown') {
         failed.push(method);
         continue;
