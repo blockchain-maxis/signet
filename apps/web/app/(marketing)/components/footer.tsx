@@ -46,8 +46,7 @@ export function Footer() {
               </span>
             </a>
             <p className="mt-3 max-w-xs text-[13px] leading-[1.7] text-[#8a8779]">
-              A verifiable developer career record for Stellar/Soroban — every contract
-              you&apos;ve deployed, proven on-chain.
+              See who built a Stellar contract, where its code came from, and who signed that check.
             </p>
           </div>
 
@@ -82,7 +81,7 @@ export function Footer() {
         </div>
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-[#1f1d19] py-4 text-[10px] uppercase tracking-[0.22em] text-[var(--text-faint)]">
-          <span>Stellar Community Fund · 2026</span>
+          <span>Built on Stellar · 2026</span>
           <span>Stellar {STELLAR_NETWORK_NAME.toLowerCase()}</span>
         </div>
       </div>

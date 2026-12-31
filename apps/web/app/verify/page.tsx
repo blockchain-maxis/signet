@@ -6,8 +6,21 @@ import { parseVerifyInput } from '../../lib/verify/parse-input';
 
 export const dynamic = 'force-dynamic';
 
-/** Populated by maintainers with demo contracts; hidden when empty. */
-export const VERIFY_EXAMPLES: ReadonlyArray<{ label: string; value: string }> = [];
+/** Live contracts with a signed result, one per outcome a visitor can meet. */
+const VERIFY_EXAMPLES: ReadonlyArray<{ label: string; value: string }> = [
+  {
+    label: 'Blend lending pool',
+    value: 'CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD',
+  },
+  {
+    label: 'Reflector price feed',
+    value: 'CAFJZQWSED6YAWZU3GWRTOCNPPCGBN32L7QV43XX5LZLFTK6JLN34DLN',
+  },
+  {
+    label: 'No source information',
+    value: 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN',
+  },
+];
 
 type SearchParams = Promise<{ q?: string | string[] }>;
 

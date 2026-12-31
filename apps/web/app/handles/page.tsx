@@ -258,7 +258,7 @@ export default async function HandlesPage({
           className="text-[10px] uppercase tracking-[0.22em] text-[var(--text-faint)]"
           style={{ fontFamily: 'var(--font-mono)' }}
         >
-          Stellar Community Fund · 2026
+          Built on Stellar · 2026
         </div>
       </footer>
     </div>
