@@ -127,7 +127,7 @@ export function offlineCheck({ root = ROOT, docs = SCANNED_DOCS, claims, release
 export async function checkContract(entry, fetchImpl) {
   const rpcUrl = entry.network === 'testnet'
     ? 'https://soroban-testnet.stellar.org'
-    : 'https://soroban-mainnet.stellar.org';
+    : 'https://mainnet.sorobanrpc.com';
   // pnpm does not hoist the SDK to the root, so resolve it through a workspace
   // package that depends on it.
   const { createRequire } = await import('node:module');
@@ -173,13 +173,13 @@ export async function checkContract(entry, fetchImpl) {
 export async function checkTx(entry, fetchImpl) {
   const HORIZON_URLS = {
     testnet: 'https://horizon-testnet.stellar.org',
-    mainnet: 'https://horizon-mainnet.stellar.org',
+    mainnet: 'https://horizon.stellar.org',
   };
   const url = `${HORIZON_URLS[entry.network] || 'https://horizon-testnet.stellar.org'}/transactions/${entry.hash}`;
   const res = await fetchImpl(url);
   if (!res.ok) return { ok: false, reason: `HTTP ${res.status}` };
   const body = await res.json();
-  if (body?.status !== 'SUCCESS') return { ok: false, reason: 'transaction not successful' };
+  if (body?.successful !== true) return { ok: false, reason: 'transaction not successful' };
   return { ok: true };
 }
 
