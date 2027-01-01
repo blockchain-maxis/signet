@@ -1646,6 +1646,194 @@
                       "properties": {
                         "contracts": {
                           "items": {
+                            "properties": {
+                              "activity": {
+                                "properties": {
+                                  "callers": {
+                                    "description": "30-day caller breakdown split between applicant wallets and other source accounts (#1188). Objective counts only.",
+                                    "properties": {
+                                      "applicantWallets": {
+                                        "description": "Invocations and distinct accounts over the last 30 days whose source account is bound to the applicant handle.",
+                                        "properties": {
+                                          "accounts": {
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "invocations": {
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": [
+                                          "invocations",
+                                          "accounts"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "others": {
+                                        "description": "Invocations and distinct accounts over the last 30 days from source accounts not bound to the applicant handle.",
+                                        "properties": {
+                                          "accounts": {
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "invocations": {
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": [
+                                          "invocations",
+                                          "accounts"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "othersFundedByApplicant": {
+                                        "description": "Count among the top 25 other callers that were created by a create_account operation from one of the applicant wallets; null when unchecked or on Horizon failure.",
+                                        "minimum": 0,
+                                        "type": [
+                                          "integer",
+                                          "null"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "applicantWallets",
+                                      "others",
+                                      "othersFundedByApplicant"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "countedSince": {
+                                    "format": "date-time",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "distinctCallers30d": {
+                                    "minimum": 0,
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ]
+                                  },
+                                  "invocations30d": {
+                                    "minimum": 0,
+                                    "type": [
+                                      "integer",
+                                      "null"
+                                    ]
+                                  },
+                                  "lastActivity": {
+                                    "format": "date-time",
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "source": {
+                                    "enum": [
+                                      "db",
+                                      "none"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "totalIsFloor": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "invocations30d",
+                                  "distinctCallers30d",
+                                  "lastActivity",
+                                  "countedSince",
+                                  "totalIsFloor",
+                                  "source"
+                                ],
+                                "type": "object"
+                              },
+                              "address": {
+                                "pattern": "^C[A-Z2-7]{55}$",
+                                "type": "string"
+                              },
+                              "attribution": {
+                                "properties": {
+                                  "method": {
+                                    "type": "string"
+                                  },
+                                  "wallet": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "wallet",
+                                  "method"
+                                ],
+                                "type": [
+                                  "object",
+                                  "null"
+                                ]
+                              },
+                              "deployedByApplicant": {
+                                "enum": [
+                                  "yes",
+                                  "no",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              },
+                              "deployer": {
+                                "properties": {
+                                  "address": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "factoryCreated": {
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "address",
+                                  "factoryCreated"
+                                ],
+                                "type": [
+                                  "object",
+                                  "null"
+                                ]
+                              },
+                              "flags": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
+                              },
+                              "verification": {
+                                "properties": {
+                                  "signedCount": {
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "status": {
+                                    "enum": [
+                                      "verified",
+                                      "mismatched",
+                                      "unverified"
+                                    ],
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "status"
+                                ],
+                                "type": [
+                                  "object",
+                                  "null"
+                                ]
+                              }
+                            },
                             "type": "object"
                           },
                           "type": "array"

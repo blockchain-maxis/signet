@@ -746,7 +746,104 @@ export const paths: Record<string, OpenApiPathItem> = {
                       },
                       contracts: {
                         type: 'array',
-                        items: { type: 'object' },
+                        items: {
+                          type: 'object',
+                          properties: {
+                            address: { type: 'string', pattern: '^C[A-Z2-7]{55}$' },
+                            deployedByApplicant: {
+                              type: 'string',
+                              enum: ['yes', 'no', 'unknown'],
+                            },
+                            attribution: {
+                              type: ['object', 'null'],
+                              required: ['wallet', 'method'],
+                              properties: {
+                                wallet: { type: 'string' },
+                                method: { type: 'string' },
+                              },
+                            },
+                            deployer: {
+                              type: ['object', 'null'],
+                              required: ['address', 'factoryCreated'],
+                              properties: {
+                                address: { type: ['string', 'null'] },
+                                factoryCreated: { type: 'boolean' },
+                              },
+                            },
+                            verification: {
+                              type: ['object', 'null'],
+                              required: ['status'],
+                              properties: {
+                                status: {
+                                  type: 'string',
+                                  enum: ['verified', 'mismatched', 'unverified'],
+                                },
+                                signedCount: { type: 'integer', minimum: 0 },
+                              },
+                            },
+                            activity: {
+                              type: 'object',
+                              required: [
+                                'invocations30d',
+                                'distinctCallers30d',
+                                'lastActivity',
+                                'countedSince',
+                                'totalIsFloor',
+                                'source',
+                              ],
+                              properties: {
+                                invocations30d: { type: ['integer', 'null'], minimum: 0 },
+                                distinctCallers30d: { type: ['integer', 'null'], minimum: 0 },
+                                lastActivity: { type: ['string', 'null'], format: 'date-time' },
+                                countedSince: { type: ['string', 'null'], format: 'date-time' },
+                                totalIsFloor: { type: 'boolean' },
+                                source: { type: 'string', enum: ['db', 'none'] },
+                                callers: {
+                                  type: 'object',
+                                  description:
+                                    '30-day caller breakdown split between applicant wallets and other source accounts (#1188). Objective counts only.',
+                                  required: [
+                                    'applicantWallets',
+                                    'others',
+                                    'othersFundedByApplicant',
+                                  ],
+                                  properties: {
+                                    applicantWallets: {
+                                      type: 'object',
+                                      description:
+                                        'Invocations and distinct accounts over the last 30 days whose source account is bound to the applicant handle.',
+                                      required: ['invocations', 'accounts'],
+                                      properties: {
+                                        invocations: { type: 'integer', minimum: 0 },
+                                        accounts: { type: 'integer', minimum: 0 },
+                                      },
+                                    },
+                                    others: {
+                                      type: 'object',
+                                      description:
+                                        'Invocations and distinct accounts over the last 30 days from source accounts not bound to the applicant handle.',
+                                      required: ['invocations', 'accounts'],
+                                      properties: {
+                                        invocations: { type: 'integer', minimum: 0 },
+                                        accounts: { type: 'integer', minimum: 0 },
+                                      },
+                                    },
+                                    othersFundedByApplicant: {
+                                      type: ['integer', 'null'],
+                                      minimum: 0,
+                                      description:
+                                        'Count among the top 25 other callers that were created by a create_account operation from one of the applicant wallets; null when unchecked or on Horizon failure.',
+                                    },
+                                  },
+                                },
+                              },
+                            },
+                            flags: {
+                              type: 'array',
+                              items: { type: 'string' },
+                            },
+                          },
+                        },
                       },
                     },
                   },

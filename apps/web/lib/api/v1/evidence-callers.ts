@@ -6,6 +6,7 @@
 
 export const MAX_FUNDING_CHECKS = 25;
 export const FUNDING_CACHE_TTL_MS = 24 * 60 * 60 * 1_000;
+const HORIZON_CREATOR_TIMEOUT_MS = 2_500;
 
 export const CALLER_FIELD_TEXT = {
   applicantWallets:
@@ -79,6 +80,56 @@ export function createCachedAccountCreator(
     return creator;
   };
 }
+
+interface HorizonCreateAccountOp {
+  type?: string;
+  account?: string;
+  funder?: string;
+  source_account?: string;
+}
+
+/**
+ * Reads an account's oldest Horizon operations to find the `create_account`
+ * funder. Throws on Horizon errors/timeouts so callers treat failures as
+ * `null` ("could not be checked"), never `0`.
+ */
+export async function fetchAccountCreatorFromHorizon(
+  account: string,
+  options: { horizonUrl?: string; fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<string | null> {
+  const base = (
+    options.horizonUrl ??
+    process.env.HORIZON_URL ??
+    process.env.NEXT_PUBLIC_HORIZON_URL ??
+    'https://horizon-testnet.stellar.org'
+  ).replace(/\/+$/, '');
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const timeoutMs = options.timeoutMs ?? HORIZON_CREATOR_TIMEOUT_MS;
+  const url = `${base}/accounts/${encodeURIComponent(account)}/operations?order=asc&limit=5`;
+
+  const res = await fetchImpl(url, {
+    headers: { Accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    throw new Error(`Horizon creator lookup returned HTTP ${res.status}`);
+  }
+  const body = (await res.json()) as {
+    _embedded?: { records?: HorizonCreateAccountOp[] };
+  };
+  const records = body._embedded?.records ?? [];
+  const creation = records.find(
+    (op) => op.type === 'create_account' && (!op.account || op.account === account),
+  );
+  if (!creation) return null;
+  return creation.funder ?? creation.source_account ?? null;
+}
+
+/** Shared 24-hour cached Horizon creator lookup used by `/api/v1/evidence`. */
+export const defaultAccountCreator = createCachedAccountCreator((account) =>
+  fetchAccountCreatorFromHorizon(account),
+);
 
 export async function countOthersFundedByApplicant(
   rows: readonly InvocationRow[],

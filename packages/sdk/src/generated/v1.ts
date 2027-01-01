@@ -1007,7 +1007,51 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: {
-                            contracts: Record<string, never>[];
+                            contracts: {
+                                activity?: {
+                                    /** @description 30-day caller breakdown split between applicant wallets and other source accounts (#1188). Objective counts only. */
+                                    callers?: {
+                                        /** @description Invocations and distinct accounts over the last 30 days whose source account is bound to the applicant handle. */
+                                        applicantWallets: {
+                                            accounts: number;
+                                            invocations: number;
+                                        };
+                                        /** @description Invocations and distinct accounts over the last 30 days from source accounts not bound to the applicant handle. */
+                                        others: {
+                                            accounts: number;
+                                            invocations: number;
+                                        };
+                                        /** @description Count among the top 25 other callers that were created by a create_account operation from one of the applicant wallets; null when unchecked or on Horizon failure. */
+                                        othersFundedByApplicant: number | null;
+                                    };
+                                    /** Format: date-time */
+                                    countedSince: string | null;
+                                    distinctCallers30d: number | null;
+                                    invocations30d: number | null;
+                                    /** Format: date-time */
+                                    lastActivity: string | null;
+                                    /** @enum {string} */
+                                    source: "db" | "none";
+                                    totalIsFloor: boolean;
+                                };
+                                address?: string;
+                                attribution?: {
+                                    method: string;
+                                    wallet: string;
+                                } | null;
+                                /** @enum {string} */
+                                deployedByApplicant?: "yes" | "no" | "unknown";
+                                deployer?: {
+                                    address: string | null;
+                                    factoryCreated: boolean;
+                                } | null;
+                                flags?: string[];
+                                verification?: {
+                                    signedCount?: number;
+                                    /** @enum {string} */
+                                    status: "verified" | "mismatched" | "unverified";
+                                } | null;
+                            }[];
                             /** Format: date-time */
                             generatedAt: string;
                             handle: string;
