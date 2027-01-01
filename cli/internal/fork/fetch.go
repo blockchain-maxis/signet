@@ -32,6 +32,7 @@ type Fetcher struct {
 
 	mu      sync.Mutex
 	drifted map[string]uint32 // key -> lastModifiedLedgerSeq
+	read    map[string]struct{}
 }
 
 // Prefetch stores the requested keys, including keys RPC says are absent.
@@ -84,8 +85,34 @@ func (f *Fetcher) noteDrift(key string, seq uint32) {
 	f.drifted[key] = seq
 }
 
+// ReadKeys returns every ledger key requested through Fetch or Prefetch on
+// this Fetcher, sorted. Export uses it alongside successful footprints so keys
+// read by failing replays (and absent keys) are present for offline replay.
+func (f *Fetcher) ReadKeys() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := make([]string, 0, len(f.read))
+	for k := range f.read {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (f *Fetcher) noteRead(keys []string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.read == nil {
+		f.read = map[string]struct{}{}
+	}
+	for _, k := range keys {
+		f.read[k] = struct{}{}
+	}
+}
+
 // Fetch is a simulator.FetchFunc.
 func (f *Fetcher) Fetch(keys []string) ([]simulator.Entry, error) {
+	f.noteRead(keys)
 	found, absent, err := f.Cache.Lookup(keys)
 	if err != nil {
 		return nil, err

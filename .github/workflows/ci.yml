@@ -54,6 +54,7 @@ jobs:
               - 'docs/examples/signet-dev-ci.yml'
               - 'docs/SANDBOX_TUTORIAL.md'
               - 'scripts/check-tutorial.mjs'
+              - 'examples/upgrade-check-mainnet/**'
               # The shared spec reader the host is held to (#547).
               - 'packages/spec/**'
               - '.github/workflows/ci.yml'
@@ -1208,7 +1209,7 @@ jobs:
           SIGNET_SIMULATOR_PATH: ${{ github.workspace }}/sandbox/target/debug/signet-simulator${{ runner.os == 'Windows' && '.exe' || '' }}
         run: |
           mkdir -p "$RUNNER_TEMP/streams"
-          for b in ../sandbox/fixtures/bundles/*.json; do
+          for b in ../sandbox/fixtures/bundles/*.json ../examples/upgrade-check-mainnet/*.upgrade.json; do
             go run ./cmd/signet sandbox replay "$b" --stream "$RUNNER_TEMP/streams/$(basename "$b" .json).ndjson"
           done
 

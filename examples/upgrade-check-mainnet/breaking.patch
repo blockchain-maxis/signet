@@ -1,0 +1,26 @@
+diff --git a/pool/src/errors.rs b/pool/src/errors.rs
+index f8d6ff8..55b47c1 100644
+--- a/pool/src/errors.rs
++++ b/pool/src/errors.rs
+@@ -42,7 +42,7 @@ pub enum PoolError {
+ 
+     // Share Token Errors
+     InvalidBTokenMintAmount = 1216,
+-    InvalidBTokenBurnAmount = 1217,
++    InvalidBTokenBurnAmount = 1225,
+     InvalidDTokenMintAmount = 1218,
+     InvalidDTokenBurnAmount = 1219,
+ 
+diff --git a/pool/src/pool/interest.rs b/pool/src/pool/interest.rs
+index dc86cc4..7706c3d 100644
+--- a/pool/src/pool/interest.rs
++++ b/pool/src/pool/interest.rs
+@@ -94,7 +94,7 @@ pub fn calc_accrual(
+     let time_weight = delta_time_scaled / SECONDS_PER_YEAR;
+     (
+         // accrual scaled to 12 decimals
+-        SCALAR_12 + time_weight.fixed_mul_ceil(e, &cur_ir, &SCALAR_7),
++        SCALAR_12 + time_weight.fixed_mul_floor(e, &cur_ir, &SCALAR_7),
+         new_ir_mod,
+     )
+ }

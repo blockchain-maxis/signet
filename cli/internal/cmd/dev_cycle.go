@@ -240,7 +240,11 @@ func (s *devSession) runCycle(ctx context.Context, wasmPath string, build time.D
 		AMS: ms(t.A), BMS: ms(t.B), DiffMS: ms(t.Diff), Replays: len(cycle.Outcomes), Simulations: cycle.Simulations,
 	})
 	if s.log != nil {
-		if err := s.log.Cycle(wasm, cycleRecord(cycle, replays, s.overrides), time.Now()); err != nil {
+		var extraKeys []string
+		if s.fetcher != nil {
+			extraKeys = s.fetcher.ReadKeys()
+		}
+		if err := s.log.Cycle(wasm, cycleRecord(cycle, replays, s.overrides, extraKeys...), time.Now()); err != nil {
 			progress("warning: the session log could not be written: " + err.Error())
 		}
 	}
@@ -325,12 +329,21 @@ func bundleSide(r dev.Run) bundle.Side {
 }
 
 // cycleRecord is a cycle as the session log keeps it: the calls, what each
-// side returned, and every key a footprint read.
-func cycleRecord(c dev.Cycle, replays []dev.Replay, overrides []devconfig.Override) bundle.Cycle {
+// side returned, and every key a footprint or fetch read (including keys read
+// by calls that returned a contract error, so offline replay never misses them).
+func cycleRecord(c dev.Cycle, replays []dev.Replay, overrides []devconfig.Override, fetchedKeys ...string) bundle.Cycle {
 	keys := map[string]bool{}
+	for _, k := range fetchedKeys {
+		keys[k] = true
+	}
 	read := func(r dev.Run) {
 		if r.Result != nil && r.Result.Resources != nil {
 			for _, k := range append(append([]string{}, r.Result.Resources.Footprint.ReadOnly...), r.Result.Resources.Footprint.ReadWrite...) {
+				keys[k] = true
+			}
+		}
+		if r.Error != nil {
+			for _, k := range r.Error.Misses {
 				keys[k] = true
 			}
 		}

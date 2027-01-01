@@ -68,4 +68,7 @@ func TestPrefetchesRealTransactionFootprintUnionBeforeReplay(t *testing.T) {
 	if drift := fetcher.Drift(); drift.Count() != 1 || !reflect.DeepEqual(drift.Keys, []string{"k2"}) {
 		t.Fatalf("drift = %+v, want k2 reported exactly once", drift)
 	}
+	if got := fetcher.ReadKeys(); !reflect.DeepEqual(got, union) {
+		t.Fatalf("ReadKeys() = %v, want %v", got, union)
+	}
 }
