@@ -17,8 +17,14 @@ mitigation for confirmed high-severity issues within 30 days.
   handle rules, storage/TTL, event layout, error codes) are listed in
   [`docs/SECURITY_REVIEW.md` §7](docs/SECURITY_REVIEW.md#7-identity-registry-contract).
 - The `attestation-registry` Soroban contract (`packages/contracts/attestation-registry/`).
-  A signed verdict proves where bytecode came from — it is not a security audit
-  and not an approval to use the contract.
+  Its review checklist is in
+  [`docs/SECURITY_REVIEW.md` §8](docs/SECURITY_REVIEW.md#8-attestation-registry-contract)
+  and its trust model is in
+  [`packages/contracts/attestation-registry/README.md`](packages/contracts/attestation-registry/README.md#trust-model).
+  A signed verdict proves only that the named verifier signed that verdict for
+  that `wasm_hash` and `method` while holding its handle — it does not prove
+  that the verifier is right, that the contract code is safe or free of bugs,
+  or anything like an endorsement or approval by Signet.
 - The verifier worker (`apps/verifier/`). Review invariants are listed in
   [`docs/SECURITY_REVIEW.md` §9](docs/SECURITY_REVIEW.md#9-verifier-worker).
 - The web application and its API (`apps/web/`)
@@ -28,10 +34,17 @@ mitigation for confirmed high-severity issues within 30 days.
 
 ### Running a verifier
 
-Operators running an independent verifier should follow the sandbox and key
-isolation guidance in `docs/VERIFIER.md` (added by #1160) — keep the signing
-key out of build containers and restrict build images to pinned, allowlisted
-digests.
+A verifier rebuilds untrusted third-party Rust/Soroban source code and signs
+on-chain verdicts under its registered handle. Follow the operator security
+model in `docs/VERIFIER.md` (tracked in #1160) together with the configuration
+and secret-handling notes in [`apps/verifier/README.md`](apps/verifier/README.md)
+and the review invariants in
+[`docs/SECURITY_REVIEW.md` §9](docs/SECURITY_REVIEW.md#9-verifier-worker) —
+never mount the container socket or pass `VERIFIER_SECRET_KEY` into a build
+container, keep build images restricted to pinned allowlisted digests, and
+verify that sandbox isolation is wired before rebuilding untrusted contracts.
+
+### Web application
 
 - **`SIGNET_AUTH_SECRET`** must be set (≥16 random chars) in production —
   the app refuses the dev fallback when `NODE_ENV=production`. Rotate it to
