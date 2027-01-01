@@ -277,6 +277,9 @@ const SDK_CALLS: Record<string, string> = {
   resolveHandle: `signet.resolveHandle('${EXAMPLE.handle}')`,
   getRegistryStats: 'signet.getRegistryStats()',
   getHealth: 'signet.getHealth()',
+  getVerification: `signet.getVerification('${EXAMPLE.wasmHash}')`,
+  getEvidence: `signet.getEvidence('${EXAMPLE.handle}', ['${EXAMPLE.contract}'])`,
+  getVerifierAttestations: `signet.listVerifierAttestations('${EXAMPLE.handle}', { limit: 25 })`,
 };
 
 export function sdkExample(origin: string, op: ReferenceOperation): string | null {

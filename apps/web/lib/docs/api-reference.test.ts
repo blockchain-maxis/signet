@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { ATTESTATION_REASONS } from '@signet/types';
+import { FLAG_TEXT } from '../api/v1/evidence.ts';
 import { getOpenApiDocument } from '../api/v1/openapi.ts';
+import { CLOSED_UNVERIFIED_REASONS } from '../verification/verify.ts';
 import {
   curlExample,
   exampleFor,
@@ -13,6 +16,12 @@ import {
   typeLabel,
   type ApiDocument,
 } from './api-reference.ts';
+import {
+  getEvidenceFlagRows,
+  getVerificationReasonRows,
+  isVerificationOperation,
+  VERIFICATION_METHODS_DOC,
+} from './verification-docs.ts';
 
 const doc = loadApiDocument();
 
@@ -102,4 +111,37 @@ test('type labels and examples cope with a recursive schema', () => {
   assert.equal(typeLabel(tiny, node), 'Node');
   assert.ok(schemaRows(tiny, node).length < 10);
   assert.ok(exampleFor(tiny, node));
+});
+
+test('verification docs tables include every attestation reason slug and every evidence flag (#1185)', () => {
+  const reasonRows = getVerificationReasonRows();
+  const reasonSlugs = new Set(reasonRows.map((r) => r.slug));
+
+  for (const slug of CLOSED_UNVERIFIED_REASONS) {
+    assert.ok(reasonSlugs.has(slug), `missing closed unverified reason in docs table: ${slug}`);
+  }
+  for (const reason of ATTESTATION_REASONS) {
+    const row = reasonRows.find((r) => r.slug === reason.slug);
+    assert.ok(row, `missing ATTESTATION_REASONS slug in docs table: ${reason.slug}`);
+    assert.equal(row.code, reason.code);
+    assert.equal(row.text, reason.text);
+  }
+
+  const flagRows = getEvidenceFlagRows();
+  for (const [flag, text] of Object.entries(FLAG_TEXT)) {
+    const row = flagRows.find((r) => r.flag === flag);
+    assert.ok(row, `missing FLAG_TEXT entry in docs table: ${flag}`);
+    assert.equal(row.text, text);
+  }
+
+  assert.deepEqual(
+    VERIFICATION_METHODS_DOC.map((m) => m.method),
+    ['Sep58Rebuild', 'Sep55Attestation', 'OutOfBand'],
+  );
+
+  for (const id of ['getVerification', 'getEvidence', 'getVerifierAttestations']) {
+    const op = findOperation(doc, id);
+    assert.ok(op, `missing operation ${id}`);
+    assert.equal(isVerificationOperation(op), true, `${id} must link to /docs/api#verification`);
+  }
 });

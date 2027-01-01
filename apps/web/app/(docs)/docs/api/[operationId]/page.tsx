@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import {
   curlExample,
@@ -13,6 +14,7 @@ import {
   type ApiDocument,
   type ApiSchema,
 } from '@/lib/docs/api-reference';
+import { isVerificationOperation } from '@/lib/docs/verification-docs';
 import { appUrl } from '@/lib/public-env';
 import { CodeBlock } from '../_components/code-block';
 import { DocsShell, Endpoint, SectionHeading, SubHeading, prose } from '../_components/docs-shell';
@@ -117,6 +119,19 @@ export default async function OperationPage({ params }: Props) {
       </h1>
       <Endpoint method={op.method} path={op.path} />
       {op.description && <p className={prose}>{op.description}</p>}
+      {isVerificationOperation(op) && (
+        <p className={prose}>
+          See{' '}
+          <Link
+            href="/docs/api#verification"
+            className="text-[var(--text-accent)] underline underline-offset-4"
+          >
+            Verification concepts
+          </Link>{' '}
+          for what each signed method proves, why unsigned reports never count, and the full tables
+          of <code>unverifiedReasons</code> and evidence <code>flags</code>.
+        </p>
+      )}
 
       <SectionHeading id="parameters">Parameters</SectionHeading>
       {params_.length === 0 ? (

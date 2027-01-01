@@ -1,10 +1,15 @@
 import Link from 'next/link';
 import { HTTP_STATUS_BY_CODE } from '@/lib/api/v1/http';
 import { listOperations, loadApiDocument } from '@/lib/docs/api-reference';
+import {
+  getEvidenceFlagRows,
+  getVerificationReasonRows,
+  VERIFICATION_METHODS_DOC,
+} from '@/lib/docs/verification-docs';
 import { appUrl } from '@/lib/public-env';
 import { LIMITS } from '@/lib/rate-limit-policy';
 import { CodeBlock } from './_components/code-block';
-import { DocsShell, SectionHeading, prose } from './_components/docs-shell';
+import { DocsShell, SectionHeading, SubHeading, prose } from './_components/docs-shell';
 
 export const metadata = {
   title: 'API reference · Signet',
@@ -35,6 +40,8 @@ export default function ApiOverviewPage() {
   const ops = listOperations(doc);
   const base = `${appUrl()}/api/v1`;
   const tags = [...new Set(ops.map((o) => o.tags?.[0] ?? 'Other'))];
+  const reasonRows = getVerificationReasonRows();
+  const flagRows = getEvidenceFlagRows();
 
   return (
     <DocsShell>
@@ -137,6 +144,120 @@ export default function ApiOverviewPage() {
         answers carry a weak <code>ETag</code> and honour <code>If-None-Match</code> with a{' '}
         <code>304</code>; errors are <code>no-store</code>.
       </p>
+
+      <SectionHeading id="verification">Verification</SectionHeading>
+      <p className={prose}>
+        A signed attestation is an on-chain transaction signed by a registered verifier&apos;s key
+        recording how a contract&apos;s live WASM hash compared to source code. Matching source
+        shows where the bytecode came from, never that the contract is safe, audited, or approved.
+      </p>
+      <p className={prose}>
+        Only <strong>signed</strong> on-chain records decide <code>status</code>. Unsigned
+        third-party reports (<code>signed: false</code>, shown as &ldquo;reported, unsigned&rdquo;)
+        are kept separate and never turn an unverified hash into <code>verified</code> or hide a
+        signed <code>mismatch</code>.
+      </p>
+
+      <SubHeading id="verification-methods">Verification methods</SubHeading>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[560px] border-collapse text-left text-[13px] leading-[1.6]">
+          <caption className="sr-only">
+            Verification methods, what each proves, and what each does not prove
+          </caption>
+          <thead>
+            <tr className="border-b border-[#1f1d19] text-[#8a8779]">
+              <th scope="col" className="py-2 pr-4 font-normal" style={mono}>
+                method
+              </th>
+              <th scope="col" className="py-2 pr-4 font-normal">
+                What it proves
+              </th>
+              <th scope="col" className="py-2 font-normal">
+                What it does not prove
+              </th>
+            </tr>
+          </thead>
+          <tbody className="text-[#b8b5a8]">
+            {VERIFICATION_METHODS_DOC.map((m) => (
+              <tr key={m.method} className="border-b border-[#1f1d19] last:border-0 align-top">
+                <td className="py-2 pr-4 text-[#f5f4ee]" style={mono}>
+                  {m.method}
+                </td>
+                <td className="py-2 pr-4">{m.proves}</td>
+                <td className="py-2">{m.doesNotProve}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <SubHeading id="unverified-reasons">Unverified reasons</SubHeading>
+      <p className={prose}>
+        Every slug returned in <code>unverifiedReasons[]</code> comes from the closed page-level set
+        plus the shared on-chain reason-code table:
+      </p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[560px] border-collapse text-left text-[13px] leading-[1.6]">
+          <caption className="sr-only">Unverified reason slugs and meanings</caption>
+          <thead>
+            <tr className="border-b border-[#1f1d19] text-[#8a8779]">
+              <th scope="col" className="py-2 pr-4 font-normal" style={mono}>
+                slug
+              </th>
+              <th scope="col" className="py-2 pr-4 font-normal" style={mono}>
+                code
+              </th>
+              <th scope="col" className="py-2 font-normal">
+                Meaning
+              </th>
+            </tr>
+          </thead>
+          <tbody className="text-[#b8b5a8]">
+            {reasonRows.map((r) => (
+              <tr key={r.slug} className="border-b border-[#1f1d19] last:border-0 align-top">
+                <td className="py-2 pr-4 text-[#f5f4ee]" style={mono}>
+                  {r.slug}
+                </td>
+                <td className="py-2 pr-4" style={mono}>
+                  {r.code ?? '—'}
+                </td>
+                <td className="py-2">{r.text}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <SubHeading id="evidence-flags">Evidence flags</SubHeading>
+      <p className={prose}>
+        Each entry in <code>GET /api/v1/evidence</code> carries factual flags from a closed set —
+        never a composite score, rank, or pass/fail judgement:
+      </p>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full min-w-[520px] border-collapse text-left text-[13px] leading-[1.6]">
+          <caption className="sr-only">Grant evidence flags and meanings</caption>
+          <thead>
+            <tr className="border-b border-[#1f1d19] text-[#8a8779]">
+              <th scope="col" className="py-2 pr-4 font-normal" style={mono}>
+                flag
+              </th>
+              <th scope="col" className="py-2 font-normal">
+                Meaning
+              </th>
+            </tr>
+          </thead>
+          <tbody className="text-[#b8b5a8]">
+            {flagRows.map((f) => (
+              <tr key={f.flag} className="border-b border-[#1f1d19] last:border-0 align-top">
+                <td className="py-2 pr-4 text-[#f5f4ee]" style={mono}>
+                  {f.flag}
+                </td>
+                <td className="py-2">{f.text}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
 
       <SectionHeading id="endpoints">Endpoints</SectionHeading>
       {tags.map((tag) => (

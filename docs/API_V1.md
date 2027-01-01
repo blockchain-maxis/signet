@@ -504,11 +504,11 @@ RateLimit-Reset: 23
 
 ## Verification endpoints
 
-_(Draft. `GET /api/v1/verify/{wasmHash}` is live. The provenance and evidence endpoints below are planned and not served yet.)_
-
 A verification result shows where a contract's bytecode came from, **not** that the code
 is safe, audited, or approved. Only **signed** on-chain attestations decide `status`;
-unsigned third-party reports are labelled separately and never override signed results.
+unsigned third-party reports are labelled separately (`signed: false`) and never
+override signed results. The `/docs/api#verification` section renders the complete
+tables of `unverifiedReasons` and evidence `flags` directly from code.
 
 ### Who built this contract? Planned: `GET /api/v1/contracts/{address}/provenance`
 
@@ -516,22 +516,131 @@ Returns the contract's deployer, bound handle (if any), current WASM hash, and
 verification summary. When a contract is read on a different network than the identity
 registry, `bindingNetwork` identifies the network where the handle binding lives (`#1176`).
 
-- Status codes: `200`, `400` (malformed contract ID), `404` (contract not found), `503` (upstream unavailable).
+- **Not a verdict:** knowing who deployed a contract and whether its source matched proves provenance only, not safety or endorsement.
+- **Status codes:** `200`, `400` (malformed contract ID), `404` (contract not found), `503` (upstream unavailable).
+
+```json
+{
+  "data": {
+    "address": "CAMYYJCHOQZSTF2KF6WY4UMFXS75VI46NEGKWE6XHWFULYD46BE5EUXZ",
+    "network": "mainnet",
+    "bindingNetwork": "testnet",
+    "deployer": {
+      "wallet": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+      "handle": "alice",
+      "txHash": "7a3b...9c1d",
+      "deployedAt": "2026-09-20T12:00:00.000Z"
+    },
+    "wasmHash": "b2a1f39f0e8f1c5bd3a2e6c1d0f4b7a8c9e2d1f0a3b4c5d6e7f8091a2b3c4d5e",
+    "upgradedSinceIndexed": false
+  }
+}
+```
 
 ### Is this WASM verified? (`GET /api/v1/verify/{wasmHash}`)
 
 Returns signed attestations, separate `upgradeChecks[]`, `queriedVerifiers`,
 `failedVerifiers`, and machine-readable `unverifiedReasons[]` for a 64-hex WASM hash.
+The `registry` object identifies which network holds the attestation registry (which can
+differ from the network where the contract is deployed).
 
-- Status codes: `200` (including valid hashes with no attestations: `status: "unverified"`, `unverifiedReasons: ["no_attestations"]`), `400` (invalid `wasmHash`), `503` (on-chain source unavailable, even when unsigned reports respond).
+- **Not a verdict:** a `verified` status means at least one registered verifier signed a matching check and none signed a mismatch; it is not an audit or approval. Unsigned reports (`signed: false`) never set `status`.
+- **Status codes:** `200` (including valid hashes with no attestations: `status: "unverified"`, `unverifiedReasons: ["no_attestations"]`), `400` (invalid `wasmHash`), `429` (rate limited), `503` (on-chain source unavailable, even when unsigned reports respond).
+- **Caching:** `Cache-Control: no-store`.
 
-### Grant evidence. Planned: `GET /api/v1/evidence?handle={handle}&contracts={id1,id2,...}`
+```json
+{
+  "data": {
+    "wasmHash": "b2a1f39f0e8f1c5bd3a2e6c1d0f4b7a8c9e2d1f0a3b4c5d6e7f8091a2b3c4d5e",
+    "schemaVersion": "1.0",
+    "updatedAt": "2026-12-23T12:00:00.000Z",
+    "registry": {
+      "contractId": "CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN",
+      "network": "testnet"
+    },
+    "status": "verified",
+    "attestations": [
+      {
+        "verifier": {
+          "name": "signet",
+          "url": null,
+          "handle": "signet",
+          "address": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN"
+        },
+        "status": "verified",
+        "sourceRepo": "https://github.com/acme/token",
+        "sourceRev": null,
+        "buildImage": "docker.io/stellar/stellar-cli@sha256:aaaa...",
+        "processedAt": "2026-12-23T12:00:00.000Z",
+        "rebuiltHash": null,
+        "signed": true,
+        "method": "Sep58Rebuild",
+        "result": "Verified",
+        "reason": null,
+        "sourceUri": "github:acme/token",
+        "sourceSha256": null,
+        "bundleHash": null,
+        "ledger": 120000,
+        "tx": "9f3a...56df"
+      }
+    ],
+    "upgradeChecks": [],
+    "queriedVerifiers": [
+      { "id": "GA5Z...", "name": "signet", "kind": "onchain", "handle": "signet" }
+    ],
+    "failedVerifiers": [],
+    "unverifiedReasons": []
+  }
+}
+```
+
+### Grant evidence (`GET /api/v1/evidence`)
 
 Returns factual deployment attribution, verification summary, 30-day activity counts,
-and plain-language `flags[]` for 1 to 20 deduplicated contract IDs. Carries no score,
-rank, pass/fail, or approval field.
+and plain-language `flags[]` for 1 to 20 deduplicated contract IDs (`?handle={handle}&contracts={id1,id2,...}`).
+When a contract is read on a different network than the identity registry, handle
+bindings remain scoped to the deployment's `bindingNetwork` (`#1176`).
 
-- Status codes: `200`, `400` (missing/bad handle, bad contract ID, or >20 contracts), `404` (unbound handle), `503` (handle lookup unavailable).
+- **Not a verdict:** carries no `score`, `rank`, `approved`, or `passed` field. Every row reports objective facts for a reviewer to weigh.
+- **Status codes:** `200`, `400` (missing/bad `handle`, bad contract ID, or more than 20 contracts), `404` (unbound handle), `429` (rate limited), `503` (handle lookup unavailable). A single failing contract degrades that entry to `deployedByApplicant: "unknown"` instead of failing the whole request.
+- **Caching:** `Cache-Control: no-store`.
+
+```json
+{
+  "data": {
+    "handle": "alice",
+    "network": "testnet",
+    "generatedAt": "2026-12-23T12:00:00.000Z",
+    "wallets": [
+      { "address": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN", "source": "onchain" }
+    ],
+    "contracts": [
+      {
+        "address": "CAMYYJCHOQZSTF2KF6WY4UMFXS75VI46NEGKWE6XHWFULYD46BE5EUXZ",
+        "deployedByApplicant": "yes",
+        "attribution": {
+          "wallet": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "method": "indexer"
+        },
+        "deployer": {
+          "address": "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN",
+          "factoryCreated": false
+        },
+        "verification": { "status": "verified", "signedCount": 1 },
+        "activity": {
+          "invocations30d": 42,
+          "distinctCallers30d": 7,
+          "lastActivity": "2026-12-22T00:00:00.000Z",
+          "countedSince": "2026-11-20T00:00:00.000Z",
+          "totalIsFloor": false,
+          "source": "db"
+        },
+        "flags": ["testnet_only"]
+      }
+    ]
+  }
+}
+```
 
 ## What is not part of v1
 
