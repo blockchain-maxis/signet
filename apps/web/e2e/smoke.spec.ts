@@ -8,6 +8,28 @@ test('landing page renders the hero', { tag: '@remote' }, async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
+test.describe('before any script runs', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('the landing page shows its headline and the contract check', { tag: '@remote' }, async ({ page }) => {
+    await page.goto('/');
+    const input = page.getByLabel(/contract address/i);
+    for (const el of [page.getByRole('heading', { level: 1 }), input]) {
+      await expect(el).toBeVisible();
+      // `toBeVisible` ignores opacity, which is what used to hide these.
+      const opacity = await el.evaluate((node) => {
+        let value = 1;
+        for (let n: Element | null = node; n; n = n.parentElement) value *= Number(getComputedStyle(n).opacity);
+        return value;
+      });
+      expect(opacity).toBe(1);
+    }
+    await input.fill('not a contract');
+    await page.getByRole('button', { name: 'Check contract' }).click();
+    await expect(page).toHaveURL(/\/verify\?q=not\+a\+contract/);
+  });
+});
+
 test('landing page contains #claim anchor for cross-site claim links', { tag: '@remote' }, async ({ page }) => {
   await page.goto('/');
   const claimSection = page.locator('#claim');

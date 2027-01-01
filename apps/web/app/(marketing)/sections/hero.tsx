@@ -68,10 +68,7 @@ export function Hero() {
       >
         {/* LEFT — copy */}
         <div className="relative">
-          <motion.div
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
+          <div
             className="flex items-center gap-3 text-[11px] uppercase tracking-[0.26em] text-[#8a8779]"
             style={{ fontFamily: 'var(--font-mono)' }}
           >
@@ -84,7 +81,7 @@ export function Hero() {
             Soroban
             <span className="text-[var(--text-faint)]">/</span>
             <span className="text-[var(--text-muted)]">{STELLAR_NETWORK_NAME}</span>
-          </motion.div>
+          </div>
 
           <h1
             style={{
@@ -95,60 +92,23 @@ export function Hero() {
             }}
             className="mt-8 text-[48px] text-[#f5f4ee] md:text-[64px] lg:text-[72px]"
           >
-            <span className="block overflow-hidden">
-              <motion.span
-                initial={{ y: '125%' }}
-                animate={{ y: '0%' }}
-                transition={{ duration: 1, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-                className="block"
-              >
-                See who built
-              </motion.span>
-            </span>
-            <span className="block overflow-hidden">
-              <motion.span
-                initial={{ y: '125%' }}
-                animate={{ y: '0%' }}
-                transition={{ duration: 1, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                className="block"
-              >
-                the contract
-              </motion.span>
-            </span>
-            <span className="-mb-[0.2em] block overflow-hidden pb-[0.2em] pt-2 md:pt-4">
-              <motion.span
-                initial={{ y: '125%' }}
-                animate={{ y: '0%' }}
-                transition={{ duration: 1, delay: 0.42, ease: [0.16, 1, 0.3, 1] }}
-                className="block text-[#b8b5a8]"
-              >
-                you&apos;re trusting.
-              </motion.span>
-            </span>
+            <span className="block">See who built</span>
+            <span className="block">the contract</span>
+            <span className="block pt-2 text-[#b8b5a8] md:pt-4">you&apos;re trusting.</span>
           </h1>
 
-          <motion.p
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.8, ease: [0.16, 1, 0.3, 1] }}
+          <p
             className="mt-12 max-w-[460px] text-[15px] leading-[1.65] tracking-[-0.005em] text-[#8a8779]"
             style={{ fontFamily: 'var(--font-body)' }}
           >
             Paste a contract address. Signet shows which code it was built from and who signed that
             check, with a link to the signature on Stellar. If nobody has checked it, Signet says
             so.
-          </motion.p>
+          </p>
 
-          {/* A plain GET form, so the check works before the page's scripts have loaded. */}
-          <motion.form
-            method="GET"
-            action="/verify"
-            noValidate
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 0.9, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-10 max-w-[560px]"
-          >
+          {/* A plain GET form, so the check works before the page's scripts have loaded. For
+              the same reason nothing in this column animates in. */}
+          <form method="GET" action="/verify" noValidate className="mt-10 max-w-[560px]">
             <label
               htmlFor="hero-verify-input"
               className="block text-[12px] text-[#b8b5a8]"
@@ -174,15 +134,9 @@ export function Hero() {
                 Check contract
               </button>
             </div>
-          </motion.form>
+          </form>
 
-          <motion.div
-            id="claim"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, delay: 1, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-1 scroll-mt-24"
-          >
+          <div id="claim" className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-1 scroll-mt-24">
             <ConnectWallet
               variant="cta"
               className="group inline-flex min-h-11 items-center gap-2.5 text-[12px] uppercase tracking-[0.18em] text-[#f5f4ee] underline decoration-[#8b1a1a] underline-offset-8 transition-colors hover:decoration-[#f5f4ee] disabled:opacity-60"
@@ -197,18 +151,15 @@ export function Hero() {
               </span>
               <span className="text-[var(--text-muted)]">↗</span>
             </a>
-          </motion.div>
+          </div>
 
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 1, delay: 1.4 }}
+          <div
             className="mt-16 flex items-center gap-5 text-[10px] uppercase tracking-[0.24em] text-[var(--text-muted)]"
             style={{ fontFamily: 'var(--font-mono)' }}
           >
             <span className="h-px w-10 bg-[#3d3a33]" />
             <span>Every signed check is a transaction you can open</span>
-          </motion.div>
+          </div>
         </div>
 
         {/* RIGHT — the seal */}
