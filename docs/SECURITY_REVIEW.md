@@ -492,15 +492,68 @@ cover only the original scaffold; extend them in the PR that changes them.
 
 ## 9. Verifier worker
 
-_(Draft — §8 is reserved for `#1138`. Update file paths to real merged paths once `#1154`, `#1151`, `#1147`, and `#1143` land on `main`.)_
+[`apps/verifier/`](../apps/verifier/) rebuilds third-party Soroban contract
+source and submits on-chain verdicts signed by a key bound to a Signet handle.
+Untrusted build scripts (`build.rs`), proc macros, source archives, build plans,
+and submission payloads are hostile input. A PR touching `apps/verifier/` keeps
+every control and invariant below true.
 
-| Threat                                        | Control                                                                                                              | File / Status                                                       |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Malicious `build.rs` or proc macros           | Run untrusted rebuilds inside an isolated, unprivileged container sandbox                                            | `not yet handled` on `main` (pending `#1154`)                       |
-| Network access during the build               | Disable container networking during rebuild execution                                                                | `not yet handled` on `main` (pending `#1154`)                       |
-| Zip-slip or a bomb in a SEP-58 source archive | Refuse paths and links that leave the one top-level directory, devices, and archives over the size, ratio or entry cap | `apps/verifier/src/source/archive.ts`                               |
-| SSRF through `source_uri`                     | https only, at most 3 redirects, and every resolved address must be public, checked in the socket's own lookup       | `apps/verifier/src/source/archive.ts`                               |
-| Unvetted build images or arguments            | Restrict `bldimg` to digest-pinned allowlisted repos (single-arch) and allowlist `bldarg`/`bldopt`                   | `apps/verifier/src/build/allowlist.ts` (draft PR `#1294` / `#1151`) |
-| Resource exhaustion (CPU / RAM / disk / time) | Apply sandbox CPU, memory, disk, and wall-clock timeout limits                                                       | `not yet handled` on `main` (pending `#1154`)                       |
-| Signing key reaching the build container      | Keep the verifier signing key strictly in the host submission process, never mounted or passed into build containers | `not yet handled` on `main` (pending `#1154`)                       |
-| Replay of a stale verdict                     | Sign one record per `(wasm_hash, verifier, method)` and skip unchanged attestations on-chain                         | `not yet handled` on `main` (pending `#1147`, `#1143`)              |
+### Threat matrix
+
+| Threat                                                     | Control                                                                                                                                                                                                                                                  | File / Status                                                                                                                                                                                                                                                                          |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Malicious `build.rs` or proc macros                        | Run rebuilds inside an unprivileged, read-only container (`--rm`, `--user=<uid>:<gid>` refusing uid/gid `0`, `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--read-only`, `--tmpfs=/tmp`, `--workdir=/source`); reject mount sources with `:`, `,`, or `docker.sock`; always spawn argv arrays (never a shell). | [`apps/verifier/src/sandbox.ts`](../apps/verifier/src/sandbox.ts) (`baseArgs`, `fetchArgs`, `buildArgs`; tests in [`sandbox.test.ts`](../apps/verifier/src/sandbox.test.ts)) and [`apps/verifier/src/tiers/sep58.ts`](../apps/verifier/src/tiers/sep58.ts) (`buildArgv`). Live work-loop wiring in [`apps/verifier/src/index.ts`](../apps/verifier/src/index.ts) is **not yet handled** on `main` — do not rebuild untrusted contracts in production until wired. |
+| Network access during the build                            | Split rebuilds into two phases: `fetchArgs` runs `cargo fetch --locked` with network access into a per-job cargo volume, then `buildArgs` runs the compile step with `--network=none` and `--env=CARGO_NET_OFFLINE=true`.                                | [`apps/verifier/src/sandbox.ts`](../apps/verifier/src/sandbox.ts) (`fetchArgs`, `buildArgs`; proof: `cuts the network for the build only` in [`sandbox.test.ts`](../apps/verifier/src/sandbox.test.ts)). Wiring the two-phase `sandbox.ts` split into `rebuildSep58` is **not yet handled** on `main`. |
+| Zip-slip, symlink escape, or archive bomb (#1149)          | Verify downloaded SEP-58 archives against `source_sha256`, refuse `.zip`, and unpack via a two-pass pure-JS tar reader (zero bytes written until pass 1 validates): reject `..`, leading `/`, `\`, non-UTF-8 paths, device/special entries, duplicate writes, and symlinks escaping the single top-level directory; enforce a 50 MiB default download cap and extraction caps of 500 MiB unpacked, 10× compression ratio, and 50,000 entries. | [`apps/verifier/src/source/archive.ts`](../apps/verifier/src/source/archive.ts) (`obtainSource`, `extractArchive`; tests in [`archive.test.ts`](../apps/verifier/src/source/archive.test.ts)). Out-of-band extraction in [`apps/verifier/src/tiers/out-of-band.ts`](../apps/verifier/src/tiers/out-of-band.ts) currently uses GNU `tar -xzf ... --no-same-owner` with a 100 MiB download cap; routing it through `source/archive.ts` is **not yet handled**. |
+| SSRF through `source_uri` (#1149)                          | Require `https:`, allow at most 3 redirects, disable connection pooling (`agent: false`), and check every resolved IPv4/IPv6 address with `isPublicAddress` inside the socket's own `lookup` callback (blocking loopback, RFC 1918, CGNAT, link-local / cloud metadata `169.254.0.0/16`, multicast, and non-global IPv6) to prevent DNS rebinding. | [`apps/verifier/src/source/archive.ts`](../apps/verifier/src/source/archive.ts) (`isPublicAddress`, `publicLookup`, `httpsUrl`, `download`; tests in [`archive.test.ts`](../apps/verifier/src/source/archive.test.ts)). Out-of-band `defaultDownload` in [`apps/verifier/src/tiers/out-of-band.ts`](../apps/verifier/src/tiers/out-of-band.ts) uses plain `fetch`; SSRF filtering there is **not yet handled**. |
+| Unvetted build images or arguments (#1151)                 | Before any pull or run, `checkStaticBuildPlan` enforces digest-pinned `<registry>/<repo>@sha256:<64 hex>` image refs, repository prefix allowlisting (`parseImageAllowlist`, default `docker.io/stellar/stellar-cli`), `bldarg` absent or `["contract", "build"]`, and a strict `bldopt` allowlist (`--no-default-features`, `--all-features`, `--locked`, `--optimize`, relative `--manifest-path=` ending in `Cargo.toml` without `..`, `--package=`, `--features=`, `--profile=`); `checkImageManifest` rejects multi-arch manifest lists / OCI image indexes. Out-of-band `parseSubmission` rejects unknown fields, control chars, and non-long-flag `bldopt`, and gates on `imageAllowed`. | [`apps/verifier/src/build/allowlist.ts`](../apps/verifier/src/build/allowlist.ts) (`checkStaticBuildPlan`, `checkImageManifest`, `checkBuildPlan`; tests in [`allowlist.test.ts`](../apps/verifier/src/build/allowlist.test.ts)), enforced in [`apps/verifier/src/tiers/sep58.ts`](../apps/verifier/src/tiers/sep58.ts) and [`apps/verifier/src/tiers/out-of-band.ts`](../apps/verifier/src/tiers/out-of-band.ts). |
+| Resource exhaustion (CPU / RAM / disk / pids / time / API) | Sandbox sets `--pids-limit=512`, `--memory=4g`, `--cpus=2`, and `--read-only` with `--tmpfs=/tmp`; `rebuildSep58` enforces `VERIFIER_REBUILD_TIMEOUT_MS` (default 15 min, min 60 s) with `docker kill <name>` + `SIGKILL` and a 10 min pull timeout; `loadConfig` bounds `VERIFIER_CONCURRENCY` (1–8) and `VERIFIER_MAX_ARCHIVE_BYTES`; `POST /submissions` enforces per-IP rate limiting (10/min on socket IP, ignoring `X-Forwarded-For`), constant-time `VERIFIER_SUBMIT_TOKEN` (≥ 32 chars), and a 16 KiB body cap. | [`apps/verifier/src/sandbox.ts`](../apps/verifier/src/sandbox.ts), [`apps/verifier/src/tiers/sep58.ts`](../apps/verifier/src/tiers/sep58.ts), [`apps/verifier/src/config.ts`](../apps/verifier/src/config.ts), [`apps/verifier/src/source/archive.ts`](../apps/verifier/src/source/archive.ts), [`apps/verifier/src/submissions.ts`](../apps/verifier/src/submissions.ts) (tests in [`submissions.test.ts`](../apps/verifier/src/submissions.test.ts)). Per-job writable disk quotas on the mounted source and cargo volumes are **not yet handled** (require operator host/volume quotas). |
+| Signing key reaching the build container or logs (#1154)   | `loadConfig` seals `VERIFIER_SECRET_KEY` inside a frozen `VerifierSigner` closure (`signerFrom`) whose `toJSON()` exposes only `publicKey`, and error messages never echo secret values. `rebuildSep58` filters child env vars through a 7-key engine allowlist, never passes `VERIFIER_SECRET_KEY` or host secrets to the container, and never mounts the container socket (`sandbox.ts` rejects `docker.sock` and passes only `--env=CARGO_HOME=/cargo` and `--env=CARGO_NET_OFFLINE=true`). Signing occurs only in the host process (`submitAttestation`), and neither the secret nor signed transaction envelopes are logged. | [`apps/verifier/src/config.ts`](../apps/verifier/src/config.ts) (`signerFrom`; tests in [`config.test.ts`](../apps/verifier/src/config.test.ts)), [`apps/verifier/src/sandbox.ts`](../apps/verifier/src/sandbox.ts) (`baseArgs`), [`apps/verifier/src/tiers/sep58.ts`](../apps/verifier/src/tiers/sep58.ts) (`rebuildSep58`), [`apps/verifier/src/chain/attest.ts`](../apps/verifier/src/chain/attest.ts) (`submitAttestation`; proof: `no log line holds the secret or the signed envelope` in [`attest.test.ts`](../apps/verifier/src/chain/attest.test.ts)). |
+| Replay of a stale verdict (#1147, #1143)                   | `verifyJob` runs each enabled tier independently and signs one attestation per `(wasm_hash, verifier, method)` that reaches a non-`unknown` verdict (failed or `unknown` tiers sign nothing, and one method never overwrites another). `submitAttestation` checks `chain.getBy(wasmHash, publicKey, method)` before submitting and skips unchanged verdicts (`sameVerdict` on result, reason, source URI, source sha256, build image), while any changed field submits a fresh transaction advancing `ledger`. On-chain `HandleNotBound`, `VerifierNotRegistered`, or `VerifierSuspended` errors raise `StopWorkerError` so the worker halts rather than continuing with stale eligibility. | [`apps/verifier/src/pipeline.ts`](../apps/verifier/src/pipeline.ts) (`verifyJob`; tests in [`pipeline.test.ts`](../apps/verifier/src/pipeline.test.ts)) and [`apps/verifier/src/chain/attest.ts`](../apps/verifier/src/chain/attest.ts) (`submitAttestation`, `sameVerdict`; proofs: `a verdict the registry already holds is not sent again`, `any changed field is sent again`, `a verifier that may not sign stops the worker` in [`attest.test.ts`](../apps/verifier/src/chain/attest.test.ts)). |
+
+### Review checklist
+
+- [ ] **No root, no capabilities, no network during compile.** `sandbox.ts` keeps
+      `--user=<uid>:<gid>` (refusing `0`), `--cap-drop=ALL`,
+      `--security-opt=no-new-privileges`, `--read-only`, `--pids-limit=512`,
+      `--memory=4g`, `--cpus=2`, and `--network=none` on `buildArgs`, and refuses
+      mount paths containing `:`, `,`, or `docker.sock`. Proof:
+      [`apps/verifier/src/sandbox.test.ts`](../apps/verifier/src/sandbox.test.ts).
+- [ ] **Build plan validated before any image pull or container run.**
+      `checkStaticBuildPlan` runs before `docker info` / `docker pull`, and
+      `checkImageManifest` rejects multi-arch manifest lists before pulling or
+      executing. Never loosen the digest-pinned image regex, `bldarg`, or
+      `bldopt` (especially `--manifest-path=` traversal checks or `--meta`
+      injection) without updating
+      [`apps/verifier/src/build/allowlist.test.ts`](../apps/verifier/src/build/allowlist.test.ts).
+- [ ] **Hostile archive and URL handling stays fail-closed.** Every SEP-58
+      download checks `https:`, redirect count, public-IP DNS lookup on the live
+      socket, byte cap, and `source_sha256` before storing; `extractArchive`
+      validates all entries on pass 1 before writing anything to disk. Proof:
+      [`apps/verifier/src/source/archive.test.ts`](../apps/verifier/src/source/archive.test.ts).
+- [ ] **Signing key never crosses into build processes or logs.**
+      `VERIFIER_SECRET_KEY` stays sealed inside `VerifierSigner`
+      ([`apps/verifier/src/config.ts`](../apps/verifier/src/config.ts)),
+      the child engine env allowlist in
+      [`apps/verifier/src/tiers/sep58.ts`](../apps/verifier/src/tiers/sep58.ts)
+      never includes secrets, and `submitAttestation` never logs secrets or
+      signed envelopes (`no log line holds the secret or the signed envelope` in
+      [`apps/verifier/src/chain/attest.test.ts`](../apps/verifier/src/chain/attest.test.ts)).
+- [ ] **Per-method verdicts and idempotent submission.** `verifyJob`
+      ([`apps/verifier/src/pipeline.ts`](../apps/verifier/src/pipeline.ts)) signs
+      only methods that reached a verdict (never `unknown`), `submitAttestation`
+      ([`apps/verifier/src/chain/attest.ts`](../apps/verifier/src/chain/attest.ts))
+      skips unchanged on-chain records via `getBy` + `sameVerdict`, and
+      eligibility refusals (`HandleNotBound`, `VerifierNotRegistered`,
+      `VerifierSuspended`) stop the worker via `StopWorkerError`.
+- [ ] **Network/RPC guard stays enforced on both chains.** `loadConfig` checks
+      `VERIFIER_SOURCE_NETWORK` against `VERIFIER_SOURCE_RPC_URL` and
+      `VERIFIER_REGISTRY_NETWORK` against `VERIFIER_REGISTRY_RPC_URL` through
+      [`apps/verifier/src/network-guard.ts`](../apps/verifier/src/network-guard.ts),
+      preventing mainnet/testnet cross-wiring.
+- [ ] **Out-of-band intake stays authenticated and bounded.** `POST /submissions`
+      ([`apps/verifier/src/submissions.ts`](../apps/verifier/src/submissions.ts))
+      returns `404` when `VERIFIER_SUBMIT_TOKEN` is unset, rate-limits by socket
+      IP before checking the bearer token in constant time, caps bodies at
+      16 KiB, and rejects unknown fields via `parseSubmission`. Proof:
+      [`apps/verifier/src/submissions.test.ts`](../apps/verifier/src/submissions.test.ts).
