@@ -122,10 +122,12 @@ export function buildVerdictModel(
         network,
       };
     }
-    const repo = strongest.sourceRepo ?? 'the claimed repository';
+    const repo =
+      strongest.sourceRepo?.replace('https://github.com/', '') ?? 'the claimed repository';
     return {
       headline: `Built by a GitHub workflow in ${repo}. Not independently rebuilt`,
-      explanation: 'A signed SEP-55 workflow provenance record links this bytecode to a build run.',
+      explanation:
+        'GitHub signed a record saying this repository produced this exact code. Signet checked that signature.',
       disclaimer: VERDICT_FIXED_DISCLAIMER,
       wasmHash,
       network,

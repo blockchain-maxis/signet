@@ -96,7 +96,7 @@ the rules are [`docs/API_V1.md`](docs/API_V1.md), the reference pages are `/docs
 
 ## What's working in this build
 
-- **Landing page** — polished marketing page with animated sections; its illustrative mockups are labelled as such, and its CTAs point at the real `/handles` directory
+- **Landing page** — the contract check, then real signed results that open their live verdict pages
 - **Profiles at `/p/{handle}`** — server-rendered profile pages resolved database → chain, with activity from the database or Horizon; an unknown handle is a 404
 - **How it works page** — explains the thesis, what's live, and what's coming
 - **Middleware routing** — `/p/` and `/how-it-works` pass through; handles validated; legacy `/profile/` redirects to `/p/`

@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { lookupWallet } from '../../lib/server/registry-read';
 import { parseVerifyInput } from '../../lib/verify/parse-input';
+import { SiteFooter } from '../p/[handle]/_components/site-footer';
+import { SiteNav } from '../p/[handle]/_components/site-nav';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,74 +64,80 @@ export default async function VerifyPastePage({ searchParams }: { searchParams: 
   }
 
   return (
-    <main className="min-h-screen bg-[#0a0908] text-[#f5f2ed] px-6 py-20">
-      <div className="mx-auto max-w-2xl space-y-6">
-        <h1 className="text-3xl font-semibold tracking-tight">Paste a Stellar contract</h1>
-        <p className="text-base text-[#c8c2b9]">
-          Enter a contract ID (`C…`), a 64-character WASM hash, or a Stellar Expert link.
-        </p>
+    <div className="flex min-h-screen flex-col bg-[#0a0908] text-[#f5f2ed]">
+      <SiteNav />
+      <main className="flex-1 px-6 py-20">
+        <div className="mx-auto max-w-2xl space-y-6">
+          <h1 className="text-3xl font-semibold tracking-tight">Paste a Stellar contract</h1>
+          <p className="text-base text-[#c8c2b9]">
+            Enter a contract ID (`C…`), a 64-character WASM hash, or a Stellar Expert link.
+          </p>
 
-        <form method="GET" action="/verify" className="space-y-3" noValidate>
-          <label
-            htmlFor="verify-input"
-            className="block font-mono text-xs uppercase tracking-widest text-[#a69f95]"
-          >
-            Contract ID, WASM hash, or link
-          </label>
-          <div className="flex gap-3">
-            <input
-              id="verify-input"
-              name="q"
-              type="text"
-              defaultValue={raw}
-              placeholder="C… or 64-hex hash or explorer URL"
-              // Focus reads the field's name and the error it is described by, so the
-              // error is announced on a full page load, where an alert is not.
-              autoFocus={errorMessage !== null}
-              aria-invalid={errorMessage ? true : undefined}
-              aria-describedby={errorMessage ? 'verify-error' : undefined}
-              className="min-w-0 flex-1 rounded border border-[#3a3632] bg-[#141210] px-4 py-3 font-mono text-sm text-[#f5f2ed]"
-            />
-            <button
-              type="submit"
-              className="min-h-11 rounded bg-[#f5f2ed] px-5 py-3 text-sm font-medium text-[#0a0908]"
+          <form method="GET" action="/verify" className="space-y-3" noValidate>
+            <label
+              htmlFor="verify-input"
+              className="block font-mono text-xs uppercase tracking-widest text-[#a69f95]"
             >
-              Check
-            </button>
-          </div>
-          {errorMessage ? (
-            <p id="verify-error" role="alert" className="text-sm text-[#f59e0b]">
-              {errorMessage}{' '}
-              {boundHandle ? (
-                <Link
-                  href={`/p/${boundHandle}`}
-                  className="inline-flex min-h-11 min-w-11 items-center underline"
-                >
-                  View @{boundHandle}
-                </Link>
-              ) : null}
-            </p>
-          ) : null}
-        </form>
-
-        {VERIFY_EXAMPLES.length > 0 ? (
-          <section className="space-y-2 pt-4">
-            <h2 className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">Try one</h2>
-            <ul className="space-y-1">
-              {VERIFY_EXAMPLES.map((ex) => (
-                <li key={ex.value}>
+              Contract ID, WASM hash, or link
+            </label>
+            <div className="flex gap-3">
+              <input
+                id="verify-input"
+                name="q"
+                type="text"
+                defaultValue={raw}
+                placeholder="C… or 64-hex hash or explorer URL"
+                // Focus reads the field's name and the error it is described by, so the
+                // error is announced on a full page load, where an alert is not.
+                autoFocus={errorMessage !== null}
+                aria-invalid={errorMessage ? true : undefined}
+                aria-describedby={errorMessage ? 'verify-error' : undefined}
+                className="min-w-0 flex-1 rounded border border-[#3a3632] bg-[#141210] px-4 py-3 font-mono text-sm text-[#f5f2ed]"
+              />
+              <button
+                type="submit"
+                className="min-h-11 rounded bg-[#f5f2ed] px-5 py-3 text-sm font-medium text-[#0a0908]"
+              >
+                Check
+              </button>
+            </div>
+            {errorMessage ? (
+              <p id="verify-error" role="alert" className="text-sm text-[#f59e0b]">
+                {errorMessage}{' '}
+                {boundHandle ? (
                   <Link
-                    href={`/verify/${ex.value}`}
-                    className="inline-flex min-h-11 items-center font-mono text-xs underline"
+                    href={`/p/${boundHandle}`}
+                    className="inline-flex min-h-11 min-w-11 items-center underline"
                   >
-                    {ex.label}
+                    View @{boundHandle}
                   </Link>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-      </div>
-    </main>
+                ) : null}
+              </p>
+            ) : null}
+          </form>
+
+          {VERIFY_EXAMPLES.length > 0 ? (
+            <section className="space-y-2 pt-4">
+              <h2 className="font-mono text-xs uppercase tracking-widest text-[#a69f95]">
+                Try one
+              </h2>
+              <ul className="space-y-1">
+                {VERIFY_EXAMPLES.map((ex) => (
+                  <li key={ex.value}>
+                    <Link
+                      href={`/verify/${ex.value}`}
+                      className="inline-flex min-h-11 items-center font-mono text-xs underline"
+                    >
+                      {ex.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
+        </div>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }

@@ -1,15 +1,10 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { LenisProvider } from "./lib/lenis";
 import { Hero } from "./sections/hero";
-import { Unlocks } from "./sections/unlocks";
+import { Results } from "./sections/results";
 import { Close } from "./sections/close";
 import { Footer } from "./components/footer";
-
-const Profile  = dynamic(() => import("./sections/profile").then((m) => m.Profile),   { ssr: false });
-const Mechanism = dynamic(() => import("./sections/mechanism").then((m) => m.Mechanism), { ssr: false });
-const Compound  = dynamic(() => import("./sections/compound").then((m) => m.Compound),  { ssr: false });
 
 export default function MarketingPage() {
   return (
@@ -27,25 +22,7 @@ export default function MarketingPage() {
         />
 
         <Hero />
-        {/*
-          Profile and Compound pin their root <section> with ScrollTrigger,
-          which moves that element into a `div.pin-spacer` it inserts in the
-          section's place. React does not know the node moved, so any later
-          insertion that uses it as the reference sibling — the remaining
-          ssr:false sections arriving on their own chunks — throws
-          NotFoundError from insertBefore and the error boundary swallows the
-          page. Each pinned section gets a wrapper React owns instead: the
-          spacer is created inside the wrapper, and the page's own child list
-          only ever holds nodes GSAP leaves alone.
-        */}
-        <div>
-          <Profile />
-        </div>
-        <Mechanism />
-        <div>
-          <Compound />
-        </div>
-        <Unlocks />
+        <Results />
         <Close />
         <Footer />
       </div>
