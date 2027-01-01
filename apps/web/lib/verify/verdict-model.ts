@@ -16,6 +16,7 @@ export interface VerdictAttestation {
   method: VerdictMethod;
   result: VerdictResult;
   sourceRepo: string | null;
+  reason?: { slug: string } | null;
 }
 
 export interface VerdictVerifyPayload {
@@ -136,6 +137,17 @@ export function buildVerdictModel(
     return {
       headline: 'The verifier hit an error and reached no verdict',
       explanation: 'The check did not finish, so it says nothing about this bytecode.',
+      disclaimer: VERDICT_FIXED_DISCLAIMER,
+      wasmHash,
+      network,
+    };
+  }
+
+  if (signed.every((a) => a.reason?.slug === 'sep58_metadata_missing')) {
+    return {
+      headline: 'This code does not say where it came from',
+      explanation:
+        'A verifier looked and found no build information inside it, so there was no source to check.',
       disclaimer: VERDICT_FIXED_DISCLAIMER,
       wasmHash,
       network,

@@ -106,12 +106,12 @@ test('npm present claim passes and fails appropriately', async () => {
   assert.strictEqual((await checkNpm(presentClaim, missingFetch)).ok, false);
 });
 
-test('tx kind passes with SUCCESS and fails otherwise', async () => {
+test('tx kind passes when Horizon says successful and fails otherwise', async () => {
   const claim = { kind: 'tx', hash: 'deadbeef'.repeat(16), network: 'testnet' };
-  const passFetch = async (url) => FakeRes(200, { status: 'SUCCESS' });
+  const passFetch = async (url) => FakeRes(200, { successful: true });
   assert.strictEqual((await checkTx(claim, passFetch)).ok, true);
 
-  const failFetch = async () => FakeRes(200, { status: 'FAILED' });
+  const failFetch = async () => FakeRes(200, { successful: false });
   assert.strictEqual((await checkTx(claim, failFetch)).ok, false);
 });
 

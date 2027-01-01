@@ -41,7 +41,7 @@ export const END_MARKER = '<!-- status:end -->';
 
 const RPC_URLS = {
   testnet: 'https://soroban-testnet.stellar.org',
-  mainnet: 'https://soroban-mainnet.stellar.org',
+  mainnet: 'https://mainnet.sorobanrpc.com',
 };
 
 const HEADER = ['| Component | Network / host | State |', '|-----------|----------------|-------|'];

@@ -23,7 +23,7 @@ export function SiteFooter() {
         className="text-[10px] uppercase tracking-[0.22em] text-[#8a8779]"
         style={{ fontFamily: 'var(--font-mono)' }}
       >
-        Stellar Community Fund · 2026
+        Built on Stellar · 2026
       </div>
     </footer>
   );

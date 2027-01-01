@@ -31,9 +31,9 @@ import {
  *        Registry's `claimed`/`released`/`revoked`/`transferred` event stream
  *        over Soroban RPC, with
  *        no cursor between requests. A public RPC endpoint only serves events
- *        within a bounded, empirically narrower-than-advertised window (see
+ *        within a bounded window (see
  *        `EVENT_WINDOW_LEDGERS` below), so this sees only bindings claimed
- *        inside that window — roughly the last 11 hours. Everything older is
+ *        inside that window — about 7 days. Everything older is
  *        invisible to it, permanently.
  *
  *      The database is used whenever one is configured and readable; the
@@ -71,22 +71,17 @@ type RawEvent = {
 
 /**
  * How far back to scan on every request (no cursor persisted between requests).
- *
- * 17,280 (~24h at ~5s/ledger) was the original assumption, matching the
- * public RPC's advertised retention. Empirically it does not hold: bisecting
- * against `https://soroban-testnet.stellar.org` found `getEvents` returns an
- * EMPTY result — not an error — once `startLedger` is roughly 10,700+ ledgers
- * (~15h) behind the current tip, well inside the advertised window. There is
- * nothing to catch: the response is a well-formed success with no events, so
- * a too-large window doesn't fail loudly, it just silently under-reports.
- *
- * 8,000 ledgers (~11h) keeps real margin below that observed floor. If this
- * endpoint's behavior changes, or a different provider is configured via
- * `SOROBAN_RPC_URL`, re-verify empirically before raising it — a `getEvents`
- * call from this endpoint will never tell you it truncated.
+ * 120,000 ledgers is about 7 days, all that the public RPC keeps; the scan never
+ * starts before the oldest ledger the endpoint reports.
  */
-const EVENT_WINDOW_LEDGERS = Number(process.env.REGISTRY_EVENT_WINDOW_LEDGERS ?? 8_000);
-/** Safety cap so a slow/unreachable RPC can't turn this into an unbounded loop. */
+const EVENT_WINDOW_LEDGERS = Number(process.env.REGISTRY_EVENT_WINDOW_LEDGERS ?? 120_000);
+/**
+ * One `getEvents` call looks at no more than this many ledgers and then returns,
+ * as a success, whatever it found. A longer range has to be asked for in parts.
+ */
+const LEDGERS_PER_CALL = 10_000;
+const EVENTS_PER_PAGE = 200;
+/** Safety cap per part, so a misbehaving RPC can't turn this into an unbounded loop. */
 const MAX_PAGES = 50;
 
 // Re-exported so existing `lib/directory` importers keep their entry point;
@@ -153,41 +148,43 @@ export function reduceBindings(events: RawEvent[]): DirectoryEntry[] {
  * RPC unreachable, malformed response — so callers fall back instead of
  * breaking the page.
  */
-export async function fetchLiveDirectory(): Promise<DirectoryEntry[] | null> {
-  if (!isRegistryConfigured()) return null;
+export async function fetchLiveDirectory(
+  injected?: Pick<rpc.Server, 'getHealth' | 'getEvents'>,
+): Promise<DirectoryEntry[] | null> {
+  if (!injected && !isRegistryConfigured()) return null;
 
   try {
-    const server = new rpc.Server(SOROBAN_RPC_URL, { allowHttp: ALLOW_HTTP });
-    const { sequence: latestLedger } = await server.getLatestLedger();
-    const startLedger = Math.max(1, latestLedger - EVENT_WINDOW_LEDGERS);
+    const server = injected ?? new rpc.Server(SOROBAN_RPC_URL, { allowHttp: ALLOW_HTTP });
+    const { latestLedger, oldestLedger } = await server.getHealth();
+    const first = Math.max(1, oldestLedger, latestLedger - EVENT_WINDOW_LEDGERS);
+    const filters = [{ type: 'contract' as const, contractIds: [REGISTRY_CONTRACT_ID] }];
 
-    const decoded: RawEvent[] = [];
-    let cursor: string | undefined;
-
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const res = cursor
-        ? await server.getEvents({
-            filters: [{ type: 'contract', contractIds: [REGISTRY_CONTRACT_ID] }],
-            cursor,
-            limit: 200,
-          })
-        : await server.getEvents({
-            filters: [{ type: 'contract', contractIds: [REGISTRY_CONTRACT_ID] }],
-            startLedger,
-            limit: 200,
-          });
-
-      for (const e of res.events) {
-        const ev = decodeEvent(e.topic, e.value);
-        if (ev) decoded.push(ev);
+    const scan = async (startLedger: number): Promise<RawEvent[]> => {
+      // `endLedger` is exclusive.
+      const endLedger = Math.min(startLedger + LEDGERS_PER_CALL, latestLedger + 1);
+      const decoded: RawEvent[] = [];
+      let res = await server.getEvents({
+        filters,
+        startLedger,
+        endLedger,
+        limit: EVENTS_PER_PAGE,
+      });
+      for (let page = 1; ; page++) {
+        for (const e of res.events) {
+          // A cursor request has no end, so the last page can run into the next part.
+          if (e.ledger >= endLedger) return decoded;
+          const ev = decodeEvent(e.topic, e.value);
+          if (ev) decoded.push(ev);
+        }
+        if (res.events.length < EVENTS_PER_PAGE || !res.cursor || page >= MAX_PAGES) return decoded;
+        res = await server.getEvents({ filters, cursor: res.cursor, limit: EVENTS_PER_PAGE });
       }
+    };
 
-      if (res.events.length < 200) break;
-      cursor = res.cursor;
-      if (!cursor) break;
-    }
-
-    return reduceBindings(decoded);
+    const starts: number[] = [];
+    for (let l = first; l <= latestLedger; l += LEDGERS_PER_CALL) starts.push(l);
+    // In ledger order, which `reduceBindings` depends on.
+    return reduceBindings((await mapConcurrent(starts, 6, scan)).flat());
   } catch {
     return null;
   }
@@ -277,7 +274,7 @@ export type DirectoryListing = DirectoryEntry & { bound: boolean; archived: bool
  *              shortfall means the counter drifted, the indexer is behind, or
  *              a binding lapsed from storage — never "too long ago".
  *   `events`   the registry's event stream only, which a public RPC serves for
- *              roughly the last 11 hours. A shortfall here is expected and
+ *              about the last 7 days. A shortfall here is expected and
  *              grows without limit as the registry ages.
  *   `none`     neither source could be read (no indexer, and no registry
  *              configured or the RPC failed), so there is nothing to list.
@@ -335,6 +332,8 @@ export interface Directory {
 export interface DirectoryReadOptions extends RegistryReadOptions {
   /** Override the database read. Tests inject a stub; production omits it. */
   store?: DirectoryStore;
+  /** Override the event-stream read. Tests inject a stub; production omits it. */
+  liveDirectory?: () => Promise<DirectoryEntry[] | null>;
   /** Optional handle prefix to filter candidates by. */
   q?: string;
   /** 1-based page number to fetch. */
@@ -397,13 +396,15 @@ export async function listDirectory(options: DirectoryReadOptions = {}): Promise
 
   // Durable first. The event stream is only consulted when there is no
   // database to read, so a deployment with an indexer never pays for an RPC
-  // scan whose answer it already has — and never inherits that scan's ~11h
-  // horizon. An empty array from the database is an answer ("the indexer knows
-  // of no bindings"); only null means "ask the chain instead".
+  // scan whose answer it already has — and never inherits that scan's 7-day
+  // horizon. An empty database is also what an indexer that has never run looks
+  // like, so the chain is asked then too; its answer is used if it has any.
   const indexed = await fetchIndexedDirectory(options.store);
-  const discovered = indexed ?? (await fetchLiveDirectory());
+  const live = indexed?.length ? null : await (options.liveDirectory ?? fetchLiveDirectory)();
+  const discovered = live?.length ? live : (indexed ?? live);
 
-  const source: DirectorySource = indexed ? 'database' : discovered ? 'events' : 'none';
+  const source: DirectorySource =
+    discovered === null ? 'none' : discovered === indexed ? 'database' : 'events';
 
   let candidates = [...new Set((discovered ?? []).map((e) => e.handle))].sort((a, b) =>
     a.localeCompare(b),

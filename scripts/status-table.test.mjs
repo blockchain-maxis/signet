@@ -22,11 +22,13 @@ const { Contract, xdr } = createRequire(new URL('../apps/web/package.json', impo
 
 const CONTRACT_ID = 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN';
 const WASM_HASH = '936996c74b7d383c56ec174857b15927cdd29478c6909da332b4dec8b67335fe';
+const ATTESTATION_ID = 'CBF7RWSX5XVITJBT4LBUH6JD5DNLLOPI77CEXMMDNTYNGHMBM22IXH4U';
+const ATTESTATION_WASM_HASH = '5f02b86fe5c8c412ac4709f2d3c8183e93b5a82bfced37f0895da15499fe167b';
 const SITE = 'https://signet-web-pearl.vercel.app';
 const NOW = Date.parse('2026-12-23T14:05:09Z');
 
-/** An instance entry for CONTRACT_ID, as getLedgerEntries returns it. */
-function instanceEntry(wasmHash, liveUntilLedgerSeq) {
+/** A contract's instance entry, as getLedgerEntries returns it. */
+function instanceEntry(wasmHash, liveUntilLedgerSeq, contractId = CONTRACT_ID) {
   const instance = new xdr.ScContractInstance({
     executable: xdr.ContractExecutable.contractExecutableWasm(Buffer.from(wasmHash, 'hex')),
     storage: null,
@@ -34,7 +36,7 @@ function instanceEntry(wasmHash, liveUntilLedgerSeq) {
   const data = xdr.LedgerEntryData.contractData(
     new xdr.ContractDataEntry({
       ext: new xdr.ExtensionPoint(0),
-      contract: new Contract(CONTRACT_ID).address().toScAddress(),
+      contract: new Contract(contractId).address().toScAddress(),
       key: xdr.ScVal.scvLedgerKeyContractInstance(),
       durability: xdr.ContractDataDurability.persistent(),
       val: xdr.ScVal.scvContractInstance(instance),
@@ -61,14 +63,22 @@ const HEALTHY = {
   npm: {},
 };
 
+const ATTESTATION_KEY = new Contract(ATTESTATION_ID).getFootprint().toXDR('base64');
+const ATTESTATION_RPC = {
+  entries: [instanceEntry(ATTESTATION_WASM_HASH, 2_000_000, ATTESTATION_ID)],
+  latestLedger: 1_000_000,
+};
+
 /** A fetch that answers for the RPC, the site, its health route and npm. */
 function stubFetch(world, calls = []) {
   return async (url, init) => {
     calls.push(url);
     if (url.startsWith('https://soroban-')) {
-      const { method } = JSON.parse(init.body);
+      const { method, params } = JSON.parse(init.body);
       assert.equal(method, 'getLedgerEntries');
-      return json(200, { jsonrpc: '2.0', id: 1, result: world.rpc });
+      // `world.rpc` describes the identity registry; the other one is always healthy.
+      const result = params.keys[0] === ATTESTATION_KEY ? ATTESTATION_RPC : world.rpc;
+      return json(200, { jsonrpc: '2.0', id: 1, result });
     }
     if (url === `${SITE}/api/v1/health`) {
       if (world.health instanceof Error) throw world.health;
@@ -107,7 +117,7 @@ const EXPECTED_HEALTHY = `${START_MARKER}
 |-----------|----------------|-------|
 | **Identity Registry** contract | Stellar **testnet** | Deployed — \`${CONTRACT_ID}\`, instance live, wasm matches the docs |
 | **Identity Registry** contract | Stellar **mainnet** | Not deployed |
-| **Attestation Registry** contract | Stellar **testnet** | Not deployed |
+| **Attestation Registry** contract | Stellar **testnet** | Deployed — \`${ATTESTATION_ID}\`, instance live, wasm matches the docs |
 | **Web app** (\`apps/web\`) | Vercel | Serving ${SITE} |
 | **Indexer** (\`apps/indexer\`) | GHCR image, opt-in [\`deploy.yml\`](.github/workflows/deploy.yml) | Running, last indexed 2 minutes ago |
 | **PostgreSQL** (\`packages/db\`) | Hosted | Hosted, and the web app can reach it |

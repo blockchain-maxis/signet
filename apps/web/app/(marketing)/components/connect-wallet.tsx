@@ -223,11 +223,7 @@ export function ConnectWallet({
               : null;
 
   const isClaimBlocked =
-    busy ||
-    !handle ||
-    !!validationError ||
-    availability === 'taken' ||
-    availability === 'archived';
+    busy || !handle || !!validationError || availability === 'taken' || availability === 'archived';
 
   const describedBy =
     [validationError ? validationId : null, availabilityText ? availabilityId : null]
@@ -358,7 +354,7 @@ export function ConnectWallet({
         {variant === 'cta' ? (
           <span className="inline-flex items-center gap-3">
             {label}
-            <span className="text-[#8b1a1a] transition-transform duration-300 group-hover:translate-x-1 group-hover:text-[#f5f4ee]">
+            <span className="text-[#e05a4b] transition-transform duration-300 group-hover:translate-x-1 group-hover:text-[#f5f4ee]">
               →
             </span>
           </span>
@@ -380,7 +376,10 @@ export function ConnectWallet({
         </span>
       )}
       {!isRegistryConfigured() && variant === 'nav' && address && (
-        <span className="text-[9px] text-[var(--text-muted)]" style={{ fontFamily: 'var(--font-mono)' }}>
+        <span
+          className="text-[9px] text-[var(--text-muted)]"
+          style={{ fontFamily: 'var(--font-mono)' }}
+        >
           connected · {STELLAR_NETWORK}
         </span>
       )}

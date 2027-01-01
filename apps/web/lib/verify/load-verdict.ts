@@ -37,6 +37,33 @@ export interface VerdictLoaderDeps {
   provenanceDeps?: ProvenanceDeps;
   getVerification?: (wasmHash: string) => Promise<VerifyResult>;
   defaultNetwork?: Network;
+  /** The other networks this site can read, each with its own provenance reads. */
+  otherNetworks?: () => Promise<{ network: Network; deps: ProvenanceDeps }[]>;
+}
+
+/**
+ * The networks besides this site's own: one per `SOROBAN_RPC_URL_<NETWORK>`
+ * that is set. The indexer's rows belong to the site's network, so here the
+ * live instance is all there is to read.
+ */
+async function otherReadNetworks(
+  own: Network,
+): Promise<{ network: Network; deps: ProvenanceDeps }[]> {
+  if (own !== 'testnet' && own !== 'mainnet') return [];
+  const { readNetworks } = await import('../networks.ts');
+  const { SOROBAN_RPC_URL } = await import('../chain.ts');
+  const { loadLiveInstanceFrom } = await import('../server/contract-header-source.ts');
+  return [...readNetworks(own, SOROBAN_RPC_URL)]
+    .filter(([network]) => network !== own)
+    .map(([network, rpcUrl]) => ({
+      network,
+      deps: {
+        findContract: async () => null,
+        lookupHandle: async () => null,
+        liveWasmHash: async (address: string) =>
+          (await loadLiveInstanceFrom(rpcUrl)(address, network)).wasmHash,
+      },
+    }));
 }
 
 function defaultProvenanceDeps(network: Network): ProvenanceDeps {
@@ -121,10 +148,20 @@ export async function loadVerdictData(
     };
   }
 
-  const provenance = await contractProvenance(
+  let provenance = await contractProvenance(
     address,
     deps.provenanceDeps ?? defaultProvenanceDeps(defaultNetwork),
   );
+  if (!provenance) {
+    // Not on this site's network. The same address on another one is that contract.
+    const others = await (deps.otherNetworks ?? (() => otherReadNetworks(defaultNetwork)))();
+    for (const other of others) {
+      const found = await contractProvenance(address, other.deps);
+      if (!found) continue;
+      provenance = { ...found, network: other.network };
+      break;
+    }
+  }
   const wasmHash = provenance?.wasmHash ? provenance.wasmHash.toLowerCase() : null;
   const verification = wasmHash ? await verify(wasmHash) : null;
   const network = provenance?.network ?? verification?.data.registry?.network ?? defaultNetwork;

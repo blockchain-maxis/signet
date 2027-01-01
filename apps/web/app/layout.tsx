@@ -5,7 +5,8 @@ import './globals.css';
 import { appUrl } from '@/lib/public-env';
 
 const title = 'Signet';
-const description = 'A verifiable developer career record built on Stellar/Soroban.';
+const description =
+  'Check who built a Stellar contract, which source it came from, and who signed that check.';
 
 // Self-hosted at build time by next/font — no runtime request to Google Fonts,
 // so page text no longer waits on a third-party stylesheet + font fetch.

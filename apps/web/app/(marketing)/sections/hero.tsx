@@ -37,6 +37,12 @@ export function Hero() {
           style={{ fontFamily: 'var(--font-mono)' }}
         >
           <a
+            href="/verify"
+            className="transition-colors hover:text-[#f5f4ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1a1a] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0908]"
+          >
+            Check a contract
+          </a>
+          <a
             href="/how-it-works"
             className="transition-colors hover:text-[#f5f4ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#8b1a1a] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0908]"
           >
@@ -96,7 +102,7 @@ export function Hero() {
                 transition={{ duration: 1, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
                 className="block"
               >
-                Verifiable proof
+                See who built
               </motion.span>
             </span>
             <span className="block overflow-hidden">
@@ -106,7 +112,7 @@ export function Hero() {
                 transition={{ duration: 1, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 className="block"
               >
-                of every contract
+                the contract
               </motion.span>
             </span>
             <span className="block overflow-hidden pt-2 md:pt-4">
@@ -116,7 +122,7 @@ export function Hero() {
                 transition={{ duration: 1, delay: 0.42, ease: [0.16, 1, 0.3, 1] }}
                 className="block text-[#b8b5a8]"
               >
-                you&apos;ve shipped.
+                you&apos;re trusting.
               </motion.span>
             </span>
           </h1>
@@ -128,20 +134,58 @@ export function Hero() {
             className="mt-12 max-w-[460px] text-[15px] leading-[1.65] tracking-[-0.005em] text-[#8a8779]"
             style={{ fontFamily: 'var(--font-body)' }}
           >
-            Signet aggregates every Soroban contract a developer has deployed into a public, citable
-            record. Used by grant programs, audit firms, and protocols to assess deployer history.
+            Paste a contract address. Signet shows which code it was built from and who signed that
+            check, with a link to the signature on Stellar. If nobody has checked it, Signet says
+            so.
           </motion.p>
+
+          {/* A plain GET form, so the check works before the page's scripts have loaded. */}
+          <motion.form
+            method="GET"
+            action="/verify"
+            noValidate
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.8, delay: 0.9, ease: [0.16, 1, 0.3, 1] }}
+            className="mt-10 max-w-[560px]"
+          >
+            <label
+              htmlFor="hero-verify-input"
+              className="block text-[12px] text-[#b8b5a8]"
+              style={{ fontFamily: 'var(--font-body)' }}
+            >
+              Contract address, code hash or explorer link
+            </label>
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:gap-0">
+              <input
+                id="hero-verify-input"
+                name="q"
+                type="text"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="C…"
+                className="min-h-[52px] min-w-0 flex-1 border border-[#3d3a33] bg-[#141210] px-4 text-[14px] text-[#f5f4ee] transition-colors placeholder:text-[#8a8779] hover:border-[#8a8779] focus-visible:border-[#f5f4ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0908]"
+                style={{ fontFamily: 'var(--font-mono)' }}
+              />
+              <button
+                type="submit"
+                className="min-h-[52px] bg-[#f5f4ee] px-7 text-[14px] font-medium text-[#0a0908] transition duration-200 hover:bg-[#c2410c] hover:text-[#f5f4ee] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e05a4b] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0a0908] active:translate-y-px"
+              >
+                Check contract
+              </button>
+            </div>
+          </motion.form>
 
           <motion.div
             id="claim"
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.8, delay: 1, ease: [0.16, 1, 0.3, 1] }}
-            className="mt-12 flex flex-wrap items-center gap-5 scroll-mt-24"
+            className="mt-8 flex flex-wrap items-center gap-x-7 gap-y-1 scroll-mt-24"
           >
             <ConnectWallet
               variant="cta"
-              className="group inline-flex items-center gap-3 bg-[#f5f4ee] px-7 py-4 text-[12px] font-medium uppercase tracking-[0.18em] text-[#0a0908] transition-all duration-300 hover:bg-[#c2410c] hover:text-[#f5f4ee] disabled:opacity-60"
+              className="group inline-flex min-h-11 items-center gap-2.5 text-[12px] uppercase tracking-[0.18em] text-[#f5f4ee] underline decoration-[#8b1a1a] underline-offset-8 transition-colors hover:decoration-[#f5f4ee] disabled:opacity-60"
             />
             <a
               href="/handles"
@@ -163,7 +207,7 @@ export function Hero() {
             style={{ fontFamily: 'var(--font-mono)' }}
           >
             <span className="h-px w-10 bg-[#3d3a33]" />
-            <span>Every handle confirmed against the Identity Registry</span>
+            <span>Every signed check is a transaction you can open</span>
           </motion.div>
         </div>
 

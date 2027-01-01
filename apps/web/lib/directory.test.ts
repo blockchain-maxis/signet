@@ -12,6 +12,7 @@ import {
   reduceBindings,
   listDirectory,
   fetchIndexedDirectory,
+  fetchLiveDirectory,
   isRegistryConfigured,
   type DirectoryStore,
 } from './directory.ts';
@@ -285,7 +286,7 @@ test('fetchIndexedDirectory returns null when the store throws, so callers fall 
 });
 
 test('listDirectory lists a handle the indexer knows but the event window has lost', async () => {
-  // The regression in #182: a handle claimed more than ~11h ago is invisible to
+  // The regression in #182: a handle claimed before the event window is invisible to
   // getEvents, so it silently vanished from the public directory even though
   // the contract still resolves it and the indexer still has it.
   process.env.REGISTRY_CONTRACT_ID = CONTRACT_ID;
@@ -306,20 +307,88 @@ test('listDirectory lists a handle the indexer knows but the event window has lo
   }
 });
 
-test('listDirectory reports the database as its source even when it holds nothing', async () => {
-  // An empty durable read is an answer, not a failure: it must not silently
-  // fall back to the event stream and re-acquire the ~11h horizon.
+test('an empty database asks the chain too, and stays the source when the chain has nothing', async () => {
+  // A database whose indexer has never run is empty as well. Treating that as
+  // the answer hid every live handle from the directory.
   process.env.REGISTRY_CONTRACT_ID = CONTRACT_ID;
   try {
-    const { source, entries } = await listDirectory({
-      server: registryStub({}, 0),
+    const server = registryStub({ alice: WALLET }, 1);
+    const found = await listDirectory({
+      server,
       store: storeStub([]),
+      liveDirectory: async () => [{ handle: 'alice', wallet: WALLET }],
     });
-    assert.equal(source, 'database');
-    assert.deepEqual(entries, []);
+    assert.equal(found.source, 'events');
+    assert.deepEqual(
+      found.entries.filter((e) => e.bound).map((e) => e.handle),
+      ['alice'],
+    );
+
+    for (const nothing of [[], null]) {
+      const empty = await listDirectory({
+        server,
+        store: storeStub([]),
+        liveDirectory: async () => nothing,
+      });
+      assert.equal(empty.source, 'database');
+      assert.deepEqual(empty.entries, []);
+    }
   } finally {
     delete process.env.REGISTRY_CONTRACT_ID;
   }
+});
+
+test('a database that holds bindings never triggers the event scan', async () => {
+  process.env.REGISTRY_CONTRACT_ID = CONTRACT_ID;
+  try {
+    const { source } = await listDirectory({
+      server: registryStub({ alice: WALLET }, 1),
+      store: storeStub([{ pubkey: WALLET, profile: { handle: 'alice' } }]),
+      liveDirectory: async () => assert.fail('scanned the chain'),
+    });
+    assert.equal(source, 'database');
+  } finally {
+    delete process.env.REGISTRY_CONTRACT_ID;
+  }
+});
+
+test('the event scan covers everything the RPC keeps, in parts, and keeps ledger order', async () => {
+  const event = (ledger: number, kind: string, handle: string) => ({
+    ledger,
+    topic: [nativeToScVal(kind, { type: 'symbol' }), nativeToScVal(handle)],
+    value: nativeToScVal(WALLET, { type: 'address' }),
+  });
+  const chain = [
+    event(1_000, 'claimed', 'first'),
+    event(10_999, 'claimed', 'gone'),
+    event(11_000, 'released', 'gone'),
+    event(25_000, 'claimed', 'latest'),
+  ];
+  const ranges: [number, number][] = [];
+  const server = {
+    getHealth: async () => ({ latestLedger: 25_000, oldestLedger: 1_000 }),
+    getEvents: async ({ startLedger, endLedger }: { startLedger: number; endLedger: number }) => {
+      ranges.push([startLedger, endLedger]);
+      return {
+        events: chain.filter((e) => e.ledger >= startLedger && e.ledger < endLedger),
+        cursor: 'end',
+      };
+    },
+  } as unknown as Parameters<typeof fetchLiveDirectory>[0];
+
+  const found = await fetchLiveDirectory(server);
+  assert.deepEqual(
+    found?.map((e) => e.handle),
+    ['first', 'latest'],
+  );
+  assert.deepEqual(
+    ranges.sort((a, b) => a[0] - b[0]),
+    [
+      [1_000, 11_000],
+      [11_000, 21_000],
+      [21_000, 25_001],
+    ],
+  );
 });
 
 test('listDirectory falls back to the event stream when there is no durable source', async () => {
