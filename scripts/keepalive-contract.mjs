@@ -55,6 +55,7 @@
  */
 
 /* global AbortSignal */
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 import {
@@ -68,6 +69,7 @@ import {
   TransactionBuilder,
   nativeToScVal,
   rpc,
+  scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
 
@@ -85,6 +87,29 @@ export const MAX_MIN_DAYS = 149;
 
 /** Ledger keys per `ExtendFootprintTTL`: well under the network's footprint limit (400). */
 export const FOOTPRINT_BATCH = 100;
+
+/**
+ * Page size for `list_verifiers` and `list` on `attestation-registry`
+ * (`MAX_PAGE = 7` in packages/contracts/attestation-registry/src/lib.rs).
+ */
+export const ATTESTATION_PAGE_SIZE = 7;
+
+/** Persistent `DataKey` tuple variant names from attestation-registry `src/lib.rs`. */
+export const ATTESTATION_DATA_KEY_VARIANTS = {
+  verifier: 'Verifier',
+  verifierAt: 'VerifierAt',
+  verifierSlot: 'VerifierSlot',
+  index: 'Index',
+  record: 'Record',
+};
+
+/** `Method` union variant names from attestation-registry `spec.json`. */
+export const ATTESTATION_METHODS = [
+  'Sep58Rebuild',
+  'Sep55Attestation',
+  'OutOfBand',
+  'UpgradeCheck',
+];
 
 /** `GET /api/v1/profiles` page size: the largest the API allows. */
 const PROFILES_PAGE_SIZE = 100;
@@ -108,14 +133,20 @@ export const USAGE = `Usage:
   node scripts/keepalive-contract.mjs --instance-only
   node scripts/keepalive-contract.mjs <handle1> [handle2] ...
   node scripts/keepalive-contract.mjs --handles-from <site origin>
+  node scripts/keepalive-contract.mjs --contract attestation-registry [--hashes-from <site origin> | --hashes-file <path> | --instance-only]
 
-Extends the registry instance and each handle's binding TTL with a real
+Extends the registry instance and each stored entry's TTL with a real
 ExtendFootprintTTL transaction when KEEPALIVE_SECRET is set; otherwise reports
 each entry's remaining ledgers without submitting anything.
 
 Options:
-  --handles-from <origin>  Sweep every handle GET <origin>/api/v1/profiles lists.
+  --contract <name>        Contract to sweep: identity-registry (default) or
+                           attestation-registry.
+  --handles-from <origin>  (identity-registry) Sweep every handle GET <origin>/api/v1/profiles lists.
                            Takes no handles and not --instance-only.
+  --hashes-from <origin>   (attestation-registry) Page GET <origin>/api/v1/verifiers/{handle}/attestations
+                           for every registered verifier to collect wasm hashes.
+  --hashes-file <path>     (attestation-registry) Read one 64-hex wasm hash per line.
   --min-days <n>           Exit 2 if a live entry has fewer than n days left
                            after the sweep (1 to ${MAX_MIN_DAYS}); extensions then
                            reach n + ${EXTEND_MARGIN_DAYS} days.
@@ -124,6 +155,7 @@ Env:
   SOROBAN_RPC_URL                    Soroban RPC endpoint (default: ${DEFAULT_RPC_URL})
   REGISTRY_CONTRACT_ID               Identity Registry contract id (or
   NEXT_PUBLIC_IDENTITY_REGISTRY_ID   NEXT_PUBLIC_IDENTITY_REGISTRY_ID)
+  ATTESTATION_REGISTRY_ID            Attestation Registry contract id (for --contract attestation-registry)
   KEEPALIVE_SECRET                   Funded S... key that signs the extension`;
 
 export class UsageError extends Error {}
@@ -150,6 +182,54 @@ export function handleKeyScVal(wallet) {
   return xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Handle'), new Address(wallet).toScVal()]);
 }
 
+/** `DataKey::VerifierAt(position)` ScVal: `ScVec[Symbol("VerifierAt"), U32(position)]`. */
+export function verifierAtKeyScVal(position) {
+  return xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol(ATTESTATION_DATA_KEY_VARIANTS.verifierAt),
+    xdr.ScVal.scvU32(position),
+  ]);
+}
+
+/** `DataKey::Verifier(address)` ScVal: `ScVec[Symbol("Verifier"), Address(address)]`. */
+export function verifierKeyScVal(address) {
+  return xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol(ATTESTATION_DATA_KEY_VARIANTS.verifier),
+    new Address(address).toScVal(),
+  ]);
+}
+
+/** `DataKey::VerifierSlot(address)` ScVal: `ScVec[Symbol("VerifierSlot"), Address(address)]`. */
+export function verifierSlotKeyScVal(address) {
+  return xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol(ATTESTATION_DATA_KEY_VARIANTS.verifierSlot),
+    new Address(address).toScVal(),
+  ]);
+}
+
+/** `DataKey::Index(wasmHash)` ScVal: `ScVec[Symbol("Index"), Bytes(32)]`. */
+export function attestationIndexKeyScVal(wasmHash) {
+  return xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol(ATTESTATION_DATA_KEY_VARIANTS.index),
+    xdr.ScVal.scvBytes(Buffer.from(wasmHash.toLowerCase(), 'hex')),
+  ]);
+}
+
+/**
+ * `DataKey::Record(wasmHash, verifier, method)` ScVal:
+ * `ScVec[Symbol("Record"), Bytes(32), Address(verifier), ScVec[Symbol(method)]]`.
+ */
+export function attestationRecordKeyScVal(wasmHash, verifier, method) {
+  if (!ATTESTATION_METHODS.includes(method)) {
+    throw new Error(`Unknown attestation method: ${method}`);
+  }
+  return xdr.ScVal.scvVec([
+    xdr.ScVal.scvSymbol(ATTESTATION_DATA_KEY_VARIANTS.record),
+    xdr.ScVal.scvBytes(Buffer.from(wasmHash.toLowerCase(), 'hex')),
+    new Address(verifier).toScVal(),
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(method)]),
+  ]);
+}
+
 /** A persistent `ContractData` ledger key for `keyScVal` in the registry. */
 export function contractDataLedgerKey(contractId, keyScVal) {
   return xdr.LedgerKey.contractData(
@@ -166,11 +246,16 @@ export function instanceLedgerKey(contractId) {
   return contractDataLedgerKey(contractId, xdr.ScVal.scvLedgerKeyContractInstance());
 }
 
+const HEX64_RE = /^[0-9a-f]{64}$/;
+
 /** Parse the options and the handle list. */
 export function parseArgs(argv) {
   const handles = [];
+  let contract = 'identity-registry';
   let instanceOnly = false;
   let handlesFrom = null;
+  let hashesFrom = null;
+  let hashesFile = null;
   let minDays = null;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -185,9 +270,29 @@ export function parseArgs(argv) {
     if (arg === '--instance-only') {
       instanceOnly = true;
     } else if (arg === '--help' || arg === '-h') {
-      return { help: true, handles: [], instanceOnly: false, handlesFrom: null, minDays: null };
+      return {
+        help: true,
+        contract: 'identity-registry',
+        handles: [],
+        instanceOnly: false,
+        handlesFrom: null,
+        hashesFrom: null,
+        hashesFile: null,
+        minDays: null,
+      };
+    } else if (arg === '--contract') {
+      contract = value();
+      if (contract !== 'identity-registry' && contract !== 'attestation-registry') {
+        throw new UsageError(
+          `Unknown --contract "${contract}". Expected identity-registry or attestation-registry.`,
+        );
+      }
     } else if (arg === '--handles-from') {
-      handlesFrom = siteOrigin(value());
+      handlesFrom = siteOrigin(value(), '--handles-from');
+    } else if (arg === '--hashes-from') {
+      hashesFrom = siteOrigin(value(), '--hashes-from');
+    } else if (arg === '--hashes-file') {
+      hashesFile = value();
     } else if (arg === '--min-days') {
       const text = value();
       minDays = Number(text);
@@ -201,30 +306,251 @@ export function parseArgs(argv) {
     }
   }
 
-  if (handlesFrom && (handles.length > 0 || instanceOnly)) {
-    throw new UsageError('--handles-from takes no handles and not --instance-only.');
-  }
-  if (instanceOnly && handles.length > 0) {
-    throw new UsageError('--instance-only takes no handles.');
-  }
-  if (!instanceOnly && !handlesFrom && handles.length === 0) {
-    throw new UsageError('Pass at least one handle, --handles-from, or --instance-only.');
+  if (contract === 'identity-registry') {
+    if (hashesFrom || hashesFile) {
+      throw new UsageError('--hashes-from and --hashes-file require --contract attestation-registry.');
+    }
+    if (handlesFrom && (handles.length > 0 || instanceOnly)) {
+      throw new UsageError('--handles-from takes no handles and not --instance-only.');
+    }
+    if (instanceOnly && handles.length > 0) {
+      throw new UsageError('--instance-only takes no handles.');
+    }
+    if (!instanceOnly && !handlesFrom && handles.length === 0) {
+      throw new UsageError('Pass at least one handle, --handles-from, or --instance-only.');
+    }
+  } else {
+    if (handlesFrom || handles.length > 0) {
+      throw new UsageError(
+        '--contract attestation-registry does not take handles or --handles-from.',
+      );
+    }
+    if (instanceOnly && (hashesFrom || hashesFile)) {
+      throw new UsageError('--instance-only cannot be combined with --hashes-from or --hashes-file.');
+    }
   }
 
-  return { help: false, handles, instanceOnly, handlesFrom, minDays };
+  return { help: false, contract, handles, instanceOnly, handlesFrom, hashesFrom, hashesFile, minDays };
 }
 
-function siteOrigin(value) {
+function siteOrigin(value, flag = '--handles-from') {
   let url;
   try {
     url = new URL(value);
   } catch {
-    throw new UsageError(`--handles-from needs a site origin such as https://example.com.`);
+    throw new UsageError(`${flag} needs a site origin such as https://example.com.`);
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new UsageError('--handles-from needs an http or https origin.');
+    throw new UsageError(`${flag} needs an http or https origin.`);
   }
   return url.origin;
+}
+
+/** Read one 64-hex wasm hash per line (ignoring blank lines and `#` comments). */
+export function readHashesFile(filePath) {
+  const seen = new Set();
+  const hashes = [];
+  for (const rawLine of readFileSync(filePath, 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim().toLowerCase();
+    if (!line || line.startsWith('#')) continue;
+    if (!HEX64_RE.test(line)) {
+      throw new UsageError(`Invalid 64-hex wasm hash in ${filePath}: "${rawLine.trim()}"`);
+    }
+    if (!seen.has(line)) {
+      seen.add(line);
+      hashes.push(line);
+    }
+  }
+  return hashes;
+}
+
+/**
+ * Collect distinct 64-hex wasm hashes signed by the given verifier handles from
+ * `GET <origin>/api/v1/verifiers/{handle}/attestations` (#1222).
+ */
+export async function fetchAttestationHashes(
+  origin,
+  handles,
+  { fetchImpl = globalThis.fetch } = {},
+) {
+  const hashes = new Set();
+  for (const handle of handles) {
+    const seenCursors = new Set();
+    let cursor = null;
+    for (let page = 0; page < MAX_PROFILE_PAGES; page += 1) {
+      const url = new URL(
+        `/api/v1/verifiers/${encodeURIComponent(handle)}/attestations`,
+        origin,
+      );
+      url.searchParams.set('limit', String(PROFILES_PAGE_SIZE));
+      if (cursor) url.searchParams.set('cursor', cursor);
+
+      const res = await fetchImpl(url, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (res.status === 404) break;
+      if (!res.ok) {
+        throw new Error(`GET ${url.origin}${url.pathname} answered ${res.status}`);
+      }
+      const body = await res.json();
+      if (!Array.isArray(body?.data)) {
+        throw new Error(`GET ${url.origin}${url.pathname} returned no data list`);
+      }
+      for (const item of body.data) {
+        if (typeof item?.wasmHash === 'string') {
+          const h = item.wasmHash.toLowerCase();
+          if (HEX64_RE.test(h)) hashes.add(h);
+        }
+      }
+      cursor = body.meta?.nextCursor ?? null;
+      if (!cursor) break;
+      if (seenCursors.has(cursor)) throw new Error('the verifier attestations list repeated a cursor');
+      seenCursors.add(cursor);
+    }
+  }
+  return [...hashes];
+}
+
+function decodeMethodName(raw) {
+  if (typeof raw === 'string') return raw;
+  if (Array.isArray(raw) && typeof raw[0] === 'string') return raw[0];
+  if (raw && typeof raw === 'object' && typeof raw.tag === 'string') return raw.tag;
+  return null;
+}
+
+/** Page every registered verifier via simulated `list_verifiers(start, limit)`. */
+export async function listAllVerifiers(
+  rpcServer,
+  contractId,
+  passphrase,
+  pageSize = ATTESTATION_PAGE_SIZE,
+) {
+  const contract = new Contract(contractId);
+  const all = [];
+  let start = 0;
+
+  while (true) {
+    const tx = new TransactionBuilder(new Account(SIMULATION_SOURCE, '0'), {
+      fee: BASE_FEE,
+      networkPassphrase: passphrase,
+    })
+      .addOperation(
+        contract.call(
+          'list_verifiers',
+          xdr.ScVal.scvU32(start),
+          xdr.ScVal.scvU32(pageSize),
+        ),
+      )
+      .setTimeout(30)
+      .build();
+    const sim = await rpcServer.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) {
+      throw new Error(`list_verifiers(${start}, ${pageSize}) simulation failed: ${sim.error}`);
+    }
+    if (rpc.Api.isSimulationRestore(sim)) {
+      return { verifiers: all, archived: true, restorePreamble: sim.restorePreamble };
+    }
+    const raw = sim.result?.retval ? scValToNative(sim.result.retval) : [];
+    const page = Array.isArray(raw) ? raw : [];
+    if (page.length === 0) break;
+    for (const item of page) {
+      const address = String(item.verifier ?? item.address ?? '');
+      const handle = typeof item.handle === 'string' ? item.handle : '';
+      if (address) all.push({ address, handle });
+    }
+    if (page.length < pageSize) break;
+    start += page.length;
+  }
+  return { verifiers: all, archived: false };
+}
+
+/** Page every current attestation record for one `wasmHash` via simulated `list(wasm_hash, start, limit)`. */
+export async function listAllAttestationsForHash(
+  rpcServer,
+  contractId,
+  passphrase,
+  wasmHash,
+  pageSize = ATTESTATION_PAGE_SIZE,
+) {
+  const contract = new Contract(contractId);
+  const hashBytes = xdr.ScVal.scvBytes(Buffer.from(wasmHash.toLowerCase(), 'hex'));
+  const all = [];
+  let start = 0;
+
+  while (true) {
+    const tx = new TransactionBuilder(new Account(SIMULATION_SOURCE, '0'), {
+      fee: BASE_FEE,
+      networkPassphrase: passphrase,
+    })
+      .addOperation(
+        contract.call('list', hashBytes, xdr.ScVal.scvU32(start), xdr.ScVal.scvU32(pageSize)),
+      )
+      .setTimeout(30)
+      .build();
+    const sim = await rpcServer.simulateTransaction(tx);
+    if (rpc.Api.isSimulationError(sim)) {
+      throw new Error(`list(${wasmHash}, ${start}, ${pageSize}) simulation failed: ${sim.error}`);
+    }
+    if (rpc.Api.isSimulationRestore(sim)) {
+      return { records: all, archived: true, restorePreamble: sim.restorePreamble };
+    }
+    const raw = sim.result?.retval ? scValToNative(sim.result.retval) : [];
+    const page = Array.isArray(raw) ? raw : [];
+    if (page.length === 0) break;
+    for (const item of page) {
+      const verifier = String(item.verifier ?? '');
+      const method = decodeMethodName(item.attestation?.method ?? item.method);
+      if (verifier && method) all.push({ verifier, method });
+    }
+    if (page.length < pageSize) break;
+    start += page.length;
+  }
+  return { records: all, archived: false };
+}
+
+/**
+ * Build the exact deduplicated `LedgerKey` targets for `attestation-registry`:
+ * instance, each verifier's `VerifierAt(i)` / `Verifier(addr)` / `VerifierSlot(addr)`,
+ * and for each hash its `Index(hash)` and each `Record(hash, verifier, method)`.
+ */
+export function buildAttestationTargets(contractId, { verifiers = [], hashes = [], recordsByHash = {} } = {}) {
+  const targets = [];
+  const seen = new Set();
+  const add = (label, role, key) => {
+    const id = keyId(key);
+    if (seen.has(id)) return;
+    seen.add(id);
+    targets.push({ label, role, key });
+  };
+
+  add('instance', 'instance', instanceLedgerKey(contractId));
+
+  for (let i = 0; i < verifiers.length; i += 1) {
+    const addr = typeof verifiers[i] === 'string' ? verifiers[i] : verifiers[i].address;
+    add(`verifierAt:${i}`, 'verifierAt', contractDataLedgerKey(contractId, verifierAtKeyScVal(i)));
+    add(`verifier:${addr}`, 'verifier', contractDataLedgerKey(contractId, verifierKeyScVal(addr)));
+    add(
+      `verifierSlot:${addr}`,
+      'verifierSlot',
+      contractDataLedgerKey(contractId, verifierSlotKeyScVal(addr)),
+    );
+  }
+
+  for (const rawHash of hashes) {
+    const hash = rawHash.toLowerCase();
+    add(`index:${hash}`, 'index', contractDataLedgerKey(contractId, attestationIndexKeyScVal(hash)));
+    const recs = recordsByHash[hash] ?? recordsByHash[rawHash] ?? [];
+    for (const rec of recs) {
+      add(
+        `record:${hash}:${rec.verifier}:${rec.method}`,
+        'record',
+        contractDataLedgerKey(contractId, attestationRecordKeyScVal(hash, rec.verifier, rec.method)),
+      );
+    }
+  }
+
+  return targets;
 }
 
 /**
@@ -628,6 +954,276 @@ function buildExtendTransaction({ passphrase, source, footprint, extendTo }) {
     .build();
 }
 
+/**
+ * Sweep (or report on) the Attestation Registry's storage entries (#1231).
+ */
+export async function runAttestationSweep({
+  hashes = [],
+  hashesFrom = null,
+  instanceOnly = false,
+  minDays = null,
+  contractId,
+  rpcUrl = DEFAULT_RPC_URL,
+  secret,
+  server,
+  fetchImpl = globalThis.fetch,
+  footprintBatch = FOOTPRINT_BATCH,
+  pageSize = ATTESTATION_PAGE_SIZE,
+  log = console.log,
+  warn = console.warn,
+  errorLog = console.error,
+  sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  pollAttempts = POLL_ATTEMPTS,
+} = {}) {
+  if (!contractId) throw new UsageError('The Attestation Registry contract id is not set.');
+
+  const extendTo = minDays
+    ? Math.max(EXTEND_TO_LEDGERS, (minDays + EXTEND_MARGIN_DAYS) * LEDGERS_PER_DAY)
+    : EXTEND_TO_LEDGERS;
+  const rpcServer = server ?? new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith('http://') });
+  const keypair = secret ? Keypair.fromSecret(secret) : null;
+  const { passphrase } = await rpcServer.getNetwork();
+
+  let verifiers = [];
+  const allHashes = new Set(hashes.map((h) => h.toLowerCase()));
+  const recordsByHash = {};
+
+  if (!instanceOnly) {
+    const listed = await listAllVerifiers(rpcServer, contractId, passphrase, pageSize);
+    if (listed.archived) {
+      warn(
+        '[ARCHIVED] instance: attestation registry entry is archived and extends nothing until restored.',
+      );
+      return { exitCode: 1, live: 0, unbound: 0, archived: 1 };
+    }
+    verifiers = listed.verifiers;
+
+    if (hashesFrom) {
+      const verifierHandles = [...new Set(verifiers.map((v) => v.handle).filter(Boolean))];
+      const fetched = await fetchAttestationHashes(hashesFrom, verifierHandles, { fetchImpl });
+      for (const h of fetched) allHashes.add(h);
+    }
+
+    for (const hash of allHashes) {
+      const listedRecs = await listAllAttestationsForHash(
+        rpcServer,
+        contractId,
+        passphrase,
+        hash,
+        pageSize,
+      );
+      if (listedRecs.archived) {
+        warn(`[ARCHIVED] index:${hash}: attestation index or record is archived.`);
+        return { exitCode: 1, live: 0, unbound: 0, archived: 1 };
+      }
+      recordsByHash[hash] = listedRecs.records;
+    }
+  }
+
+  const targets = instanceOnly
+    ? buildAttestationTargets(contractId)
+    : buildAttestationTargets(contractId, {
+        verifiers,
+        hashes: [...allHashes],
+        recordsByHash,
+      });
+
+  log('Signet Attestation Registry keep-alive');
+  log(`  RPC:      ${rpcUrl}`);
+  log(`  Registry: ${contractId}`);
+  log(
+    `  Mode:     ${keypair ? 'extend (KEEPALIVE_SECRET set)' : 'report (set KEEPALIVE_SECRET to extend)'}`,
+  );
+  log(
+    `  Targets:  ${targets.length} entries (${verifiers.length} verifiers, ${allHashes.size} hashes)`,
+  );
+  log('');
+
+  const live = new Map();
+  let latestLedger = 0;
+
+  async function readTargets(list) {
+    for (let i = 0; i < list.length; i += READ_BATCH) {
+      const keys = list.slice(i, i + READ_BATCH).map((t) => t.key);
+      const res = await rpcServer.getLedgerEntries(...keys);
+      if (!res || !Array.isArray(res.entries)) {
+        throw new Error('getLedgerEntries returned no entries array');
+      }
+      latestLedger = Math.max(latestLedger, Number(res.latestLedger) || 0);
+      for (const entry of res.entries) live.set(keyId(entry.key), entry);
+    }
+  }
+
+  await readTargets(targets);
+  if (!latestLedger) {
+    latestLedger = Number((await rpcServer.getLatestLedger()).sequence) || 0;
+  }
+
+  const reportLive = (prefix) => {
+    for (const target of targets) {
+      const entry = live.get(keyId(target.key));
+      if (!entry) continue;
+      const liveUntil = Number(entry.liveUntilLedgerSeq);
+      log(
+        `${prefix} ${target.label}: ${liveUntil - latestLedger} ledgers remaining (live until ledger ${liveUntil})`,
+      );
+    }
+  };
+  reportLive('[LIVE]  ');
+
+  const batches = [];
+  for (let i = 0; i < targets.length; i += footprintBatch) {
+    batches.push({ targets: targets.slice(i, i + footprintBatch) });
+  }
+
+  const archivedKeys = new Set();
+  for (const batch of batches) {
+    batch.simulation = await rpcServer.simulateTransaction(
+      buildExtendTransaction({
+        passphrase,
+        source: new Account(SIMULATION_SOURCE, '0'),
+        footprint: batch.targets.map((t) => t.key),
+        extendTo,
+      }),
+    );
+
+    if (rpc.Api.isSimulationError(batch.simulation)) {
+      errorLog(`[FAIL]  footprint simulation failed: ${batch.simulation.error}`);
+      return { exitCode: 1, live: 0, unbound: 0, archived: targets.length };
+    }
+
+    if (rpc.Api.isSimulationRestore(batch.simulation)) {
+      const footprint = sorobanDataOf(batch.simulation.restorePreamble.transactionData)
+        .resources()
+        .footprint();
+      for (const key of [...footprint.readOnly(), ...footprint.readWrite()]) {
+        archivedKeys.add(keyId(key));
+      }
+    }
+  }
+
+  const archived = targets.filter((t) => archivedKeys.has(keyId(t.key)));
+  for (const target of archived) {
+    warn(
+      `[ARCHIVED] ${target.label}: entry is archived and extends nothing until it is restored ` +
+        '(see docs/DEPLOYMENT.md §11).',
+    );
+  }
+  if (archived.length > 0) {
+    return { exitCode: 1, live: 0, unbound: 0, archived: archived.length };
+  }
+
+  const extendable = targets.filter((t) => live.has(keyId(t.key)));
+
+  const thresholdExit = () => {
+    if (!minDays) return 0;
+    const threshold = minDays * LEDGERS_PER_DAY;
+    const short = [];
+    for (const target of targets) {
+      const entry = live.get(keyId(target.key));
+      if (!entry) continue;
+      const remaining = Number(entry.liveUntilLedgerSeq) - latestLedger;
+      if (remaining < threshold) short.push({ target, remaining });
+    }
+    if (short.length === 0) return 0;
+    errorLog('');
+    errorLog(`[LOW]   ${short.length} live entries have fewer than ${minDays} days left:`);
+    for (const { target, remaining } of short) {
+      errorLog(
+        `[LOW]   ${target.label}: ${remaining} ledgers, about ${Math.floor(remaining / LEDGERS_PER_DAY)} days`,
+      );
+    }
+    return 2;
+  };
+
+  if (!keypair) {
+    log('');
+    log(
+      `Summary: ${extendable.length} live entries reported, 0 submitted ` +
+        '(report mode; nothing was extended).',
+    );
+    return { exitCode: thresholdExit(), live: extendable.length, unbound: 0, archived: 0 };
+  }
+
+  if (extendable.length === 0) {
+    log('');
+    log('Summary: 0 entries to extend, 0 archived (nothing submitted).');
+    return { exitCode: 0, live: 0, unbound: 0, archived: 0 };
+  }
+
+  const covered = [];
+  let failed = false;
+  for (const batch of batches) {
+    const entries = batch.targets.filter((t) => live.has(keyId(t.key)));
+    if (entries.length === 0) continue;
+
+    const source = await rpcServer.getAccount(keypair.publicKey());
+    const simulated = sorobanDataOf(batch.simulation.transactionData);
+    const resources = simulated.resources();
+    const sorobanData = new SorobanDataBuilder()
+      .setFootprint(
+        entries.map((t) => t.key),
+        [],
+      )
+      .setResourceFee(simulated.resourceFee())
+      .setResources(resources.instructions(), resources.diskReadBytes(), resources.writeBytes())
+      .build();
+
+    const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: passphrase })
+      .addOperation(Operation.extendFootprintTtl({ extendTo }))
+      .setSorobanData(sorobanData)
+      .setTimeout(60)
+      .build();
+    tx.sign(keypair);
+
+    const sent = await rpcServer.sendTransaction(tx);
+    if (!sent || sent.status === 'ERROR' || !sent.hash) {
+      errorLog(`[FAIL]  submission rejected: ${xdrBase64(sent?.errorResult)}`);
+      failed = true;
+      continue;
+    }
+
+    log('');
+    log(`Submitted ${sent.hash}; waiting for the result…`);
+
+    let result;
+    for (let attempt = 0; attempt < pollAttempts; attempt += 1) {
+      result = await rpcServer.getTransaction(sent.hash);
+      if (result && result.status !== 'NOT_FOUND') break;
+      await sleep(1000);
+    }
+
+    if (!result || result.status !== 'SUCCESS') {
+      errorLog(`[FAIL]  extension transaction did not succeed: ${result?.status ?? 'no result'}`);
+      failed = true;
+      continue;
+    }
+
+    log(`[OK]    ${sent.hash} confirmed.`);
+    for (const target of entries) {
+      covered.push(target);
+      log(`[OK]    ${target.label}: in the submitted footprint.`);
+    }
+  }
+
+  if (covered.length > 0) {
+    live.clear();
+    await readTargets(targets);
+    reportLive('[LIVE]  ');
+  }
+
+  log('');
+  log(
+    `Summary: ${covered.length} of ${extendable.length} live entries in the submitted footprint (0 archived).`,
+  );
+  return {
+    exitCode: failed || covered.length === 0 ? 1 : thresholdExit(),
+    live: covered.length,
+    unbound: 0,
+    archived: 0,
+  };
+}
+
 /** CLI entry point; returns the process exit code. */
 export async function main({
   argv = process.argv.slice(2),
@@ -638,12 +1234,59 @@ export async function main({
   errorLog = console.error,
   sleep,
   fetchImpl,
+  footprintBatch,
 } = {}) {
   try {
-    const { help, handles, instanceOnly, handlesFrom, minDays } = parseArgs(argv);
+    const {
+      help,
+      contract,
+      handles,
+      instanceOnly,
+      handlesFrom,
+      hashesFrom,
+      hashesFile,
+      minDays,
+    } = parseArgs(argv);
     if (help) {
       log(USAGE);
       return 0;
+    }
+
+    const rpcUrl =
+      env.SOROBAN_RPC_URL?.trim() || env.NEXT_PUBLIC_SOROBAN_RPC_URL?.trim() || DEFAULT_RPC_URL;
+    const secret = env.KEEPALIVE_SECRET?.trim() || undefined;
+
+    if (contract === 'attestation-registry') {
+      const contractId =
+        env.ATTESTATION_REGISTRY_ID?.trim() || env.NEXT_PUBLIC_ATTESTATION_REGISTRY_ID?.trim();
+      if (!contractId) {
+        errorLog('Error: the Attestation Registry contract id is not set.');
+        errorLog(
+          'Set ATTESTATION_REGISTRY_ID (or NEXT_PUBLIC_ATTESTATION_REGISTRY_ID) to the deployed contract.',
+        );
+        errorLog('');
+        errorLog(USAGE);
+        return 1;
+      }
+
+      const fileHashes = hashesFile ? readHashesFile(hashesFile) : [];
+      const summary = await runAttestationSweep({
+        hashes: fileHashes,
+        hashesFrom,
+        instanceOnly,
+        minDays,
+        contractId,
+        rpcUrl,
+        secret,
+        server,
+        fetchImpl,
+        ...(footprintBatch !== undefined ? { footprintBatch } : {}),
+        log,
+        warn,
+        errorLog,
+        sleep,
+      });
+      return summary.exitCode;
     }
 
     const contractId =
@@ -677,9 +1320,8 @@ export async function main({
       instanceOnly,
       minDays,
       contractId,
-      rpcUrl:
-        env.SOROBAN_RPC_URL?.trim() || env.NEXT_PUBLIC_SOROBAN_RPC_URL?.trim() || DEFAULT_RPC_URL,
-      secret: env.KEEPALIVE_SECRET?.trim() || undefined,
+      rpcUrl,
+      secret,
       server,
       log,
       warn,
