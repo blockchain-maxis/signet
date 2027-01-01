@@ -72,7 +72,7 @@ export default async function HandlesPage({
   // depends on which source discovered it. Read from the indexer's database,
   // nothing ages out — a shortfall means the counter drifted upward over a
   // lapsed binding, or the indexer has not caught up yet. Read from the event
-  // stream alone, a public RPC only serves roughly the last 11 hours, so
+  // stream alone, a public RPC only serves about the last 7 days, so
   // everything claimed before that is invisible and the shortfall grows
   // without limit as the registry ages. The copy must not collapse those into
   // one sentence, and must not report "nobody has claimed a handle" over a
