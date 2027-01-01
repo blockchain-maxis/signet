@@ -10,3 +10,5 @@ cli/internal/dev/testdata/render/*.golden text eol=lf
 apps/verifier/test/fixture-contract/** text eol=lf
 apps/verifier/test/fixture-contract/*.wasm binary
 apps/verifier/test/fixture-contract/*.tar.gz binary
+# Mainnet upgrade-check walkthrough patches (#1202) keep LF for clean git apply everywhere.
+examples/upgrade-check-mainnet/*.patch text eol=lf

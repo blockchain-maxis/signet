@@ -1,0 +1,29 @@
+diff --git a/pool/src/pool/interest.rs b/pool/src/pool/interest.rs
+index dc86cc4..700506b 100644
+--- a/pool/src/pool/interest.rs
++++ b/pool/src/pool/interest.rs
+@@ -70,22 +70,14 @@ pub fn calc_accrual(
+         let rate_dif = util_error.fixed_mul_floor(e, &i128(config.reactivity), &SCALAR_7);
+         let next_ir_mod = ir_mod + rate_dif;
+         let ir_mod_max = 10 * SCALAR_7;
+-        if next_ir_mod > ir_mod_max {
+-            new_ir_mod = ir_mod_max;
+-        } else {
+-            new_ir_mod = next_ir_mod;
+-        }
++        new_ir_mod = next_ir_mod.min(ir_mod_max);
+     } else {
+         // rate modifier decreasing
+         let util_error = delta_time * util_dif;
+         let rate_dif = util_error.fixed_mul_ceil(e, &i128(config.reactivity), &SCALAR_7);
+         let next_ir_mod = ir_mod + rate_dif;
+         let ir_mod_min = SCALAR_7 / 10;
+-        if next_ir_mod < ir_mod_min {
+-            new_ir_mod = ir_mod_min;
+-        } else {
+-            new_ir_mod = next_ir_mod;
+-        }
++        new_ir_mod = next_ir_mod.max(ir_mod_min);
+     }
+ 
+     // calc accrual amount over blocks
