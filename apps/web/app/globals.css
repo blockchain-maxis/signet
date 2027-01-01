@@ -16,9 +16,17 @@
   --text-muted: #9b978b;
   --text-faint: #8a8779;
   --text-accent: #e05a4b;
-  --font-display: ui-sans-serif, system-ui, sans-serif;
   --font-body: var(--font-display);
+}
+
+/* No specificity, so the next/font classes on <html> win whatever the order. */
+:where(:root) {
+  --font-display: ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, monospace;
+}
+
+body {
+  font-family: var(--font-body);
 }
 
 /* Respect the OS reduced-motion setting: collapse CSS transitions/animations to
