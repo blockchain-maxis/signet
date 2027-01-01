@@ -97,7 +97,7 @@ export function Hero() {
           >
             <span className="block overflow-hidden">
               <motion.span
-                initial={{ y: '105%' }}
+                initial={{ y: '125%' }}
                 animate={{ y: '0%' }}
                 transition={{ duration: 1, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
                 className="block"
@@ -107,7 +107,7 @@ export function Hero() {
             </span>
             <span className="block overflow-hidden">
               <motion.span
-                initial={{ y: '105%' }}
+                initial={{ y: '125%' }}
                 animate={{ y: '0%' }}
                 transition={{ duration: 1, delay: 0.22, ease: [0.16, 1, 0.3, 1] }}
                 className="block"
@@ -115,9 +115,9 @@ export function Hero() {
                 the contract
               </motion.span>
             </span>
-            <span className="block overflow-hidden pt-2 md:pt-4">
+            <span className="-mb-[0.2em] block overflow-hidden pb-[0.2em] pt-2 md:pt-4">
               <motion.span
-                initial={{ y: '105%' }}
+                initial={{ y: '125%' }}
                 animate={{ y: '0%' }}
                 transition={{ duration: 1, delay: 0.42, ease: [0.16, 1, 0.3, 1] }}
                 className="block text-[#b8b5a8]"

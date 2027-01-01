@@ -35,10 +35,7 @@ test('only SEP-55 signed Verified names the repo and notes not independently reb
       },
     ],
   });
-  assert.equal(
-    m.headline,
-    'Built by a GitHub workflow in https://github.com/acme/token. Not independently rebuilt',
-  );
+  assert.equal(m.headline, 'Built by a GitHub workflow in acme/token. Not independently rebuilt');
   assertNoForbiddenCopy(m);
 });
 

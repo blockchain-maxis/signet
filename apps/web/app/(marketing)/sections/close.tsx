@@ -22,18 +22,22 @@ export function Close() {
       </motion.div>
 
       {/* Headline */}
-      <div className="overflow-hidden">
+      {/* The wrapper is what scrolls into view: the h2 starts clipped, so it never would. */}
+      <motion.div
+        initial="hidden"
+        whileInView="shown"
+        viewport={{ once: true, amount: 0.5 }}
+        className="overflow-hidden"
+      >
         <motion.h2
-          initial={{ y: "105%" }}
-          whileInView={{ y: "0%" }}
-          viewport={{ once: true, amount: 0.5 }}
+          variants={{ hidden: { y: "105%" }, shown: { y: "0%" } }}
           transition={{ duration: 1, delay: 0.2, ease: easeSignet }}
-          className="text-[64px] font-bold leading-[0.96] text-white tracking-[-0.025em] text-[#f5f4ee] md:text-[80px]"
+          className="text-balance text-[48px] font-bold leading-[1.02] tracking-[-0.025em] text-[#f5f4ee] md:text-[80px]"
           style={{ fontFamily: "var(--font-display)" }}
         >
           Create your record.
         </motion.h2>
-      </div>
+      </motion.div>
 
       {/* Subhead */}
       <motion.p
