@@ -32,13 +32,12 @@ func summaryForMainnetBundle(b *bundle.Bundle) upgradereport.Summary {
 				maxLedger = r.Ledger
 			}
 		}
-		if r.Group == "low-fidelity" {
+		switch r.Group {
+		case "low-fidelity":
 			lowFidelity++
-			continue
-		}
-		if r.Group == "breaking" {
+		case "breaking":
 			resultsDiffer++
-		} else if r.Group == "behavioural" {
+		case "behavioural":
 			eventsDiffer++
 		}
 	}
