@@ -70,7 +70,7 @@ test('fetchAccountCreatorFromHorizon extracts create_account funder, handles 404
     return new Response('rate limited', { status: 429 });
   }) as typeof fetch;
 
-  let now = 1_000;
+  const now = 1_000;
   const cached = createCachedAccountCreator(
     (acct) => fetchAccountCreatorFromHorizon(acct, { horizonUrl: 'https://horizon.test', fetchImpl: fakeFetch }),
     { now: () => now },
