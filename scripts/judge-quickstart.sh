@@ -36,7 +36,7 @@ api_url="${SIGNET_URL}/api/v1/verify/${WASM_HASH}"
 tmp_body="$(mktemp)"
 api_status="$(curl -sS -o "${tmp_body}" -w '%{http_code}' --max-time 15 "${api_url}" 2>/dev/null || echo '000')"
 if [ "${api_status}" = "200" ]; then
-  if node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(process.argv[1],'utf8')); if(!d || !d.attestations || !d.attestations.some((a) => a.signed)) process.exit(1);" "${tmp_body}" 2>/dev/null; then
+  if node -e "const fs=require('fs'); const d=JSON.parse(fs.readFileSync(process.argv[1],'utf8')); if(!d.data?.attestations?.some((a) => a.signed)) process.exit(1);" "${tmp_body}" 2>/dev/null; then
     pass "step 2: signed result from the API" "${api_url}"
   else
     fail "step 2: signed result from the API" "${api_url}" "no signed result in the response"
