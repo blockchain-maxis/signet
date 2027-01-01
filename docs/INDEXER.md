@@ -719,16 +719,17 @@ the trouble.
 
 ### Backfill verifier attestations
 
-_(Draft — not wired to the tables of the verification worker yet: the script only exports its functions.)_
+Use `backfill:attestations` after a fresh database deploy, when the `verification` worker fell outside RPC event retention (`verification.gap`), or to reconcile records that were revoked or evicted from the contract index:
 
 ```bash
 pnpm --filter @signet/indexer backfill:attestations --from-state --hashes-from-db
 pnpm --filter @signet/indexer backfill:attestations --from-state --hashes-file hashes.txt
+pnpm --filter @signet/indexer backfill:attestations --from-state --hash <wasm_hash>
 pnpm --filter @signet/indexer backfill:attestations --from-ledger <N>
 ```
 
-- **`--from-state`**: reads `list_verifiers` and `list(wasm_hash)` directly from the attestation registry. Rows inserted from contract state use the id `state:{wasmHash}:{verifier}:{method}:{ledger}` and carry no transaction hash. Existing event-sourced rows at the same `(verifier, method, ledger)` are left untouched; rows no longer present on-chain are marked with `revokedAt` (`reconcile.removed`).
-- **`--from-ledger N`**: checks RPC `getHealth().oldestLedger` before replaying events. If `N` is older than the RPC's retained window, exits `1` naming both numbers and advising pointing `INDEXER_RPC_URL` at an archival provider.
+- **`--from-state`**: upserts every verifier via `list_verifiers` and pages `list(wasm_hash, start, limit)` directly from the attestation registry. Missing records are inserted with id `state:{wasmHash}:{verifier}:{method}:{ledger}` and `txHash: null` (contract state holds no transaction hash, so the read API serves `attestations[].tx: null` for `state:` rows until an archival `--from-ledger` replay or newer event provides one). Existing event-sourced rows at the same `(verifier, method, ledger)` are left untouched; current rows no longer present in `list` are marked with `revokedAt` and logged as `reconcile.removed`. Combine with `--hashes-from-db`, `--hashes-file <path>`, or `--hash <hex>`.
+- **`--from-ledger N`**: checks RPC `getHealth().oldestLedger` before replaying `getEvents` through the verification worker's event decoder (`decodeVerificationEvent` / `applyVerificationEvent`). If `N` is older than the RPC's retained window, exits `1` naming both ledger numbers and advising pointing `INDEXER_RPC_URL` at an archival provider.
 
 **Backfill operations** — make the operations worker read a wallet's history again, for
 example after raising `INDEXER_OPERATIONS_RETENTION_DAYS`:
