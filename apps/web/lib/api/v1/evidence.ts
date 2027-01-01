@@ -23,6 +23,7 @@ import { getV1ResolveHandle } from './resolve-handle.ts';
 import {
   buildActivityCallers,
   CALLER_FIELD_TEXT,
+  defaultAccountCreator,
   type ActivityCallers,
   type InvocationRow,
 } from './evidence-callers.ts';
@@ -308,15 +309,18 @@ export async function getEvidence(
   };
 }
 
-async function loadActivity30d(address: string, now: Date): Promise<EvidenceActivity> {
-  if (!process.env.DATABASE_URL) return NO_ACTIVITY;
+async function loadActivity30d(
+  address: string,
+  now: Date,
+): Promise<{ activity: EvidenceActivity; invocationRows?: InvocationRow[] }> {
+  if (!process.env.DATABASE_URL) return { activity: NO_ACTIVITY };
   try {
     const { prisma } = await import('@signet/db');
     const contract = await prisma.contract.findUnique({
       where: { address },
       select: { id: true },
     });
-    if (!contract) return NO_ACTIVITY;
+    if (!contract) return { activity: NO_ACTIVITY };
 
     const cutoff = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1_000);
     const [rows, snapshot] = await Promise.all([
@@ -340,27 +344,32 @@ async function loadActivity30d(address: string, now: Date): Promise<EvidenceActi
     }
 
     return {
-      invocations30d: rows.length,
-      distinctCallers30d: callers.size,
-      lastActivity: latestMs >= 0 ? new Date(latestMs).toISOString() : null,
-      countedSince: snapshot?.countedSince ? snapshot.countedSince.toISOString() : null,
-      totalIsFloor: Boolean(snapshot?.totalIsFloor),
-      source: 'db',
+      activity: {
+        invocations30d: rows.length,
+        distinctCallers30d: callers.size,
+        lastActivity: latestMs >= 0 ? new Date(latestMs).toISOString() : null,
+        countedSince: snapshot?.countedSince ? snapshot.countedSince.toISOString() : null,
+        totalIsFloor: Boolean(snapshot?.totalIsFloor),
+        source: 'db',
+      },
+      invocationRows: rows.map((r) => ({ sourceAccount: r.sourceAccount })),
     };
   } catch {
-    return NO_ACTIVITY;
+    return { activity: NO_ACTIVITY };
   }
 }
 
 export function createLiveEvidenceDeps(
   handle: string,
   network: Network = STELLAR_NETWORK as Network,
+  options: { getAccountCreator?: (account: string) => Promise<string | null> } = {},
 ): EvidenceDeps {
   const now = () => new Date();
 
   return {
     network,
     now,
+    getAccountCreator: options.getAccountCreator ?? defaultAccountCreator,
     async resolveHandle(h) {
       if (process.env.DATABASE_URL) {
         const { prisma } = await import('@signet/db');
@@ -384,7 +393,7 @@ export function createLiveEvidenceDeps(
       }
     },
     async loadContract(address) {
-      const [verdict, provenance, activity] = await Promise.all([
+      const [verdict, provenance, activityResult] = await Promise.all([
         attributeContract(handle, address),
         contractProvenance(address, {
           async findContract(addr) {
@@ -481,7 +490,10 @@ export function createLiveEvidenceDeps(
         attribution,
         deployer,
         verification,
-        activity,
+        activity: activityResult.activity,
+        ...(activityResult.invocationRows
+          ? { invocationRows: activityResult.invocationRows }
+          : {}),
       };
     },
   };

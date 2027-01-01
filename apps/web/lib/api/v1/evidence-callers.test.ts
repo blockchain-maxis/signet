@@ -1,6 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { countOthersFundedByApplicant, splitCallerTraffic } from './evidence-callers.ts';
+import {
+  countOthersFundedByApplicant,
+  createCachedAccountCreator,
+  fetchAccountCreatorFromHorizon,
+  splitCallerTraffic,
+} from './evidence-callers.ts';
 
 test('contract called only by applicant reports others.invocations: 0', () => {
   const res = splitCallerTraffic([{ sourceAccount: 'GA' }, { sourceAccount: 'GA' }], ['GA']);
@@ -42,4 +47,39 @@ test('caller funded by applicant is counted; Horizon failure returns null', asyn
     },
   });
   assert.equal(failed, null);
+});
+
+test('fetchAccountCreatorFromHorizon extracts create_account funder, handles 404, throws on 500, and caches 24h', async () => {
+  let calls = 0;
+  const fakeFetch = (async (url: string | URL) => {
+    calls++;
+    const s = String(url);
+    if (s.includes('GFUNDED')) {
+      return new Response(
+        JSON.stringify({
+          _embedded: {
+            records: [{ type: 'create_account', account: 'GFUNDED', funder: 'GAPPLICANT' }],
+          },
+        }),
+        { status: 200 },
+      );
+    }
+    if (s.includes('GMISSING')) {
+      return new Response('not found', { status: 404 });
+    }
+    return new Response('rate limited', { status: 429 });
+  }) as typeof fetch;
+
+  let now = 1_000;
+  const cached = createCachedAccountCreator(
+    (acct) => fetchAccountCreatorFromHorizon(acct, { horizonUrl: 'https://horizon.test', fetchImpl: fakeFetch }),
+    { now: () => now },
+  );
+
+  assert.equal(await cached('GFUNDED'), 'GAPPLICANT');
+  assert.equal(await cached('GFUNDED'), 'GAPPLICANT');
+  assert.equal(calls, 1);
+
+  assert.equal(await cached('GMISSING'), null);
+  await assert.rejects(() => cached('GERROR'), /HTTP 429/);
 });

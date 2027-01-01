@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { evidenceHandler, getEvidence, type EvidenceDeps } from './evidence.ts';
+import { expectMatchesSchema } from './test-utils.ts';
 
 const C1 = 'C' + 'A'.repeat(55);
 const C2 = 'C' + 'B'.repeat(55);
@@ -136,6 +137,7 @@ test('evidenceHandler returns v1 envelope with no-store and 400 on bad contract 
   const okRes = await handle(new Request(`http://localhost/api/v1/evidence?handle=alice&contracts=${C1},${C2}`));
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get('cache-control'), 'no-store');
+  await expectMatchesSchema(okRes.clone(), 'getEvidence', 200);
   const body = (await okRes.json()) as { data: { handle: string; contracts: unknown[] } };
   assert.equal(body.data.handle, 'alice');
   assert.equal(body.data.contracts.length, 2);
@@ -226,4 +228,34 @@ test('evidence activity.callers splits applicant vs other traffic and handles fu
   if (failedFunding.ok) {
     assert.equal(failedFunding.data.contracts[0]!.activity.callers?.othersFundedByApplicant, null);
   }
+
+  // Response with activity.callers validates against the OpenAPI schema.
+  const handler = evidenceHandler(() =>
+    baseDeps({
+      getAccountCreator: async (acct) => (acct === otherFunded ? applicantWallet : 'G' + 'Z'.repeat(55)),
+      loadContract: async () => ({
+        deployedByApplicant: 'yes',
+        attribution: { wallet: applicantWallet, method: 'indexer' },
+        deployer: { address: applicantWallet, factoryCreated: false },
+        verification: { status: 'verified', signedCount: 1 },
+        activity: {
+          invocations30d: 2,
+          distinctCallers30d: 2,
+          lastActivity: '2026-12-21T00:00:00.000Z',
+          countedSince: '2026-11-01T00:00:00.000Z',
+          totalIsFloor: false,
+          source: 'db',
+        },
+        invocationRows: [{ sourceAccount: applicantWallet }, { sourceAccount: otherFunded }],
+      }),
+    }),
+  );
+  const httpRes = await handler(new Request(`http://localhost/api/v1/evidence?handle=alice&contracts=${C1}`));
+  assert.equal(httpRes.status, 200);
+  await expectMatchesSchema(httpRes.clone(), 'getEvidence', 200);
+  const httpBody = (await httpRes.json()) as {
+    data: { contracts: Array<{ activity: { callers?: { othersFundedByApplicant: number | null } } }> };
+  };
+  assert.equal(httpBody.data.contracts[0]!.activity.callers?.othersFundedByApplicant, 1);
+  assertNoForbiddenKeys(httpBody);
 });
