@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 
 import {
@@ -9,17 +12,27 @@ import {
   Networks,
   SorobanDataBuilder,
   nativeToScVal,
+  scValToNative,
   xdr,
 } from '@stellar/stellar-sdk';
 
 import {
+  ATTESTATION_DATA_KEY_VARIANTS,
+  ATTESTATION_METHODS,
+  ATTESTATION_PAGE_SIZE,
   EXTEND_TO_LEDGERS,
   FOOTPRINT_BATCH,
   LEDGERS_PER_DAY,
+  attestationIndexKeyScVal,
+  attestationRecordKeyScVal,
+  buildAttestationTargets,
   fetchHandles,
   handleKeyScVal,
   main,
   ownerKeyScVal,
+  verifierAtKeyScVal,
+  verifierKeyScVal,
+  verifierSlotKeyScVal,
 } from './keepalive-contract.mjs';
 
 const CONTRACT_ID = 'CASFJHI5PQSRWS7JV25CF7FOMRKIVBP3RXRP3E2GH2CV4BCAG7FUJRCN';
@@ -622,4 +635,334 @@ test('the largest --min-days still extends within the network maximum of about 1
   const { extendTo } = server.calls.submitted[0].operations[0];
   assert.equal(extendTo, 179 * LEDGERS_PER_DAY);
   assert.ok(extendTo < 3_110_400);
+});
+
+// ── --contract attestation-registry (#1231) ──────────────────────────────────
+
+const VERIFIER_1 = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 11)).publicKey();
+const VERIFIER_2 = Keypair.fromRawEd25519Seed(Buffer.alloc(32, 22)).publicKey();
+const WASM_HASH_1 = 'ab'.repeat(32);
+
+function verifierInfoScVal(verifier, handle, registeredLedger = 100) {
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('handle'),
+      val: xdr.ScVal.scvString(handle),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('registered_ledger'),
+      val: xdr.ScVal.scvU32(registeredLedger),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('suspended'),
+      val: xdr.ScVal.scvBool(false),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('verifier'),
+      val: new Address(verifier).toScVal(),
+    }),
+  ]);
+}
+
+function attestationRecordScVal(verifier, method, wasmHash = WASM_HASH_1) {
+  return xdr.ScVal.scvMap([
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('attestation'),
+      val: xdr.ScVal.scvMap([
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol('method'),
+          val: xdr.ScVal.scvVec([xdr.ScVal.scvSymbol(method)]),
+        }),
+        new xdr.ScMapEntry({
+          key: xdr.ScVal.scvSymbol('wasm_hash'),
+          val: xdr.ScVal.scvBytes(Buffer.from(wasmHash, 'hex')),
+        }),
+      ]),
+    }),
+    new xdr.ScMapEntry({
+      key: xdr.ScVal.scvSymbol('verifier'),
+      val: new Address(verifier).toScVal(),
+    }),
+  ]);
+}
+
+function makeAttestationServer({ verifiers = [], recordsByHash = {}, entries = [] } = {}) {
+  const invokeCalls = [];
+  const server = stubServer({
+    entries,
+    resolveSimulation: (tx) => {
+      const invoke = tx.operations[0].func.invokeContract();
+      const fn = invoke.functionName().toString('utf8');
+      const args = invoke.args().map((a) => scValToNative(a));
+      invokeCalls.push({ fn, args });
+
+      if (fn === 'list_verifiers') {
+        const [start, limit] = args;
+        const slice = verifiers.slice(start, start + limit);
+        return {
+          ...successSim(),
+          result: { retval: xdr.ScVal.scvVec(slice.map((v) => verifierInfoScVal(v.address, v.handle))) },
+        };
+      }
+      if (fn === 'list') {
+        const [hashBuf, start, limit] = args;
+        const hash = Buffer.from(hashBuf).toString('hex');
+        const list = recordsByHash[hash] ?? [];
+        const slice = list.slice(start, start + limit);
+        return {
+          ...successSim(),
+          result: {
+            retval: xdr.ScVal.scvVec(
+              slice.map((r) => attestationRecordScVal(r.verifier, r.method, hash)),
+            ),
+          },
+        };
+      }
+      throw new Error(`unexpected contract call ${fn}`);
+    },
+  });
+  server.invokeCalls = invokeCalls;
+  return server;
+}
+
+test('attestation DataKey and Method names match packages/contracts/attestation-registry spec.json and lib.rs', () => {
+  const spec = JSON.parse(
+    readFileSync(
+      new URL('../packages/contracts/attestation-registry/spec.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  const methodEntry = spec.find((e) => e.udt_union_v0?.name === 'Method');
+  assert.ok(methodEntry, 'Method union missing from spec.json');
+  const specMethods = methodEntry.udt_union_v0.cases.map((c) => c.void_v0.name);
+  assert.deepEqual([...ATTESTATION_METHODS].sort(), [...specMethods].sort());
+
+  const libRs = readFileSync(
+    new URL('../packages/contracts/attestation-registry/src/lib.rs', import.meta.url),
+    'utf8',
+  );
+  for (const variant of Object.values(ATTESTATION_DATA_KEY_VARIANTS)) {
+    assert.match(libRs, new RegExp(`\\b${variant}\\(`), `DataKey::${variant} missing from lib.rs`);
+  }
+});
+
+test('attestation-registry: two verifiers and one hash with three records produce exact XDR keys and report mode submits nothing', async () => {
+  const expectedScVals = [
+    INSTANCE_KEY_SCVAL,
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('VerifierAt'), xdr.ScVal.scvU32(0)]),
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Verifier'), new Address(VERIFIER_1).toScVal()]),
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('VerifierSlot'), new Address(VERIFIER_1).toScVal()]),
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('VerifierAt'), xdr.ScVal.scvU32(1)]),
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Verifier'), new Address(VERIFIER_2).toScVal()]),
+    xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('VerifierSlot'), new Address(VERIFIER_2).toScVal()]),
+    xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol('Index'),
+      xdr.ScVal.scvBytes(Buffer.from(WASM_HASH_1, 'hex')),
+    ]),
+    xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol('Record'),
+      xdr.ScVal.scvBytes(Buffer.from(WASM_HASH_1, 'hex')),
+      new Address(VERIFIER_1).toScVal(),
+      xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Sep58Rebuild')]),
+    ]),
+    xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol('Record'),
+      xdr.ScVal.scvBytes(Buffer.from(WASM_HASH_1, 'hex')),
+      new Address(VERIFIER_1).toScVal(),
+      xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Sep55Attestation')]),
+    ]),
+    xdr.ScVal.scvVec([
+      xdr.ScVal.scvSymbol('Record'),
+      xdr.ScVal.scvBytes(Buffer.from(WASM_HASH_1, 'hex')),
+      new Address(VERIFIER_2).toScVal(),
+      xdr.ScVal.scvVec([xdr.ScVal.scvSymbol('Sep58Rebuild')]),
+    ]),
+  ];
+  const expectedBase64 = expectedScVals.map((sv) => ledgerKey(sv).toXDR('base64'));
+
+  // Direct unit check on exported ScVal helpers
+  assert.equal(verifierAtKeyScVal(0).toXDR('base64'), expectedScVals[1].toXDR('base64'));
+  assert.equal(verifierKeyScVal(VERIFIER_1).toXDR('base64'), expectedScVals[2].toXDR('base64'));
+  assert.equal(verifierSlotKeyScVal(VERIFIER_1).toXDR('base64'), expectedScVals[3].toXDR('base64'));
+  assert.equal(
+    attestationIndexKeyScVal(WASM_HASH_1).toXDR('base64'),
+    expectedScVals[7].toXDR('base64'),
+  );
+  assert.equal(
+    attestationRecordKeyScVal(WASM_HASH_1, VERIFIER_1, 'Sep58Rebuild').toXDR('base64'),
+    expectedScVals[8].toXDR('base64'),
+  );
+
+  const dir = mkdtempSync(join(tmpdir(), 'keepalive-hashes-'));
+  const hashesPath = join(dir, 'hashes.txt');
+  writeFileSync(hashesPath, `# comment\n${WASM_HASH_1}\n`);
+
+  try {
+    const entries = expectedScVals.map((sv) => entry(sv, xdr.ScVal.scvVoid(), LATEST_LEDGER + 5000));
+    const server = makeAttestationServer({
+      verifiers: [
+        { address: VERIFIER_1, handle: 'v1' },
+        { address: VERIFIER_2, handle: 'v2' },
+      ],
+      recordsByHash: {
+        [WASM_HASH_1]: [
+          { verifier: VERIFIER_1, method: 'Sep58Rebuild' },
+          { verifier: VERIFIER_1, method: 'Sep55Attestation' },
+          { verifier: VERIFIER_2, method: 'Sep58Rebuild' },
+        ],
+      },
+      entries,
+    });
+    const output = capture();
+    const code = await main({
+      argv: ['--contract', 'attestation-registry', '--hashes-file', hashesPath],
+      env: { ATTESTATION_REGISTRY_ID: CONTRACT_ID },
+      server,
+      ...output,
+    });
+
+    assert.equal(code, 0, output.out());
+    assert.equal(server.calls.submitted.length, 0, 'report mode must submit nothing');
+    const readKeys = server.calls.reads.flat().map((k) => k.toXDR('base64'));
+    assert.deepEqual(readKeys, expectedBase64);
+    assert.match(output.out(), /11 live entries reported, 0 submitted/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('attestation-registry: paging stops at the end of list_verifiers and list, and --hashes-from reads verifier pages', async () => {
+  const verifiers = Array.from({ length: ATTESTATION_PAGE_SIZE + 2 }, (_, i) => ({
+    address: Keypair.fromRawEd25519Seed(Buffer.alloc(32, 30 + i)).publicKey(),
+    handle: `ver${i}`,
+  }));
+  const records = verifiers.map((v) => ({ verifier: v.address, method: 'Sep58Rebuild' }));
+  const targets = buildAttestationTargets(CONTRACT_ID, {
+    verifiers,
+    hashes: [WASM_HASH_1],
+    recordsByHash: { [WASM_HASH_1]: records },
+  });
+  const entries = targets.map((t) => ({
+    key: t.key,
+    val: xdr.LedgerEntryData.contractData(
+      new xdr.ContractDataEntry({
+        ext: new xdr.ExtensionPoint(0),
+        contract: new Contract(CONTRACT_ID).address().toScAddress(),
+        key: t.key.contractData().key(),
+        durability: xdr.ContractDataDurability.persistent(),
+        val: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    lastModifiedLedgerSeq: LATEST_LEDGER - 5,
+    liveUntilLedgerSeq: LATEST_LEDGER + 5000,
+  }));
+
+  const server = makeAttestationServer({
+    verifiers,
+    recordsByHash: { [WASM_HASH_1]: records },
+    entries,
+  });
+
+  const fetchedUrls = [];
+  const fetchImpl = async (url) => {
+    fetchedUrls.push(String(url));
+    if (String(url).includes('/verifiers/ver0/attestations')) {
+      return new Response(
+        JSON.stringify({ data: [{ wasmHash: WASM_HASH_1 }], meta: { nextCursor: null } }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ data: [], meta: { nextCursor: null } }), { status: 200 });
+  };
+
+  const output = capture();
+  const code = await main({
+    argv: ['--contract', 'attestation-registry', '--hashes-from', SITE],
+    env: { ATTESTATION_REGISTRY_ID: CONTRACT_ID },
+    server,
+    fetchImpl,
+    ...output,
+  });
+
+  assert.equal(code, 0, output.out());
+  const verifierPages = server.invokeCalls.filter((c) => c.fn === 'list_verifiers');
+  assert.deepEqual(
+    verifierPages.map((c) => c.args),
+    [
+      [0, ATTESTATION_PAGE_SIZE],
+      [ATTESTATION_PAGE_SIZE, ATTESTATION_PAGE_SIZE],
+    ],
+  );
+  const recordPages = server.invokeCalls.filter((c) => c.fn === 'list');
+  assert.equal(recordPages.length, 2);
+  assert.equal(fetchedUrls.length, verifiers.length);
+});
+
+test('attestation-registry: a footprint over the batch size is split into two transactions', async () => {
+  const signer = Keypair.random();
+  const verifiers = [
+    { address: VERIFIER_1, handle: 'v1' },
+    { address: VERIFIER_2, handle: 'v2' },
+  ];
+  const targets = buildAttestationTargets(CONTRACT_ID, {
+    verifiers,
+    hashes: [WASM_HASH_1],
+    recordsByHash: {
+      [WASM_HASH_1]: [
+        { verifier: VERIFIER_1, method: 'Sep58Rebuild' },
+        { verifier: VERIFIER_1, method: 'Sep55Attestation' },
+        { verifier: VERIFIER_2, method: 'Sep58Rebuild' },
+      ],
+    },
+  });
+  const entries = targets.map((t) => ({
+    key: t.key,
+    val: xdr.LedgerEntryData.contractData(
+      new xdr.ContractDataEntry({
+        ext: new xdr.ExtensionPoint(0),
+        contract: new Contract(CONTRACT_ID).address().toScAddress(),
+        key: t.key.contractData().key(),
+        durability: xdr.ContractDataDurability.persistent(),
+        val: xdr.ScVal.scvVoid(),
+      }),
+    ),
+    lastModifiedLedgerSeq: LATEST_LEDGER - 5,
+    liveUntilLedgerSeq: LATEST_LEDGER + 5000,
+  }));
+
+  const dir = mkdtempSync(join(tmpdir(), 'keepalive-split-'));
+  const hashesPath = join(dir, 'hashes.txt');
+  writeFileSync(hashesPath, `${WASM_HASH_1}\n`);
+
+  try {
+    const server = makeAttestationServer({
+      verifiers,
+      recordsByHash: {
+        [WASM_HASH_1]: [
+          { verifier: VERIFIER_1, method: 'Sep58Rebuild' },
+          { verifier: VERIFIER_1, method: 'Sep55Attestation' },
+          { verifier: VERIFIER_2, method: 'Sep58Rebuild' },
+        ],
+      },
+      entries,
+    });
+    const output = capture();
+    // 11 keys with batch size 6 => 2 transactions (6 + 5)
+    const code = await main({
+      argv: ['--contract', 'attestation-registry', '--hashes-file', hashesPath],
+      env: { ATTESTATION_REGISTRY_ID: CONTRACT_ID, KEEPALIVE_SECRET: signer.secret() },
+      server,
+      footprintBatch: 6,
+      sleep: async () => {},
+      ...output,
+    });
+
+    assert.equal(code, 0, output.out());
+    assert.equal(server.calls.submitted.length, 2);
+    assert.equal(submittedFootprint(server.calls.submitted[0]).length, 6);
+    assert.equal(submittedFootprint(server.calls.submitted[1]).length, 5);
+    assert.match(output.out(), /11 of 11 live entries in the submitted footprint/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

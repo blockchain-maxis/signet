@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 15
     env:
       REGISTRY_CONTRACT_ID: ${{ vars.IDENTITY_REGISTRY_ID }}
+      ATTESTATION_REGISTRY_ID: ${{ vars.ATTESTATION_REGISTRY_ID }}
       # Unset means the script's testnet default.
       SOROBAN_RPC_URL: ${{ vars.SOROBAN_RPC_URL }}
       # Unset means report mode: nothing is signed or submitted.
@@ -60,3 +61,7 @@ jobs:
 
       - name: Keep the registry alive
         run: node "$RUNNER_TEMP/keepalive/keepalive-contract.mjs" --handles-from "$SITE_ORIGIN" --min-days 45
+
+      - name: Keep the attestation registry alive
+        if: vars.ATTESTATION_REGISTRY_ID != ''
+        run: node "$RUNNER_TEMP/keepalive/keepalive-contract.mjs" --contract attestation-registry --hashes-from "$SITE_ORIGIN" --min-days 45

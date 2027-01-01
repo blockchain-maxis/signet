@@ -1,10 +1,9 @@
 /**
  * Keep-alive helpers for the `attestation-registry` contract (#1231).
  *
- * DRAFT NOTE: Depends on #1224 (`keepalive.yml` update), #1126 (`list`,
- * `list_verifiers`), and #1132 (TTL constants & `DataKey` variants).
- * Wire into `scripts/keepalive-contract.mjs` (`--contract attestation-registry`)
- * and `.github/workflows/keepalive.yml` once those merge.
+ * The CLI entry point lives in `scripts/keepalive-contract.mjs`
+ * (`--contract attestation-registry`); this module keeps the pure descriptor
+ * and pagination helpers exported for callers and unit tests.
  */
 
 import { readFileSync } from 'node:fs';
